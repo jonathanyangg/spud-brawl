@@ -196,6 +196,19 @@ export function moveEntity(e, dt) {
     if (e.vel.y <= 0 && e.pos.y > b.max.y - 0.7) { e.pos.y = b.max.y; e.vel.y = 0; e.onGround = true; }
     else if (e.vel.y > 0) { e.pos.y = b.min.y - H * poseK(e) - 0.001; e.vel.y = 0; }
   }
+  // still inside something (jumped or fell into the side of a crate, a cart or a wall, below where it lifts you onto
+  // the top): step out sideways the shortest way. Left inside, the camera sat in the box and the view glitched through it
+  for (let pass = 0; pass < 3; pass++) {
+    let moved = false;
+    for (const b of boxes) {
+      if (!overlaps(e, b)) continue;
+      const px = [b.min.x - R - 0.001 - e.pos.x, b.max.x + R + 0.001 - e.pos.x], pz = [b.min.z - R - 0.001 - e.pos.z, b.max.z + R + 0.001 - e.pos.z];
+      const dx = Math.abs(px[0]) < Math.abs(px[1]) ? px[0] : px[1], dz = Math.abs(pz[0]) < Math.abs(pz[1]) ? pz[0] : pz[1];
+      if (Math.abs(dx) < Math.abs(dz)) { e.pos.x += dx; e.vel.x = 0; } else { e.pos.z += dz; e.vel.z = 0; }
+      moved = true;
+    }
+    if (!moved) break;
+  }
   const lim = LIMIT - R; e.pos.x = clamp(e.pos.x, -lim, lim); e.pos.z = clamp(e.pos.z, -lim, lim); // never over the boundary wall
   if (e.onGround) {
     e.launched = false;
