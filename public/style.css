@@ -421,3 +421,6 @@ html.touch #slots span{font-size:10px;padding:2px 4px}
 html.touch #feed{top:62px}
 /* lobby rows: the name keeps some room when the leader's buttons are there */
 .lbRow b{min-width:5em}
+
+/* F3: where you are (for bug reports) */
+#dbg{position:absolute;left:max(16px,env(safe-area-inset-left,0px));top:50%;margin:0;padding:6px 8px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 ui-monospace,monospace;border-radius:4px;pointer-events:none}

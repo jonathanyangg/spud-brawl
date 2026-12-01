@@ -1795,6 +1795,18 @@ export function toMenu() {
 
 initMenu(); // the menu, lobby, settings and controls wiring (menu.js)
 
+// F3: a readout of where you are and what the camera is inside, so a screenshot of a glitch says where it happened
+let debugOn = false, debugAt = 0;
+addEventListener('keydown', e => { if (e.code === 'F3' && !e.repeat) { e.preventDefault(); debugOn = !debugOn; $('dbg').hidden = !debugOn; } });
+function updateDebug() {
+  if (!debugOn || performance.now() < debugAt) return; debugAt = performance.now() + 150;
+  const p = player, c = camera.position, f = v => v.toFixed(2);
+  const inCam = boxes.filter(b => c.x > b.min.x && c.x < b.max.x && c.y > b.min.y && c.y < b.max.y && c.z > b.min.z && c.z < b.max.z).length;
+  $('dbg').textContent = `${currentMap} ${state}${p.alive ? '' : ' dead'}${spec.who ? ' spectating ' + spec.who.name : ''}\n` +
+    `you  ${f(p.pos.x)} ${f(p.pos.y)} ${f(p.pos.z)}${p.onGround ? ' ground' : ' air'}\n` +
+    `cam  ${f(c.x)} ${f(c.y)} ${f(c.z)}  yaw ${f(p.yaw)} pitch ${f(p.pitch)}\n` +
+    `cam inside ${inCam} box${inCam === 1 ? '' : 'es'}`;
+}
 // ---------- main loop ----------
 let last = performance.now();
 function frame(t) {
@@ -1857,7 +1869,7 @@ export function tick(t) {
   updateSnow(dt);
   updatePings();
   if (state === 'lobby') updateLobby(dt);
-  updateInv(); updateTouch();
+  updateInv(); updateTouch(); updateDebug();
   if (mode === 'online') netSend(false);
 
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)
