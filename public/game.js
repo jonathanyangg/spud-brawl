@@ -75,7 +75,9 @@ export function actionFor(code) { for (const k in binds) if (binds[k] === code) 
 
 // ---------- renderer / scene ----------
 export const host = $('game');
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// logarithmic depth: surfaces a centimetre apart (markings on the ground, trim on a wall) stay apart even far off,
+// where the plain depth buffer ran out of precision and they flickered through each other
+const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;

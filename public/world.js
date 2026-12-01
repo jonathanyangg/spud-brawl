@@ -3,7 +3,7 @@
 // and Spud Island (the battle royale map), which is 160 x 160.
 // HALF is how far from the center the playable ground reaches, for bots and spawns that pick random spots.
 import { R } from './config.js';
-import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap } from './kit.js';
+import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap, separateFaces } from './kit.js';
 import depot from './maps/depot.js';
 import yard from './maps/yard.js';
 import dunes from './maps/dunes.js';
@@ -26,6 +26,7 @@ export function loadMap(scene, name) {
   if (!MAPS[name]) name = 'depot';
   clearMap(scene);
   const m = BUILD[name]();
+  separateFaces(); // no two surfaces in the same place (they flicker)
   HALF = m.half || 29;
   scene.add(world);
   scene.background = new THREE.Color(m.sky);

@@ -69,9 +69,13 @@ const mats = new Map();
 export const lambert = (key, opts) => { if (!mats.has(key)) mats.set(key, new THREE.MeshLambertMaterial(typeof opts === 'function' ? opts() : opts)); return mats.get(key); };
 
 // ---------- builders ----------
+// Boxes often share a face exactly (a wall's end against another wall, a floor flush with a wall's top). Two faces in
+// the same place flicker through each other as you move, so each box is drawn a hair bigger than it is (2 to 12 mm,
+// different for each box) and shared faces end up a millimetre or more apart. Collision uses the real size.
+let grow = 0;
 export function addBox(x, z, w, d, h, y, mat, solid = true) {
-  const m = new THREE.Mesh(boxGeo, mat);
-  m.scale.set(w, h, d); m.position.set(x, y + h / 2, z);
+  const m = new THREE.Mesh(boxGeo, mat), g = 0.002 + ((grow++ * 0.6180339887) % 1) * 0.01;
+  m.scale.set(w + 2 * g, h + 2 * g, d + 2 * g); m.position.set(x, y + h / 2, z);
   m.castShadow = m.receiveShadow = true; world.add(m);
   if (solid) boxes.push({ min: new V3(x - w / 2, y, z - d / 2), max: new V3(x + w / 2, y + h, z + d / 2) });
   return m;
@@ -165,7 +169,35 @@ export function tower(x, z, s, deckM, stepM, railM) {
 
 
 // empties the map before the next one is built
+// after a map is built: any two boxes that still have a face in the same place, facing the same way (their sizes came
+// out too close), get pulled apart by making one of them a few millimetres bigger. Only plain upright boxes count.
+export function separateFaces() {
+  const list = [];
+  for (const m of world.children) {
+    if (!m.isMesh || m.geometry !== boxGeo || m.rotation.x || m.rotation.z || Math.abs(Math.sin(2 * m.rotation.y)) > 1e-6) continue;
+    list.push(m);
+  }
+  const bb = m => { const t = Math.abs(Math.sin(m.rotation.y)) > 0.5, sx = t ? m.scale.z : m.scale.x, sz = t ? m.scale.x : m.scale.z;
+    return [m.position.x - sx / 2, m.position.y - m.scale.y / 2, m.position.z - sz / 2, m.position.x + sx / 2, m.position.y + m.scale.y / 2, m.position.z + sz / 2]; };
+  for (let pass = 0; pass < 4; pass++) {
+    const B = list.map(bb); let fixed = 0;
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      const a = B[i], b = B[j];
+      if (a[0] > b[3] || b[0] > a[3] || a[1] > b[4] || b[1] > a[4] || a[2] > b[5] || b[2] > a[5]) continue; // not touching
+      let clash = false;
+      for (let ax = 0; ax < 3 && !clash; ax++) for (const side of [0, 3]) {
+        if (Math.abs(a[ax + side] - b[ax + side]) > 0.0015) continue;
+        const [u, v] = [0, 1, 2].filter(k => k !== ax);
+        if (Math.min(a[u + 3], b[u + 3]) - Math.max(a[u], b[u]) > 0.01 && Math.min(a[v + 3], b[v + 3]) - Math.max(a[v], b[v]) > 0.01) { clash = true; break; }
+      }
+      if (!clash) continue;
+      const m = list[j]; m.scale.set(m.scale.x + 0.006, m.scale.y + 0.006, m.scale.z + 0.006); B[j] = bb(m); fixed++;
+    }
+    if (!fixed) break;
+  }
+}
 export function clearMap(scene) {
+  grow = 0;
   scene.remove(world);
   world.traverse(o => { if (o.isMesh && o.geometry !== boxGeo) o.geometry.dispose(); });
   world.clear(); boxes.length = 0; SPAWNS.length = 0; STAIRS.length = 0; PADS.length = 0; ICE.length = 0; CHESTS.length = 0; VEHICLES.length = 0;
