@@ -14,6 +14,9 @@ import island from './maps/island.js';
 export { boxes, SPAWNS, STAIRS, PADS, PAD_R, ICE, CHESTS, VEHICLES, boxGeo, LIMIT } from './kit.js';
 
 export const MAPS = { depot: 'Depot', yard: 'Old Town', dunes: 'Dunes', frost: 'Frostbite', stack: 'Stackyard', highrise: 'Highrise', island: 'Spud Island' };
+// Spud Island is built for battle royale (a 160 m island; in other modes, players and zombies can't reach some spots)
+export const BR_ONLY = ['island'];
+export const mapFor = (game, map) => (BR_ONLY.includes(map) && game !== 'br' ? 'depot' : map);
 const BUILD = { depot, yard, dunes, frost, stack, highrise, island };
 export let currentMap = null;
 export let HALF = 29;

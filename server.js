@@ -19,6 +19,8 @@ const MSG_RATE = 60, MSG_BURST = 120, BYTE_RATE = 512 * 1024, STRIKES = 200;
 const MAPS = ['depot', 'yard', 'dunes', 'frost', 'stack', 'highrise', 'island'];
 const GAMES = ['ffa', 'tdm', 'br', 'zombies', 'gungame', 'moon', 'snipe', 'fest']; // aim trainer is solo, never a room
 const FIXED_MAP = { fest: 'frost' }; // the event plays on its own map
+const BR_ONLY = ['island']; // Spud Island is for battle royale only
+const fitMap = room => { if (BR_ONLY.includes(room.map) && room.game !== 'br') room.map = MAPS[0]; };
 const FIXED_CFG = { fest: { bots: 7, diff: 'hard' } }; // and with its own bots
 const DIFFS = ['easy', 'normal', 'hard'];
 const int = (v, lo, hi, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
@@ -27,7 +29,7 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; ch
 const server = createServer(async (req, res) => {
   if (req.url.startsWith('/api/')) return handleApi(req, res);
   if (req.url === '/rooms') { // the server browser: public rooms with someone in them
-    const list = [...rooms].filter(([, r]) => r.pub && r.peers.size).map(([code, r]) => ({ code, map: r.map, game: r.game, players: r.peers.size, max: MAX_PLAYERS, bots: r.cfg.bots, ts: r.cfg.ts, sq: r.cfg.sq, busy: !!r.locked }));
+    const list = [...rooms].filter(([, r]) => r.pub && r.peers.size).map(([code, r]) => ({ code, map: r.map, game: r.game, players: r.peers.size, max: MAX_PLAYERS, bots: r.cfg.bots, ts: r.cfg.ts, sq: r.cfg.sq, teams: r.cfg.teams, busy: !!r.locked }));
     return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(list));
   }
   try {
@@ -73,13 +75,16 @@ wss.on('connection', (ws, req) => {
   if (!room) rooms.set(code, room = {
     map: MAPS.includes(q.get('map')) ? q.get('map') : MAPS[0], game: GAMES.includes(q.get('game')) ? q.get('game') : GAMES[0],
     cfg: { bots: int(q.get('bots'), 0, 11, 0), diff: DIFFS.includes(q.get('diff')) ? q.get('diff') : 'normal', ts: int(q.get('ts'), 1, 6, 4),
-      lim: int(q.get('lim'), 5, 100, 25), side: q.get('side') === 'split' ? 'split' : 'together', sq: int(q.get('sq'), 1, 4, 1), hok: [0, 25, 50].includes(+q.get('hok')) ? +q.get('hok') : 0, fill: q.get('fill') === '0' ? 0 : 1 }, // sq: battle royale squad size; hok: health back per kill; fill: bots fill the players' squads
+      lim: int(q.get('lim'), 5, 100, 25), side: q.get('side') === 'split' ? 'split' : 'together', sq: int(q.get('sq'), 1, 4, 1), hok: [0, 25, 50].includes(+q.get('hok')) ? +q.get('hok') : 0, fill: q.get('fill') === '0' ? 0 : 1, teams: int(q.get('teams'), 0, 6, 0) }, // sq: battle royale squad size; hok: health back per kill; fill: bots fill the players' squads; teams: how many squads (0: as many as fit)
     pub: q.get('pub') === '1', peers: new Map(),
     locked: false, inMatch: new Set(), seats: new Map(), // locked: a battle royale is on; inMatch: who was here when it started; seats: their squads
+    banned: new Set(), // players the leader kicked out
     keys: new Map(), // player id -> their secret key, for everyone seated (and, while locked, everyone in the match)
   });
   if (FIXED_MAP[room.game]) room.map = FIXED_MAP[room.game];
+  fitMap(room);
   if (FIXED_CFG[room.game]) Object.assign(room.cfg, FIXED_CFG[room.game]);
+  if (room.banned.has(id)) { ws.send('{"t":"kicked"}'); ws.close(); return; } // the leader kicked them: not back in this room
   const peers = room.peers, known = room.keys.get(id);
   if (known !== undefined && known !== key) { ws.send('{"t":"taken"}'); ws.close(); return; } // their id, not their key
   const old = peers.get(id);
@@ -109,7 +114,7 @@ wss.on('connection', (ws, req) => {
     const raw = data.toString();
     let o; try { o = JSON.parse(raw); if (!o || typeof o !== 'object' || Array.isArray(o)) return; } catch { return; }
     // the room's leader (its first peer) can change the room's settings and hand the lead to someone else
-    if (o.t === 'set' || o.t === 'lead' || o.t === 'lock') {
+    if (o.t === 'set' || o.t === 'lead' || o.t === 'lock' || o.t === 'kick') {
       if (peers.keys().next().value !== id) return;
       if (o.t === 'lock') { // the leader started a battle royale (on) or it's over / they're back in the lobby (off)
         room.locked = o.on === true;
@@ -120,6 +125,12 @@ wss.on('connection', (ws, req) => {
         if (room.locked) return; // mid battle royale: re-seating would reshuffle the squads of players still in it
         setRoom(room, o); fitSquads(room);
         reseat(room);
+      } else if (o.t === 'kick') { // the leader kicks someone out of the room, for as long as the room lasts
+        const them = typeof o.k === 'string' && o.k !== id ? peers.get(o.k) : null;
+        if (!them) return;
+        room.banned.add(o.k); room.inMatch.delete(o.k); room.seats.delete(o.k); room.keys.delete(o.k);
+        if (them.readyState === 1) them.send('{"t":"kicked"}');
+        them.close();
       } else if (typeof o.k === 'string' && o.k !== id && peers.has(o.k)) {
         const list = [...peers], i = list.findIndex(([k]) => k === o.k), [lead] = list.splice(i, 1);
         peers.clear(); for (const [k, v] of [lead, ...list]) peers.set(k, v);
@@ -153,6 +164,7 @@ function setRoom(room, o) {
   if (MAPS.includes(o.map)) room.map = o.map;
   if (GAMES.includes(o.game)) room.game = o.game;
   if (FIXED_MAP[room.game]) room.map = FIXED_MAP[room.game];
+  fitMap(room);
   if (has('bots')) c.bots = int(o.bots, 0, 11, c.bots);
   if (DIFFS.includes(o.diff)) c.diff = o.diff;
   if (has('ts')) c.ts = int(o.ts, 1, 6, c.ts);
@@ -161,6 +173,7 @@ function setRoom(room, o) {
   if (has('sq')) c.sq = int(o.sq, 1, 4, c.sq);
   if ([0, 25, 50].includes(o.hok)) c.hok = o.hok;
   if (o.fill === 0 || o.fill === 1) c.fill = o.fill;
+  if (has('teams')) c.teams = int(o.teams, 0, 6, c.teams);
   if (FIXED_CFG[room.game]) Object.assign(c, FIXED_CFG[room.game]);
   if (typeof o.pub === 'boolean') room.pub = o.pub;
 }

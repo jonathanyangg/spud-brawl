@@ -6,7 +6,8 @@ Creating or joining a room opens its lobby: everyone in the room stands in a lin
 level, grouped by squad or team, and everyone presses Ready: the match starts by itself three seconds after the last player is ready. To play
 again with the same group you don't have to go back: once you're out (down for good in battle royale, spectating or
 not, or on the match-over card) press Ready up (or Enter) right there, or Back to lobby and Ready there. The next
-match starts once everyone in the room is ready, wherever they are. Anyone who joins while a match is on goes
+match starts once everyone in the room is ready, wherever they are, and drops everyone straight into play (no Play click).
+The room's leader can hand the lead on or kick a player out (a kicked player can't rejoin that room). Anyone who joins while a match is on goes
 straight in.
 
 **Games:**
@@ -16,7 +17,7 @@ straight in.
 - **Battle Royale:** one life. Everyone starts on a potato blimp that crosses the map: jump out over land, fall, open
   your glider and steer down. You land with only a knife. Chests (E) hold a gun, ammo for it and sometimes a bandage
   or medkit (B or N; it takes a few seconds standing still; moving cancels it), and sometimes frags (G to throw). X drops
-  the gun in your hands. Pick Solo, Duos, Trios or Squads: online, players in the same room fill squads in the order they
+  the gun in your hands. Pick Solo, Duos, Trios or Squads, and for team play how many squads are in the match (up to 12 soldiers): online, players in the same room fill squads in the order they
   join and bots fill the rest (or, with No fill, you play your squad short); a party of 2 to 4 always shares one squad,
   so a room of two can play Duos, Trios or Squads but not Solo. Squadmates can't hurt each other. While a squadmate is
   still standing, what would kill you knocks you down instead: you crawl, can't shoot or heal, and bleed out unless a
@@ -50,7 +51,7 @@ pads (step on the glowing pad and it throws you up onto a ledge or roof).
 - **Stackyard:** a small container yard: stacks two and three high, containers you run through, catwalks, a crane.
 - **Highrise:** a city block: a parking garage, walk-ups with fire escapes, a plaza over an underpass, an elevated
   train line and an office tower.
-- **Spud Island:** a 240 m island for battle royale, ringed by sea cliffs: Spudville (houses, a chapel, a bell tower),
+- **Spud Island:** a 240 m island for battle royale (and only battle royale), ringed by sea cliffs: Spudville (houses, a chapel, a bell tower),
   Radio Hill, Mash Farm (a barn with a loft and a silo, and a red tractor anyone can drive:
   walk up and press use to get in, steer with the movement keys, press use again to get out), Peel Fort on a plateau, Fry Port (stacked containers, a crane,
   a lighthouse) and Tater Camp, with woods, fields and lone huts between them.
@@ -105,6 +106,10 @@ cdnjs; where that host is blocked, point `THREE_JS` at a local r128 `three.min.j
 - `public/account.js`: sign-in panel, coin balance, spin wheel, coin packs, cloud sync
 
 ## Controls
+
+**Phones and tablets:** on-screen controls: a thumbstick on the left (push it all the way up to sprint), drag on the right
+to look, hold Fire (drag it to aim while shooting), plus Aim, Jump, Crouch, Reload, Swap, Use, Throw, and in battle
+royale Bandage, Medkit, Bag and Map. `public/touch.js`.
 
 WASD move, Shift sprint, C crouch, Space jump, right-click aim down sights, 1/2/3 or wheel to switch weapon, G throw equipment, R reload. All rebindable under Controls.
 

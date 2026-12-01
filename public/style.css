@@ -388,3 +388,36 @@ tr.me td{color:var(--butter)}
 #lbList li span{color:var(--cream);font-variant-numeric:tabular-nums}
 #lbList li small{color:var(--muted);margin-left:6px}
 #lbList .empty{display:block;text-align:center;color:var(--muted)}
+
+/* lobby: kick */
+#lobbyList .lbGroup{max-width:400px}
+.lbRow .lbKick{color:#f2a6a0;border-color:rgba(242,166,160,.45)}
+.invHead .btn.small{padding:3px 10px;font-size:12px;min-height:0;align-self:center}
+
+/* ---------- touch controls (phones and tablets) ---------- */
+html.touch, html.touch body{touch-action:none;overscroll-behavior:none}
+#touch{position:absolute;inset:0;z-index:3;touch-action:none;-webkit-touch-callout:none}
+#touch .tLook{position:absolute;inset:0}
+#touch .tStickZone{position:absolute;left:0;bottom:0;width:42%;height:62%}
+#touch .tStick{position:absolute;left:calc(max(16px,env(safe-area-inset-left,0px)) + 70px);bottom:auto;top:calc(100% - 100px);width:120px;height:120px;margin:-60px 0 0 -60px;border-radius:50%;background:rgba(255,248,230,.08);border:2px solid rgba(255,248,230,.28);pointer-events:none}
+#touch .tStick.live{position:fixed;background:rgba(255,248,230,.14)}
+#touch .tKnob{position:absolute;left:50%;top:50%;width:54px;height:54px;margin:-27px 0 0 -27px;border-radius:50%;background:rgba(255,248,230,.45);box-shadow:0 2px 8px rgba(0,0,0,.35)}
+#touch .tPad{position:absolute;right:max(12px,env(safe-area-inset-right,0px));bottom:max(12px,env(safe-area-inset-bottom,0px));display:grid;grid-template-columns:repeat(3,58px);grid-auto-rows:58px;gap:8px;direction:rtl}
+#touch .tBtn{direction:ltr;font:700 12px var(--body);color:var(--cream);background:rgba(20,12,4,.5);border:2px solid rgba(255,248,230,.35);border-radius:50%;padding:0;touch-action:none;-webkit-user-select:none;user-select:none}
+#touch .tBtn.on{background:rgba(242,190,80,.55);border-color:var(--butter,#f2c14e)}
+#touch .tBtn[hidden]{display:none}
+#touch .tFire{grid-row:span 2;grid-column:span 2;width:100%;height:100%;font-size:16px;background:rgba(160,40,30,.5)}
+#touch .tTop{position:absolute;top:max(10px,env(safe-area-inset-top,0px));right:max(12px,env(safe-area-inset-right,0px));display:flex;gap:8px}
+#touch .tSmall{border-radius:8px;padding:6px 10px;min-width:44px;min-height:36px}
+@media (max-height:420px){#touch .tPad{grid-template-columns:repeat(3,50px);grid-auto-rows:50px;gap:6px}}
+/* touch: the thumbstick and buttons take the bottom corners, so health and ammo sit small in the middle between them */
+html.touch #hpbox{left:auto;right:calc(50% + 4px);bottom:max(8px,env(safe-area-inset-bottom,0px));width:150px;padding:6px 10px}
+html.touch #wbox{right:auto;left:calc(50% + 4px);bottom:max(8px,env(safe-area-inset-bottom,0px));min-width:150px;max-width:calc(50% - 230px);padding:6px 10px;text-align:left}
+html.touch #hpnum, html.touch #ammo{font-size:24px}
+html.touch #ammo small{font-size:13px}
+html.touch #wname{font-size:15px}
+html.touch #slots{justify-content:flex-start;flex-wrap:wrap}
+html.touch #slots span{font-size:10px;padding:2px 4px}
+html.touch #feed{top:62px}
+/* lobby rows: the name keeps some room when the leader's buttons are there */
+.lbRow b{min-width:5em}

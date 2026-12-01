@@ -5,7 +5,7 @@ import { buildNav, navToward } from './nav.js';
 import { sfxShot } from './audio.js';
 import { V3, clamp, rand } from './util.js';
 import {
-  DROP_ST, FLIGHT, HEAL_KEYS, LOOT_WINDOW, _f, _h, _o, angDiff, botArm, botDrop, botLoot, botThrow, botSquads, cfg, distVol, ents, eyePos, fwdVec, grip, headC, moveEntity,
+  DROP_ST, FLIGHT, HEAL_KEYS, LOOT_WINDOW, _f, _h, _o, angDiff, botArm, botDrop, botLoot, botThrow, botSquads, cfg, squadBotCount, distVol, ents, eyePos, fwdVec, grip, headC, moveEntity,
   idOf, isUp, muzzleOf, newEntity, now, oneLife, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, soldierMesh, squadsOn,
   startHeal, startReload, startRevive, state, storm, teams, teamsOn, tracer, tryFire, versus
 } from './game.js';
@@ -306,7 +306,7 @@ export function updateRoster() {
   if (oneLife() && state !== 'lobby' && !FLIGHT.on) return; // battle royale: the bots are set while the blimp flies, then never change
   const c = cfg(), hum = humansInMatch(), want = new Map();
   if (teamsOn()) { for (const t of [0, 1]) want.set(t, Math.max(0, c.ts - hum.filter(h => (h.team | 0) === t).length)); }
-  else if (squadsOn()) { for (const t of botSquads(hum, c.sq, Math.max(0, Math.min(12 - hum.length, Math.max(c.bots, c.sq))), c.fill !== 0)) want.set(t, (want.get(t) || 0) + 1); }
+  else if (squadsOn()) { for (const t of botSquads(hum, c.sq, squadBotCount(hum, c), c.fill !== 0)) want.set(t, (want.get(t) || 0) + 1); }
   else want.set(undefined, Math.max(0, Math.min(c.bots, 12 - hum.length)));
   const bots = ents.filter(e => e.ai);
   for (const b of bots) if (!want.has(b.team)) removeBot(b); // left over from another game type

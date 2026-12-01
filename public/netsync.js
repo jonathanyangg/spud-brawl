@@ -1,6 +1,6 @@
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
 import { AMMO_OF, DIFF, GAMES, HATS, TEAM_COLORS, WEAPONS, WNAMES } from './config.js';
-import { LIMIT, MAPS, currentMap } from './world.js';
+import { LIMIT, MAPS, currentMap, mapFor } from './world.js';
 import { sfx, sfxReload, sfxShot } from './audio.js';
 import { joinRoom } from './net.js';
 import * as P from './progress.js';
@@ -67,7 +67,7 @@ function invState(p) {
   return [p.weapon, p.ammo[p.weapon] | 0, at ? p.res[at] | 0 : 0, p.heals.bandage | 0, p.heals.medkit | 0, p.frags | 0, ...p.guns.flatMap(g => [g.id, g.rar | 0, g.slot | 0])];
 }
 export function startOnline(code) {
-  const opts = { map: settings.map, game, bots: settings.bots, diff: settings.diff, ts: settings.ts, lim: settings.lim, side: settings.side, sq: settings.sq, hok: settings.hok, fill: settings.fill === 0 ? 0 : 1, pub: settings.pub ? 1 : 0 };
+  const opts = { map: mapFor(game, settings.map), game, bots: settings.bots, diff: settings.diff, ts: settings.ts, lim: settings.lim, side: settings.side, sq: settings.sq, hok: settings.hok, fill: settings.fill === 0 ? 0 : 1, teams: settings.teams | 0, pub: settings.pub ? 1 : 0 };
   net.room = joinRoom(code, net.myPeer, net.key, opts, {
     onPeer: applyRemote,
     onHost: setHost,
@@ -75,7 +75,7 @@ export function startOnline(code) {
       net.map = map; net.pub = pub !== false;
       const changed = GAMES[g] && g !== 'aim' && g !== game;
       if (changed) { setGame(g); resetZombies(); player.kills = player.deaths = 0; toast('This room plays <em></em>', GAMES[g], false); }
-      if (c && typeof c === 'object') net.cfg = { bots: clamp(c.bots | 0, 0, 11), diff: DIFF[c.diff] ? c.diff : 'normal', ts: clamp(c.ts | 0, 1, 6), lim: clamp(c.lim | 0, 5, 100), side: c.side, sq: clamp(c.sq | 0, 1, 4), hok: [0, 25, 50].includes(c.hok) ? c.hok : 0, fill: c.fill === 0 ? 0 : 1 };
+      if (c && typeof c === 'object') net.cfg = { bots: clamp(c.bots | 0, 0, 11), diff: DIFF[c.diff] ? c.diff : 'normal', ts: clamp(c.ts | 0, 1, 6), lim: clamp(c.lim | 0, 5, 100), side: c.side, sq: clamp(c.sq | 0, 1, 4), hok: [0, 25, 50].includes(c.hok) ? c.hok : 0, fill: c.fill === 0 ? 0 : 1, teams: clamp(c.teams | 0, 0, 6) };
       player.team = teamsOn() ? (team === 1 ? 1 : 0) : squadsOn() ? clamp(team | 0, 0, 11) : undefined;
       if (squadsOn()) toast('You are in squad <em></em>', String((player.team | 0) + 1), false);
       player.color = teamsOn() ? TEAM_COLORS[player.team] : myHat;
@@ -89,6 +89,7 @@ export function startOnline(code) {
     onStatus: s => {
       net.status = s; updateNetStatus();
       if (s === 'busy') { toMenu(); toast('That room has a match in progress. Try again when it ends.'); }
+      if (s === 'kicked') { toMenu(); toast('The room\'s leader removed you from the room.'); }
       if (s === 'taken') { toMenu(); toast('Someone in that room is already using your player id. Reload and try again.'); }
     },
   });

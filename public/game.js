@@ -3,7 +3,7 @@ import {
   ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
 } from './config.js';
-import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap } from './world.js';
+import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor } from './world.js';
 import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
@@ -36,7 +36,8 @@ import {
   applyInvite, enterLobby, initMenu, inviteLink, LB, lobbyGroups, outOfMatch, readyOutFrame, rebinding, renderLobbyUI, stopRebind,
   toggleReadyOut, updateLobby, updateModeUI, updateReadyOut
 } from './menu.js';
-import { initInput, keys, plWorks, releaseAim, requestLock, updatePlayer, zoomed } from './player.js';
+import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlayer, zoomed } from './player.js';
+import { touchUI, updateTouch } from './touch.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
 export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zombieState } from './modes/zombies.js';
@@ -177,8 +178,19 @@ export function moveEntity(e, dt) {
       e.vel[ax] = 0; e.bumped = true;
     }
   }
+  const y0 = e.pos.y;
   e.pos.y += e.vel.y * dt; e.onGround = false;
   if (e.pos.y <= 0) { e.pos.y = 0; if (e.vel.y < 0) e.vel.y = 0; e.onGround = true; }
+  // falling: land on the highest floor the feet passed through this frame. A fast fall (off a roof at a low frame
+  // rate, out of the blimp) can move more than a thin floor's thickness in one frame, which used to drop you through it
+  if (e.vel.y < 0) {
+    let top = -Infinity;
+    for (const b of boxes) {
+      if (b.max.y > y0 + 0.001 || b.max.y <= e.pos.y || b.max.y <= top) continue;
+      if (e.pos.x + R > b.min.x && e.pos.x - R < b.max.x && e.pos.z + R > b.min.z && e.pos.z - R < b.max.z) top = b.max.y;
+    }
+    if (top > -Infinity) { e.pos.y = top; e.vel.y = 0; e.onGround = true; }
+  }
   for (const b of boxes) {
     if (!overlaps(e, b)) continue;
     if (e.vel.y <= 0 && e.pos.y > b.max.y - 0.7) { e.pos.y = b.max.y; e.vel.y = 0; e.onGround = true; }
@@ -472,9 +484,18 @@ export function botSquads(hum, sq, n, fill = true) {
   return out;
 }
 export const SQUAD_NAMES = ['', 'Solo', 'Duos', 'Trios', 'Squads'];
+// squads: the match holds up to 12 soldiers, so up to 12 / sq squads; the room (or menu) picks how many squads play
+export const maxTeams = sq => Math.max(2, Math.floor(12 / Math.max(1, sq)));
+// how many bots a squads match needs: bots fill the players' squads (unless fill is off) and make up the other squads
+export function squadBotCount(hum, c) {
+  const sq = clamp(c.sq | 0, 2, 4), mt = maxTeams(sq), want = clamp(c.teams | 0 || mt, 2, mt);
+  const hs = new Set(hum.map(h => h.team)).size, squads = Math.max(want, hs);
+  const n = c.fill !== 0 ? squads * sq - hum.length : (squads - hs) * sq;
+  return clamp(n, 0, 12 - hum.length);
+}
 // the match settings: the room's online, the menu's offline
 export const cfg = () => {
-  const c = mode === 'online' && net.cfg ? net.cfg : { bots: settings.bots, diff: settings.diff, ts: settings.ts, lim: settings.lim, side: settings.side, sq: clamp(settings.sq | 0, 1, 4), hok: [0, 25, 50].includes(settings.hok) ? settings.hok : 0, fill: settings.fill === 0 ? 0 : 1 };
+  const c = mode === 'online' && net.cfg ? net.cfg : { bots: settings.bots, diff: settings.diff, ts: settings.ts, lim: settings.lim, side: settings.side, sq: clamp(settings.sq | 0, 1, 4), hok: [0, 25, 50].includes(settings.hok) ? settings.hok : 0, fill: settings.fill === 0 ? 0 : 1, teams: settings.teams | 0 };
   return game === EVENT.game ? { ...c, bots: EVENT.bots, diff: EVENT.diff } : c; // the event's bots are fixed
 };
 // team scores: every soldier's kills plus the kills of bots that have left (bank). Online the bot host adds them up.
@@ -1088,10 +1109,11 @@ function endSpec(showDeath) {
   spec.who = null; $('spec').hidden = true;
   if (showDeath && !player.alive && state === 'playing') { $('death').hidden = false; deathButtons(); }
 }
-// the death card's buttons: offline always (Play again, Main menu); online only once you're out for good, in battle
-// royale with nobody left in your squad, and then they take you back to the lobby (ready for the next one, or not)
+// the death card's buttons: only once you're out for good (battle royale, with nobody left in your squad). In modes
+// where you respawn there's nothing to choose: you're back in a few seconds (Esc still pauses, for the menu).
+// Offline they're Play again and Main menu; online they take you back to the lobby (ready for the next one, or not)
 function deathButtons() {
-  const online = mode === 'online', on = !online || (oneLife() && !squadmates().length);
+  const online = mode === 'online', on = oneLife() && !squadmates().length;
   $('deathBtns').hidden = !on; $('deathKeys').hidden = !on; $('deathReady').hidden = !online || !on;
   $('deathMenu').textContent = online ? 'Back to lobby' : 'Main menu';
   $('deathKeys').textContent = online ? 'or press Enter to ready up' : 'or press Enter to play again';
@@ -1100,6 +1122,7 @@ function deathButtons() {
 }
 export function deathToLobby(ready) { net.ready = ready; endSpec(); enterLobby(); }
 $('specNext').addEventListener('click', nextSpec);
+$('invClose').addEventListener('click', () => closeInv());
 $('specReady').addEventListener('click', () => toggleReadyOut());
 $('specLobby').addEventListener('click', () => deathToLobby(false));
 $('specAgain').addEventListener('click', () => playAgain());
@@ -1674,13 +1697,13 @@ export function startGame(fromLink = false) {
   for (const n of nades) scene.remove(n.m); nades.length = 0;
   for (const pl of piles) scene.remove(pl.g); piles.length = 0;
   $('feed').innerHTML = '';
-  setMap(game === EVENT.game ? EVENT.map : settings.map); // online, the room's map replaces this once connected
+  setMap(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
   teams.bank = [0, 0]; net.tscore = null; resetBR();
   player.team = game === 'tdm' || (game === 'br' && mode !== 'online' && (settings.sq | 0) > 1) ? 0 : undefined; // online, the server seats you once connected
   endSpec();
   if (mode === 'online' || !versus()) setupBots(0, settings.diff);
   else if (teamsOn()) { const ts = clamp(settings.ts | 0, 1, 6); setupBots(ts * 2 - 1, settings.diff, [...Array(ts - 1).fill(0), ...Array(ts).fill(1)]); } // you plus ts - 1 bots, against ts bots
-  else if (squadsOn()) { const sq = cfg().sq, n = Math.min(11, Math.max(settings.bots, sq)); setupBots(n, settings.diff, botSquads([player], sq, n, cfg().fill !== 0)); } // your squad first, then bot squads
+  else if (squadsOn()) { const sq = cfg().sq, n = squadBotCount([player], cfg()); setupBots(n, settings.diff, botSquads([player], sq, n, cfg().fill !== 0)); } // your squad first, then bot squads
   else { const c = cfg(); setupBots(c.bots, c.diff); } // (Frost Fest: always 7 hard bots)
   player.kills = player.deaths = 0; player.nadeReady = 0;
   respawn(player); dressVM(); refreshVM();
@@ -1711,8 +1734,9 @@ export function playAgain() {
   const hi = Math.max(net.m, ...[...net.remotes.values()].map(r => r.m));
   beginMatch(hi > net.m ? hi : net.m + 1, true); // everyone who presses Play again lands on the same match number
 }
-// online: start match m (everyone in the lobby was ready). mine: I clicked, so I can grab the mouse;
-// pulled in by the host, I wait on one click
+// online: start match m (everyone in the lobby was ready). mine: I clicked, so I can grab the mouse. Started by the
+// leader's game, nobody has to click Play: you're in at once and can move with the keys; the mouse is grabbed if the
+// browser allows it yet (a recent click or key press), otherwise on your first click or key press
 export function beginMatch(m, mine) {
   net.m = m; net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
@@ -1722,10 +1746,11 @@ export function beginMatch(m, mine) {
   scoresChanged(); updateScoreTop(); $('death').hidden = true;
   net.rosterAt = 0; // the host seats this match's bots right away (they board the blimp with everyone)
   if (oneLife() && net.host === net.myPeer) { net.unlockDue = false; sendLock(true); } // the leader locks the room for the match
-  if (mine || plWorks === false) { setState('playing'); netSend(true); if (plWorks !== false) requestLock(); return; }
-  setState('paused'); netSend(true);
-  $('pauseTitle').textContent = 'Match started'; $('resumeBtn').textContent = 'Play';
-  $('pauseMsg').textContent = 'Everyone was ready, so the match started. Click Play to jump in.'; $('resumeBtn').focus();
+  setState('playing'); netSend(true);
+  if (plWorks === false) return;
+  if (mine) { requestLock(); return; }
+  softLock();
+  setTimeout(() => { if (!document.pointerLockElement && state === 'playing' && !touchUI()) toast('Match on! Click to aim'); }, 500);
 }
 export function endGame(winner) {
   setState('over'); sendLock(false);
@@ -1819,7 +1844,7 @@ export function tick(t) {
   updateSnow(dt);
   updatePings();
   if (state === 'lobby') updateLobby(dt);
-  updateInv();
+  updateInv(); updateTouch();
   if (mode === 'online') netSend(false);
 
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)

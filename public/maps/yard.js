@@ -30,11 +30,19 @@ export default function yard() {
   sq.rotation.x = -Math.PI / 2; sq.position.y = 0.01; sq.receiveShadow = true; world.add(sq);
   perimeter(M.stone, 7); // the town wall: tall enough that no roof or wall walk can jump over it
 
-  // a tiled gable (decoration only) sitting on a flat roof whose top is at y: a long box turned 45 degrees
+  // a tiled gable (decoration only) sitting on a flat roof whose top is at y: a triangular prism with 45 degree slopes.
+  // It sits wholly above the roof: nothing of it pokes down into the rooms below (a box turned 45 degrees used to,
+  // so the roof showed inside the upstairs and blinked out when you walked through it)
   const gable = (x, z, w, d, y, m = M.tile) => {
-    const alongX = w >= d, s = (alongX ? d : w) / Math.SQRT2;
-    const g = addBox(x, z, alongX ? w : s, alongX ? s : d, s, y - s / 2, m, false);
-    if (alongX) g.rotation.x = Math.PI / 4; else g.rotation.z = Math.PI / 4;
+    const alongX = w >= d, L = alongX ? w : d, B = alongX ? d : w, h = B / 2;
+    const p = [], tri = (a, b, c) => p.push(...a, ...b, ...c), e = L / 2, s = B / 2; // ridge along x, then turned
+    const A0 = [-e, 0, -s], A1 = [-e, 0, s], A2 = [-e, h, 0], B0 = [e, 0, -s], B1 = [e, 0, s], B2 = [e, h, 0];
+    tri(A0, A1, A2); tri(B0, B2, B1); // the gable ends
+    tri(A1, B1, B2); tri(A1, B2, A2); tri(A0, A2, B2); tri(A0, B2, B0); // the two slopes
+    tri(A0, B0, B1); tri(A0, B1, A1); // underside
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.computeVertexNormals();
+    const g = new THREE.Mesh(geo, m); g.position.set(x, y, z); if (!alongX) g.rotation.y = Math.PI / 2;
+    g.castShadow = g.receiveShadow = true; world.add(g);
   };
   // a two-storey town house with walls on the lines x0/x1 and z0/z1. g and u are the ground and upstairs openings per
   // side { n, s, w, e }; the upstairs floor (at UP) has a stairwell hole; flat roof at ROOF with a gable on top

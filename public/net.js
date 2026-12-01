@@ -20,7 +20,7 @@ export function joinRoom(code, id, key, opts, { onPeer, onLeave, onStatus, onRoo
       else if (m.t === 'bye') onLeave(m.k);
       else if (m.t === 'room') onRoom(m); // what the room is playing: map, game, cfg, my team, and who the host is
       else if (m.t === 'host') onHost(m.k);
-      else if (m.t === 'full' || m.t === 'busy' || m.t === 'taken') { dead = true; onStatus(m.t); } // busy: a battle royale is under way; taken: our id, someone else's key
+      else if (m.t === 'full' || m.t === 'busy' || m.t === 'taken' || m.t === 'kicked') { dead = true; onStatus(m.t); } // busy: a battle royale is under way; taken: our id, someone else's key; kicked: by the leader
     };
     ws.onclose = () => {
       if (dead) return;
@@ -36,7 +36,7 @@ export function joinRoom(code, id, key, opts, { onPeer, onLeave, onStatus, onRoo
   connect();
   return {
     presence(pr) { mine = JSON.stringify(pr); send(); },
-    // a one-off message for the server itself (the leader's room settings, handing over the lead)
+    // a one-off message for the server itself (the leader's room settings, handing over the lead, kicking someone)
     control(msg) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(msg)); },
     leave() { dead = true; clearTimeout(retryT); if (ws) ws.close(); },
   };

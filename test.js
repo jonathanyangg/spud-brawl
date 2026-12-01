@@ -405,6 +405,27 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   lead.close(); await tick();
   console.log('rooms busy ok');
 }
+{
+  // the leader can kick someone out, and they can't come back to that room; only the leader can kick
+  const open = (id, extra = '') => new Promise((res, rej) => { const ws = new WebSocket(`${base}?room=kickme&id=${id}&key=${keyOf(id)}${extra}`); ws.msgs = []; ws.on('message', d => ws.msgs.push(JSON.parse(d))); ws.on('close', () => { ws.closed = true; }); ws.on('open', () => res(ws)); ws.on('error', rej); });
+  const lead = await open('klead1', '&game=ffa&map=island'), them = await open('kthem1'), other = await open('kother1'); await tick();
+  assert.equal(lead.msgs.find(m => m.t === 'room').map, 'depot', 'Spud Island is battle royale only');
+  lead.send(JSON.stringify({ t: 'set', map: 'island' })); await tick();
+  assert.equal(lead.msgs.filter(m => m.t === 'room').at(-1).map, 'depot', 'the leader cannot pick it for free-for-all');
+  lead.send(JSON.stringify({ t: 'set', game: 'br', map: 'island' })); await tick();
+  assert.equal(lead.msgs.filter(m => m.t === 'room').at(-1).map, 'island', 'battle royale can play it');
+  lead.send(JSON.stringify({ t: 'set', game: 'tdm' })); await tick();
+  assert.equal(lead.msgs.filter(m => m.t === 'room').at(-1).map, 'depot', 'leaving battle royale moves off it');
+  other.send(JSON.stringify({ t: 'kick', k: 'kthem1' })); await tick();
+  assert.ok(!them.closed, 'only the leader kicks');
+  lead.send(JSON.stringify({ t: 'kick', k: 'kthem1' })); await tick();
+  assert.ok(them.msgs.some(m => m.t === 'kicked') && them.closed, 'kicked and closed');
+  assert.ok(lead.msgs.some(m => m.t === 'bye' && m.k === 'kthem1'), 'everyone sees them go');
+  const back = await open('kthem1'); await tick();
+  assert.ok(back.msgs.some(m => m.t === 'kicked') && back.closed, 'no way back in');
+  for (const s of [lead, other]) s.close(); await tick();
+  console.log('kick and island ok');
+}
 
 // ---------- /api with no env vars: off, and says so ----------
 const call = async (port, method, path, { body, token, headers = {} } = {}) => {

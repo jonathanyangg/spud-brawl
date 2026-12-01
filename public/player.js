@@ -8,6 +8,7 @@ import { brAlive, dropPress, updateDrop } from './modes/br.js';
 import { moveMapCursor, pingAim, pingMap } from './ping.js';
 import { $, clamp, rand, V3 } from './util.js';
 import { driveVehicle } from './vehicles.js';
+import { initTouch, TOUCH, touchUI } from './touch.js';
 import {
   _o, actionFor, binds, bound, camera, canStand, canvas, closeInv, deathPos, dropCamera, dropGun, endSlide, game, grip, hideSelf, invOpen,
   killer, mode, moveEntity, moveSlot, nextSpec, now, oneLife, openInv, playAgain, player, poseK, reduceMotion, refreshVM, respawn, setState,
@@ -26,6 +27,15 @@ export function requestLock() {
     const r = canvas.requestPointerLock();
     if (r && r.catch) r.catch(() => { if (plWorks !== true) plWorks = false; else $('pauseMsg').textContent = 'Click Resume again to grab the mouse.'; });
   } catch (e) { plWorks = false; }
+}
+// try to grab the mouse without a click (the match started by itself once everyone was ready). It only works while
+// the browser still counts a recent click or key press; if it says no, that's not a sign pointer lock is broken,
+// so plWorks stays as it was and the next click or key press grabs it
+let quietLock = false;
+export function softLock() {
+  if (locked || plWorks === false || state !== 'playing') return;
+  quietLock = true; setTimeout(() => { quietLock = false; }, 400);
+  try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
 }
 // back from the dead in a bot game: take the mouse again (or ask for a click if the browser says no)
 export function relockAfterDeath() {
@@ -76,7 +86,8 @@ export function updatePlayer(dt) {
   const turn = 2.4 * dt;
   if (keys.ArrowLeft) p.yaw += turn; if (keys.ArrowRight) p.yaw -= turn;
   if (keys.ArrowUp) p.pitch = clamp(p.pitch + turn, -1.45, 1.45); if (keys.ArrowDown) p.pitch = clamp(p.pitch - turn, -1.45, 1.45);
-  const f = (bound('fwd') ? 1 : 0) - (bound('back') ? 1 : 0), s = (bound('right') ? 1 : 0) - (bound('left') ? 1 : 0);
+  let f = (bound('fwd') ? 1 : 0) - (bound('back') ? 1 : 0), s = (bound('right') ? 1 : 0) - (bound('left') ? 1 : 0);
+  if (TOUCH.stick) { f = TOUCH.f; s = TOUCH.s; } // the touch thumbstick
   const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
   const wish = new V3(-sy * f + cy * s, 0, -cy * f - sy * s);
   if (wish.lengthSq() > 0) wish.normalize();
@@ -110,7 +121,7 @@ export function updatePlayer(dt) {
     crouchTap = false;
   }
   // sprint: hold while moving forward. Firing drops out of sprint, with a short delay before the first shot.
-  p.sprint = bound('sprint') && f > 0 && !zoomed && !firing && p.slide <= 0 && now >= p.sprintBlock;
+  p.sprint = (bound('sprint') || (TOUCH.stick && TOUCH.sprint)) && f > 0 && !zoomed && !firing && p.slide <= 0 && now >= p.sprintBlock;
   if (p.sprint && p.crouchOn && canStand(p)) p.crouchOn = false;
 
   if (p.slide > 0) {
@@ -169,14 +180,34 @@ function crawl(p, dt, wish) {
   if (shake > 0 && !reduceMotion) camera.position.add(new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(shake * 0.3));
 }
 
+// aiming by touch: drag on the right side of the screen (or on Fire / Aim)
+function touchLook(dx, dy) {
+  if (state !== 'playing' || !player.alive) return;
+  const s = settings.sens * 0.0055 * (zoomed ? camera.fov / settings.fov * settings.adsSens : 1) * (now < player.stunUntil ? 0.4 : 1);
+  player.yaw -= dx * s; player.pitch = clamp(player.pitch - dy * s, -1.45, 1.45);
+  vm.swayX = clamp(vm.swayX - dx * 0.0008, -0.04, 0.04); vm.swayY = clamp(vm.swayY + dy * 0.0008, -0.04, 0.04);
+}
 // the input listeners: game.js calls this once its own state is set up
 export function initInput() {
+  // touch screens: no pointer lock there, the on-screen controls do the aiming
+  if (touchUI()) plWorks = false;
+  initTouch({
+    press: a => { plWorks = false; initAudio(); if (state === 'playing') pressCode(binds[a]); },
+    release: a => { keys[binds[a]] = false; },
+    look: touchLook,
+    pause: () => { if (state === 'playing') setState('paused'); },
+    inv: () => { if (invOpen) closeInv(false); else openInv(); },
+    map: () => toggleBigMap(),
+    scores: down => { if (down) { buildTable($('boardTbl')); $('board').hidden = false; } else $('board').hidden = true; },
+    visible: () => state === 'playing' && player.alive && !invOpen,
+    oneLife,
+  });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas;
     if (locked) { plWorks = true; if (state === 'paused') setState('playing'); }
     else if (state === 'playing' && !invOpen && player.alive) { setState('paused'); } // dead: the mouse is free for the death screen buttons
   });
-  document.addEventListener('pointerlockerror', () => { if (plWorks !== true) plWorks = false; });
+  document.addEventListener('pointerlockerror', () => { if (!quietLock && plWorks !== true) plWorks = false; });
   document.addEventListener('mousemove', e => {
     if (state === 'playing' && MM.big && locked) { moveMapCursor(e.movementX, e.movementY); return; } // the full map's cursor, not the view
     if (state !== 'playing' || !player.alive) return;
@@ -221,7 +252,8 @@ export function initInput() {
     // Esc pauses. With the mouse captured the browser takes Esc itself (see pointerlockchange); this covers the
     // times it isn't: dead with the mouse freed for the death buttons, or after the browser refused to recapture it
     if (e.code === 'Escape' && !e.repeat && !locked) { e.preventDefault(); setState('paused'); return; }
-    if (e.code === 'Enter' && !e.repeat && !player.alive && mode !== 'online') { e.preventDefault(); playAgain(); return; }
+    if (!locked && player.alive && !e.repeat) softLock(); // a key press counts as a gesture: take the mouse if we can
+    if (e.code === 'Enter' && !e.repeat && !player.alive && mode !== 'online' && oneLife()) { e.preventDefault(); playAgain(); return; }
     if (e.code === 'Enter' && !e.repeat && outOfMatch() && state !== 'over') { e.preventDefault(); toggleReadyOut(); return; }
     if (e.code === binds.jump && !e.repeat && !player.alive && spec.who && state === 'playing') { e.preventDefault(); nextSpec(); return; }
     if (e.repeat) return;

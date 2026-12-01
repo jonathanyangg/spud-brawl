@@ -201,6 +201,17 @@
               <button type="button" data-v="0" aria-pressed="false">No fill</button>
             </div>
           </div>
+          <div class="row" id="rowTeams">
+            <div class="lbl" id="teamLbl">Squads in the match</div>
+            <div class="seg" id="teamSeg" role="group" aria-labelledby="teamLbl" aria-describedby="teamHelp">
+              <button type="button" data-v="2" aria-pressed="false">2</button>
+              <button type="button" data-v="3" aria-pressed="false">3</button>
+              <button type="button" data-v="4" aria-pressed="false">4</button>
+              <button type="button" data-v="5" aria-pressed="false">5</button>
+              <button type="button" data-v="6" aria-pressed="true">6</button>
+            </div>
+            <p class="help" id="teamHelp"></p>
+          </div>
           <div class="row" id="rowHok">
             <div class="lbl" id="hokLbl">Heal on kill</div>
             <div class="seg" id="hokSeg" role="group" aria-labelledby="hokLbl">
@@ -267,7 +278,7 @@
         <button class="btn ghost" id="setBtn" type="button">Settings</button>
         <button class="btn ghost" id="ctrlBtn" type="button">Controls</button>
       </div>
-      <p class="note" id="touchNote" hidden>Spud Brawl needs a keyboard and mouse. On this device you can watch the bots brawl.</p>
+      <p class="note" id="touchNote" hidden>Touch controls: the left thumb moves (push all the way up to sprint), drag on the right to look, and hold Fire (drag it to aim while you shoot). Turn your phone sideways.</p>
     </div>
   </div>
 
@@ -424,7 +435,7 @@
 
   <div id="inv" hidden>
     <div class="invBox">
-      <div class="invHead"><b>Inventory</b><small id="invHint"></small></div>
+      <div class="invHead"><b>Inventory</b><small id="invHint"></small><button class="btn ghost small" id="invClose" type="button">Close</button></div>
       <p class="invLbl">Guns <small>drag to reorder, click to hold, drag out to drop</small></p>
       <div id="invGuns"></div>
       <div id="invDrop">Drag a gun here (or anywhere outside this box) to drop it</div>

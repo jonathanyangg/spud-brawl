@@ -8,10 +8,11 @@ import { loadoutChanged, setText } from './hud.js';
 import { setMusicOn } from './music.js';
 import { cleanRoom, net, netSend, sendLock } from './netsync.js';
 import * as P from './progress.js';
+import { touchUI } from './touch.js';
 import { $, clamp } from './util.js';
-import { currentMap, MAPS } from './world.js';
+import { BR_ONLY, currentMap, mapFor, MAPS } from './world.js';
 import {
-  actionFor, alliesOn, beginMatch, binds, cfg, deathToLobby, game, mode, oneLife, playAgain, player, plWorks, prog, requestLock,
+  actionFor, alliesOn, beginMatch, maxTeams, binds, cfg, deathToLobby, game, mode, oneLife, playAgain, player, plWorks, prog, requestLock,
   saveSettings, setMap, setState, settings, soldierMesh, SQUAD_NAMES, squadsOn, startGame, state, teamsOn, toMenu
 } from './game.js';
 
@@ -73,7 +74,13 @@ export function updateModeUI() {
   $('sqHelp').textContent = sq === 1 ? 'Everyone for themselves.'
     : online ? `Players in this room team up ${sq} to a squad, in the order they join; a party of 2 to 4 always shares one${fill ? ', and bots fill the empty seats' : ''}. Down, not out: squadmates can revive you.`
     : `${fill ? `You and ${sq - 1} bot${sq > 2 ? 's' : ''}` : 'You on your own'} against squads of ${sq} bots. Down, not out: squadmates can revive you.`;
-  $('rowBots').hidden = !fighting || tdm; $('rowDiff').hidden = !fighting;
+  // squads: pick how many squads play rather than a bot count (bots fill whatever seats are left)
+  const mt = maxTeams(sq); settings.teams = clamp(settings.teams | 0 || mt, 2, mt);
+  $('rowTeams').hidden = g !== 'br' || sq === 1;
+  for (const b of $('teamSeg').children) b.hidden = +b.dataset.v > mt;
+  [...$('teamSeg').children].forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.v === settings.teams)));
+  $('teamHelp').textContent = `${settings.teams} squads of ${sq}: ${settings.teams * sq} soldiers.`;
+  $('rowBots').hidden = !fighting || tdm || (g === 'br' && sq > 1); $('rowDiff').hidden = !fighting;
   $('b0').hidden = !online; $('b11').hidden = g !== 'br'; // online a room can have no bots; battle royale takes a crowd
   if (($('b0').hidden && settings.bots === 0) || ($('b11').hidden && settings.bots === 11)) $('botSeg').querySelector('[data-v="5"]').click();
   $('tsHelp').textContent = online ? (settings.side === 'split' ? 'Players are split between the teams; bots fill the empty seats.' : 'Players join Blue together; bots fill the empty seats on both sides.')
@@ -82,7 +89,11 @@ export function updateModeUI() {
   $('playBtn').hidden = browse;
   $('playBtn').textContent = online ? 'Create room' : 'Play';
   $('gameHelp').textContent = GAME_HELP[g] || '';
-  $('rowMap').hidden = $('rowBots').hidden = $('rowDiff').hidden = g === EVENT.game; // the event has its own map and bots
+  $('rowMap').hidden = $('rowDiff').hidden = g === EVENT.game; // the event has its own map and bots
+  if (g === EVENT.game) $('rowBots').hidden = true;
+  // Spud Island is for battle royale only
+  for (const id of BR_ONLY) $('mapSeg').querySelector(`[data-v=${id}]`).hidden = g !== 'br';
+  if (mapFor(g, settings.map) !== settings.map) $('mapSeg').querySelector(`[data-v=${mapFor(g, settings.map)}]`).click();
   if (state === 'menu') { const m = g === EVENT.game ? EVENT.map : settings.map; if (m !== currentMap) { setMap(m); setupBots(5, 'normal'); } }
   if (browse) refreshRooms();
 }
@@ -101,7 +112,7 @@ async function refreshRooms() {
     const what = document.createElement('div'); what.className = 'what';
     const name = document.createElement('b'); name.textContent = cleanRoom(r.code);
     const info = document.createElement('small');
-    info.textContent = `${GAMES[r.game] || r.game}${r.game === 'tdm' ? ` ${r.ts}v${r.ts}` : ''}${r.game === 'br' && r.sq > 1 ? ` ${SQUAD_NAMES[r.sq] || ''}` : ''} · ${MAPS[r.map] || r.map}${r.bots && r.game !== 'tdm' ? ` · ${r.bots} bots` : ''}`;
+    info.textContent = `${GAMES[r.game] || r.game}${r.game === 'tdm' ? ` ${r.ts}v${r.ts}` : ''}${r.game === 'br' && r.sq > 1 ? ` ${SQUAD_NAMES[r.sq] || ''}` : ''} · ${MAPS[r.map] || r.map}${r.game === 'br' && r.sq > 1 ? ` · ${clamp(r.teams | 0 || maxTeams(r.sq), 2, maxTeams(r.sq))} squads` : r.bots && r.game !== 'tdm' ? ` · ${r.bots} bots` : ''}`;
     what.append(name, info);
     const count = document.createElement('span'); count.className = 'count'; count.textContent = `${r.players}/${r.max}`;
     const btn = document.createElement('button'); btn.className = 'btn ghost small'; btn.type = 'button'; btn.textContent = r.busy ? 'In progress' : r.players >= r.max ? 'Full' : 'Join';
@@ -128,7 +139,7 @@ const GAME_HELP = {
 // ---------- the lobby: everyone in the room, standing in a line-up, until everyone is ready ----------
 export const LB = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(35, 1, 0.1, 200), meshes: new Map(), key: '', t: 0, ui: 0 };
 const START_DELAY = 3000; // ms from everyone ready to the match starting
-// the leader's game starts the match on its own, so nobody clicked: everyone (the leader too) gets the "Click Play" card
+// the leader's game starts the match on its own: everyone (the leader too) goes straight in, no Play click needed
 function startFromLobby() {
   const hi = Math.max(net.m, ...[...net.remotes.values()].map(r => r.m));
   beginMatch(hi > net.m ? hi : net.m + 1, false);
@@ -180,7 +191,7 @@ export function renderLobbyUI(groups) {
   const isHost = net.host === net.myPeer;
   setText('lobbyTitle', `Room ${settings.room}`);
   const c = cfg(), bits = [GAMES[game], MAPS[net.map || currentMap]];
-  if (squadsOn()) bits.push(SQUAD_NAMES[c.sq] + (c.fill === 0 ? ', no fill' : '')); else if (teamsOn()) bits.push(`${c.ts}v${c.ts}`);
+  if (squadsOn()) bits.push(`${SQUAD_NAMES[c.sq]}: ${clamp(c.teams | 0 || maxTeams(c.sq), 2, maxTeams(c.sq))} squads` + (c.fill === 0 ? ', no fill' : '')); else if (teamsOn()) bits.push(`${c.ts}v${c.ts}`);
   if (oneLife() && c.hok) bits.push(`+${c.hok} HP per kill`);
   setText('lobbyInfo', bits.join(' \u00b7 '));
   const listKey = JSON.stringify([isHost, net.host, game, cfg().sq, groups.map(g => [g.t, g.list.map(e => [e.peer, e.name, e.color, e.lobby, e.ready, e.lv]), net.ready])]);
@@ -197,10 +208,16 @@ export function renderLobbyUI(groups) {
       const id = e === player ? net.myPeer : e.peer;
       tag.textContent = [id === net.host ? 'Leader' : '', e === player ? (net.ready ? 'Ready' : 'Not ready') : e.ready ? 'Ready' : !e.lobby ? 'In a match' : 'Not ready', `Lv ${e === player ? P.level(prog) : e.lv || 1}`].filter(Boolean).join(' \u00b7 ');
       row.append(dot, n, tag);
-      if (isHost && e !== player) { // hand the lead to them
+      if (isHost && e !== player) { // hand the lead to them, or kick them out of the room
         const b = document.createElement('button'); b.type = 'button'; b.className = 'btn ghost small lbLead'; b.textContent = 'Make leader';
         b.addEventListener('click', () => { if (net.room) net.room.control({ t: 'lead', k: e.peer }); });
-        row.append(b);
+        const k = document.createElement('button'); k.type = 'button'; k.className = 'btn ghost small lbLead lbKick'; k.textContent = 'Kick';
+        k.setAttribute('aria-label', `Kick ${e.name} out of the room`);
+        k.addEventListener('click', () => {
+          if (!net.room || !confirm(`Kick ${e.name} out of the room? They can't come back to this room.`)) return;
+          net.room.control({ t: 'kick', k: e.peer });
+        });
+        row.append(b, k);
       }
       col.append(row);
     }
@@ -267,19 +284,20 @@ function renderLobbySet(isHost, busy) {
     w.append(s, sel); box.append(w);
   };
   pick('Game', Object.entries(GAMES).filter(([k]) => k !== 'aim'), game, v => send({ game: v }));
-  pick('Map', Object.entries(MAPS), map, v => send({ map: v }));
+  pick('Map', Object.entries(MAPS).filter(([k]) => mapFor(game, k) === k), map, v => send({ map: v }));
   if (game === 'br') {
     // a party of 2 to 4 stays in one squad, so only the sizes it fits in (the server holds to that too)
     const party = 1 + net.remotes.size, least = party >= 2 && party <= 4 ? party : 1;
     pick('Squads', [[1, 'Solo'], [2, 'Duos'], [3, 'Trios'], [4, 'Squads']].filter(([v]) => v >= least), Math.max(c.sq || 1, least), v => send({ sq: +v }));
     if ((c.sq | 0) > 1) pick('Empty seats', [[1, 'Fill with bots'], [0, 'No fill']], c.fill === 0 ? 0 : 1, v => send({ fill: +v }));
+    if ((c.sq | 0) > 1) { const mt = maxTeams(c.sq); pick('Squads in the match', [...Array(mt - 1).keys()].map(i => [i + 2, String(i + 2)]), clamp(c.teams | 0 || mt, 2, mt), v => send({ teams: +v })); }
     pick('Heal on kill', [[0, 'Off'], [25, '+25 HP'], [50, '+50 HP']], c.hok || 0, v => send({ hok: +v }));
   }
   if (game === 'tdm') {
     pick('Teams', [1, 2, 3, 4, 5].map(n => [n, `${n}v${n}`]), c.ts, v => send({ ts: +v }));
     pick('Score to win', [[15, '15'], [25, '25'], [50, '50']], c.lim, v => send({ lim: +v }));
     pick('Players', [['together', 'Together vs bots'], ['split', 'Split evenly']], c.side, v => send({ side: v }));
-  } else if (game !== 'zombies') pick('Bots', [0, 3, 5, 7, 11].map(n => [n, n ? String(n) : 'None']), c.bots, v => send({ bots: +v }));
+  } else if (game !== 'zombies' && !squadsOn()) pick('Bots', [0, 3, 5, 7, 11].map(n => [n, n ? String(n) : 'None']), c.bots, v => send({ bots: +v }));
   if (game !== 'zombies') pick('Bot skill', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], c.diff, v => send({ diff: v }));
   pick('Who can join', [['true', 'Public: listed'], ['false', 'Private: code only']], String(net.pub !== false), v => send({ pub: v === 'true' }));
 }
@@ -376,6 +394,7 @@ export function initMenu() {
   segment('sqSeg', 'sq', v => +v, updateModeUI);
   segment('hokSeg', 'hok', v => +v);
   segment('fillSeg', 'fill', v => +v, updateModeUI);
+  segment('teamSeg', 'teams', v => +v, updateModeUI);
   segment('pubSeg', 'pub', v => v === 'true');
   segment('diffSeg', 'diff', v => v);
   if (!GAMES[settings.game] || (settings.game === EVENT.game && !eventOn())) settings.game = 'ffa';
@@ -427,5 +446,5 @@ export function initMenu() {
   $('roomIn').addEventListener('input', () => { $('inviteOut').hidden = true; showInviteMsg(''); });
   addEventListener('hashchange', () => { if (state === 'menu') applyInvite(); });
   $('resumeBtn').addEventListener('click', () => { if (plWorks === false || (!player.alive && mode !== 'online')) setState('playing'); else requestLock(); }); // dead: keep the mouse free for Play again
-  if (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches) $('touchNote').hidden = false;
+  if (touchUI()) $('touchNote').hidden = false;
 }

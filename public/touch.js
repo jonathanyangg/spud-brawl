@@ -1,0 +1,121 @@
+// Touch controls for phones and tablets: a thumbstick on the left moves you (push it all the way forward to sprint),
+// dragging anywhere else on the right looks round, and buttons do the rest. Holding Fire and dragging aims while you
+// shoot. Each button presses the same action the keyboard would, so everything the keys can do, the buttons can.
+import { clamp } from './util.js';
+
+const coarse = () => matchMedia('(any-pointer: coarse)').matches && navigator.maxTouchPoints > 0;
+export const TOUCH = { on: coarse(), f: 0, s: 0, stick: false };
+export const touchUI = () => TOUCH.on;
+
+// hold: pressed while the finger is down (shoot, aim, jump, crouch for a slide). The rest fire once per tap.
+// only: when the button shows (the HUD hides what doesn't apply)
+const BUTTONS = [
+  ['shoot', 'Fire', 'tFire big'],
+  ['scope', 'Aim', 'tAim'],
+  ['jump', 'Jump', 'tJump'],
+  ['crouch', 'Crouch', 'tCrouch'],
+  ['reload', 'Reload', 'tReload'],
+  ['swap', 'Swap', 'tSwap'],
+  ['use', 'Use', 'tUse'],
+  ['nade', 'Throw', 'tNade'],
+  ['bandage', 'Bandage', 'tBand'],
+  ['medkit', 'Medkit', 'tMed'],
+];
+const HOLD = new Set(['shoot', 'scope', 'jump']);
+
+let api = null, root = null, knob = null, base = null;
+const fingers = new Map(); // pointerId -> { kind: 'stick' | 'look' | 'btn', x, y, a }
+const STICK_R = 52;
+
+// api: { press(action), release(action), look(dx, dy), pause(), inv(), map(), scores(down), visible(), oneLife(), carries() }
+export function initTouch(a) {
+  api = a;
+  addEventListener('touchstart', () => { if (!TOUCH.on) { TOUCH.on = true; build(); } }, { once: true, passive: true });
+  if (TOUCH.on) build();
+}
+
+function build() {
+  if (root) return;
+  document.documentElement.classList.add('touch');
+  root = document.createElement('div'); root.id = 'touch'; root.hidden = true;
+  const look = document.createElement('div'); look.className = 'tLook';
+  const stickZone = document.createElement('div'); stickZone.className = 'tStickZone';
+  base = document.createElement('div'); base.className = 'tStick'; knob = document.createElement('div'); knob.className = 'tKnob'; base.append(knob);
+  stickZone.append(base);
+  const pad = document.createElement('div'); pad.className = 'tPad';
+  for (const [a, label, cls] of BUTTONS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'tBtn ' + cls; b.textContent = label; b.dataset.a = a;
+    b.setAttribute('aria-label', label); pad.append(b);
+  }
+  const top = document.createElement('div'); top.className = 'tTop';
+  for (const [k, label] of [['pause', 'II'], ['inv', 'Bag'], ['map', 'Map'], ['scores', 'Scores']]) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'tBtn tSmall'; b.textContent = label; b.dataset.k = k;
+    b.setAttribute('aria-label', { pause: 'Pause', inv: 'Inventory', map: 'Map', scores: 'Scores' }[k]); top.append(b);
+  }
+  root.append(look, stickZone, pad, top);
+  const hud = document.getElementById('hud'); hud.after(root);
+
+  // one handler for every finger: where it went down decides what it does until it lifts
+  root.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    e.preventDefault();
+    const t = e.target;
+    const btn = t.closest && t.closest('.tBtn');
+    let f;
+    if (btn && btn.dataset.a) { f = { kind: 'btn', a: btn.dataset.a, el: btn }; btn.classList.add('on'); api.press(btn.dataset.a); }
+    else if (btn && btn.dataset.k) { f = { kind: 'top', el: btn }; top_(btn.dataset.k, true); }
+    else if (t.closest && t.closest('.tStickZone')) { f = { kind: 'stick', ox: e.clientX, oy: e.clientY }; placeStick(e.clientX, e.clientY); }
+    else f = { kind: 'look' };
+    f.x = e.clientX; f.y = e.clientY;
+    fingers.set(e.pointerId, f);
+    try { root.setPointerCapture(e.pointerId); } catch (err) {}
+  }, { passive: false });
+  root.addEventListener('pointermove', e => {
+    const f = fingers.get(e.pointerId); if (!f) return;
+    e.preventDefault();
+    const dx = e.clientX - f.x, dy = e.clientY - f.y; f.x = e.clientX; f.y = e.clientY;
+    if (f.kind === 'stick') moveStick(e.clientX - f.ox, e.clientY - f.oy);
+    else if (f.kind === 'look' || (f.kind === 'btn' && (f.a === 'shoot' || f.a === 'scope'))) api.look(dx, dy); // drag Fire or Aim to aim
+  }, { passive: false });
+  const up = e => {
+    const f = fingers.get(e.pointerId); if (!f) return;
+    fingers.delete(e.pointerId);
+    if (f.kind === 'btn') { f.el.classList.remove('on'); api.release(f.a); }
+    else if (f.kind === 'top' && f.el.dataset.k === 'scores') top_('scores', false);
+    else if (f.kind === 'stick') resetStick();
+  };
+  root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
+  root.addEventListener('contextmenu', e => e.preventDefault());
+}
+function top_(k, down) {
+  if (k === 'pause' && down) api.pause();
+  else if (k === 'inv' && down) api.inv();
+  else if (k === 'map' && down) api.map();
+  else if (k === 'scores') api.scores(down);
+}
+function placeStick(x, y) { base.style.left = x + 'px'; base.style.top = y + 'px'; base.classList.add('live'); TOUCH.stick = true; moveStick(0, 0); }
+function moveStick(dx, dy) {
+  const d = Math.hypot(dx, dy), k = d > STICK_R ? STICK_R / d : 1;
+  knob.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
+  const m = Math.min(1, d / STICK_R), dead = 0.15;
+  if (m < dead) { TOUCH.f = TOUCH.s = 0; } else { TOUCH.f = clamp(-dy / Math.max(d, 1), -1, 1); TOUCH.s = clamp(dx / Math.max(d, 1), -1, 1); }
+  TOUCH.sprint = m > 0.92 && TOUCH.f > 0.75; // all the way forward
+}
+function resetStick() {
+  TOUCH.f = TOUCH.s = 0; TOUCH.sprint = false; TOUCH.stick = false;
+  knob.style.transform = ''; base.classList.remove('live'); base.style.left = base.style.top = '';
+}
+// every frame: show the controls only while you're in play, and only the buttons that apply right now
+export function updateTouch() {
+  if (!root) return;
+  const show = api.visible();
+  if (root.hidden !== !show) {
+    root.hidden = !show;
+    if (!show) { for (const [, f] of fingers) if (f.kind === 'btn') { f.el.classList.remove('on'); api.release(f.a); } fingers.clear(); resetStick(); }
+  }
+  if (!show) return;
+  const br = api.oneLife();
+  for (const b of root.querySelectorAll('.tBand, .tMed')) b.hidden = !br;
+  for (const b of root.querySelectorAll('[data-k=inv]')) b.hidden = !br;
+  for (const b of root.querySelectorAll('[data-k=map]')) b.hidden = !br;
+}
