@@ -3,8 +3,10 @@
 // shoot. Each button presses the same action the keyboard would, so everything the keys can do, the buttons can.
 import { clamp } from './util.js';
 
-const coarse = () => matchMedia('(any-pointer: coarse)').matches && navigator.maxTouchPoints > 0;
-export const TOUCH = { on: coarse(), f: 0, s: 0, stick: false };
+// only phones and tablets: touch is the main pointer and there's no mouse or trackpad. A laptop with a touchscreen
+// keeps the keyboard and mouse (and if a phone or tablet gets a keyboard or mouse plugged in, that takes over)
+const mobile = () => matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches && navigator.maxTouchPoints > 0;
+export const TOUCH = { on: mobile(), f: 0, s: 0, stick: false };
 export const touchUI = () => TOUCH.on;
 
 // hold: pressed while the finger is down (shoot, aim, jump, crouch for a slide). The rest fire once per tap.
@@ -30,8 +32,17 @@ const STICK_R = 52;
 // api: { press(action), release(action), look(dx, dy), pause(), inv(), map(), scores(down), visible(), oneLife(), carries() }
 export function initTouch(a) {
   api = a;
-  addEventListener('touchstart', () => { if (!TOUCH.on) { TOUCH.on = true; build(); } }, { once: true, passive: true });
   if (TOUCH.on) build();
+  // a real keyboard or mouse: back to keyboard and mouse controls for good
+  const off = () => {
+    if (!TOUCH.on) return;
+    TOUCH.on = false; resetStick(); fingers.clear();
+    if (root) { root.remove(); root = null; }
+    document.documentElement.classList.remove('touch');
+    api.off();
+  };
+  addEventListener('keydown', e => { if (!e.isComposing) off(); }, true);
+  addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') off(); }, true);
 }
 
 function build() {
@@ -103,6 +114,7 @@ function moveStick(dx, dy) {
 }
 function resetStick() {
   TOUCH.f = TOUCH.s = 0; TOUCH.sprint = false; TOUCH.stick = false;
+  if (!knob) return;
   knob.style.transform = ''; base.classList.remove('live'); base.style.left = base.style.top = '';
 }
 // every frame: show the controls only while you're in play, and only the buttons that apply right now

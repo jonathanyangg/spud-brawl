@@ -192,7 +192,8 @@ export function initInput() {
   // touch screens: no pointer lock there, the on-screen controls do the aiming
   if (touchUI()) plWorks = false;
   initTouch({
-    press: a => { plWorks = false; initAudio(); if (state === 'playing') pressCode(binds[a]); },
+    press: a => { initAudio(); if (state === 'playing') pressCode(binds[a]); },
+    off: () => { if (plWorks === false) plWorks = null; }, // a keyboard or mouse turned up: let pointer lock try again
     release: a => { keys[binds[a]] = false; },
     look: touchLook,
     pause: () => { if (state === 'playing') setState('paused'); },

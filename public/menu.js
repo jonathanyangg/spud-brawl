@@ -447,4 +447,5 @@ export function initMenu() {
   addEventListener('hashchange', () => { if (state === 'menu') applyInvite(); });
   $('resumeBtn').addEventListener('click', () => { if (plWorks === false || (!player.alive && mode !== 'online')) setState('playing'); else requestLock(); }); // dead: keep the mouse free for Play again
   if (touchUI()) $('touchNote').hidden = false;
+  addEventListener('keydown', () => { if (!touchUI()) $('touchNote').hidden = true; });
 }
