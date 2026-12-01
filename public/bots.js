@@ -32,6 +32,7 @@ export function makeBot(team, diff, name = freeBotName(), bid = ++botSeq) {
 }
 function freeBotName() {
   const used = new Set(ents.map(e => e.name)), free = BOT_NAMES.filter(n => !used.has(n));
+  if (free.includes('Gabi')) return 'Gabi'; // every match with bots has a Gabi
   if (free.length) return pick(free);
   for (let i = 2; ; i++) { const n = `${pick(BOT_NAMES)} ${i}`; if (!used.has(n)) return n; }
 }

@@ -60,7 +60,7 @@ export const DIFF = {
   normal: { inacc: 0.05,  react: 0.5,  turn: 5.5, dmg: 0.65 },
   hard:   { inacc: 0.028, react: 0.28, turn: 9,   dmg: 0.85 },
 };
-export const BOT_NAMES = ['Havoc', 'Rook', 'Bishop', 'Mako', 'Talon', 'Ridge', 'Kestrel', 'Onyx', 'Sable', 'Cinder'];
+export const BOT_NAMES = ['Gabi', 'Havoc', 'Rook', 'Bishop', 'Mako', 'Talon', 'Ridge', 'Kestrel', 'Onyx', 'Sable', 'Cinder'];
 // team deathmatch: team 0 and team 1
 export const TEAM_COLORS = ['#2f8fe0', '#e5432d'], TEAM_NAMES = ['Blue', 'Red'];
 export const HATS = ['#e5432d', '#2f8fe0', '#8cc63f', '#b45be0', '#f28c28', '#1fb5a8', '#e0559b', '#5a62e8'];
