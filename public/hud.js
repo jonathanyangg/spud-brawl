@@ -229,11 +229,11 @@ export function toggleBigMap(on = !MM.big) {
 function mmBase() {
   const S = MM.S, c = document.createElement('canvas'); c.width = c.height = S;
   const g = c.getContext('2d'), k = S / (2 * LIMIT);
-  g.fillStyle = '#5f7448'; g.fillRect(0, 0, S, S);
+  g.fillStyle = '#262c30'; g.fillRect(0, 0, S, S); // tactical map: dark ground, buildings in greys by height
   const list = boxes.filter(b => !b.dyn && b.max.y > 0.3 && (b.max.x - b.min.x) * (b.max.z - b.min.z) < LIMIT * LIMIT).sort((a, b) => a.max.y - b.max.y);
   for (const b of list) {
     const t = clamp(b.max.y / 9, 0, 1);
-    g.fillStyle = `rgb(${Math.round(110 + 110 * t)},${Math.round(104 + 100 * t)},${Math.round(88 + 90 * t)})`;
+    g.fillStyle = `rgb(${Math.round(72 + 78 * t)},${Math.round(80 + 76 * t)},${Math.round(86 + 74 * t)})`;
     g.fillRect((b.min.x + LIMIT) * k, (b.min.z + LIMIT) * k, Math.max(1, (b.max.x - b.min.x) * k), Math.max(1, (b.max.z - b.min.z) * k));
   }
   MM.base = c; MM.map = currentMap;
