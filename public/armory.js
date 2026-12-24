@@ -1,8 +1,8 @@
 // The Armory: your loadout (3 weapons + 1 throwable), a uniform, a camo per weapon, and up to two attachments per gun.
 // Edits the progress object in place and calls back so the game can save and re-dress the player.
 // Signed in, it also lists coin-shop looks: owned ones equip like any other, the rest show a price and a Buy button.
-import { EVENT, WEAPONS, THROWABLES, eventOn } from './config.js';
-import { EVENT_LOOKS, LOOKS, UNIFORMS, CAMOS, ATTACH, MAX_ATTACH, PREMIUM, premiumOf, level, uniformUnlocked, camoUnlocked, attachUnlocked, camoNeed, weaponUnlocked, throwableUnlocked } from './progress.js';
+import { EVENT, PERKS, STREAKS, WEAPONS, THROWABLES, eventOn } from './config.js';
+import { EVENT_LOOKS, LOOKS, UNIFORMS, CAMOS, ATTACH, MAX_ATTACH, PREMIUM, premiumOf, level, uniformUnlocked, camoUnlocked, attachUnlocked, camoNeed, weaponUnlocked, throwableUnlocked, perkUnlocked } from './progress.js';
 import { lookSwatch } from './skins.js';
 import { shop } from './account.js';
 import { hidePreview, showPreview } from './armorypreview.js';
@@ -183,4 +183,19 @@ function renderLoadout(body, lv) {
     eq.append(optionBtn('t' + id, t.name, TDESC[id], prog.nade === id, throwableUnlocked(prog, id) ? '' : `Level ${t.level}`, () => { prog.nade = id; }));
   }
   body.append(eq);
+  // perks: one from each slot, on all the time
+  body.append(el('h3', null, 'Perks'), el('p', 'help', 'One perk from each slot. They work in every mode.'));
+  PERKS.forEach((slot, i) => {
+    const row = el('div', 'atts');
+    row.append(el('p', 'invLbl', `Perk ${i + 1}`));
+    for (const [id, name, desc, need] of slot) {
+      row.append(optionBtn('p' + id, name, desc, prog.perks[i] === id, perkUnlocked(prog, i, id) ? '' : `Level ${need}`, () => { prog.perks[i] = id; }));
+    }
+    body.append(row);
+  });
+  // killstreaks: what they are (they're the same for everyone)
+  body.append(el('h3', null, 'Killstreaks'), el('p', 'help', 'Kills in a row without dying earn these, in modes where you come back. Use one with the killstreak key; an earned one keeps until you use it.'));
+  const ks = el('div', 'atts');
+  for (const k of STREAKS) { const d = el('div', 'att ksInfo'); const txt = el('span', 'atttxt'); txt.append(el('b', null, `${k.name} \u00b7 ${k.kills} kills`), el('small', null, k.desc)); d.append(txt); ks.append(d); }
+  body.append(ks);
 }

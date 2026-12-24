@@ -14,6 +14,9 @@ straight in.
 - **Free-for-all:** first to 20.
 - **Team Deathmatch:** Blue against Red, 1v1 up to 5v5, first team to 15, 25 or 50. Bots fill the empty seats.
   Online, the room's creator picks whether players go on one team against bots, or get split evenly.
+- **Domination:** Blue against Red over three flags, A, B and C. Stand in a flag's ring to take it (twice as long if
+  the other team holds it; it pauses while both teams are in it). Every 2 seconds each flag your team holds scores a
+  point; first to 150 wins. Team size and how players split work like Team Deathmatch, and bots play the flags.
 - **Battle Royale:** one life. Everyone starts on a potato blimp that crosses the map: jump out over land, fall, open
   your glider and steer down. You land with only a knife. Chests (E) hold a gun, ammo for it and sometimes a bandage
   or medkit (B or N; it takes a few seconds standing still; moving cancels it), and sometimes frags (G to throw). X drops
@@ -38,6 +41,21 @@ straight in.
 - **Frost Fest** (limited-time event, through January 10, 2027): free-for-all on Frostbite in falling snow, with slick
   ground everywhere, against 7 bots on hard (fixed, offline and online). Only a win unlocks the Frost Fest uniform for good; it stays after the event ends and
   syncs with a cloud save. The dates live in `EVENT` in `public/config.js`; outside them the menu hides the mode.
+
+**The military-shooter layer** (`public/modes/cod.js`, all names our own):
+- **Killstreaks**, in modes where you respawn (not Gun Game or Battle Royale): kills in a row without dying earn
+  **Spud Scan** (3: every enemy on your minimap, and your team's, for 25 s), **Tater Strike** (5: six shells rain down
+  where you aim) and **Peel Plating** (7: 150 armour until you go down). Use one with the killstreak key (V). An earned
+  one keeps until you use it, even if you die.
+- **Minimap in every mode** with opponents: teammates in green, and enemies as red dots for a moment after they fire an
+  unsuppressed gun (or all of them under a Spud Scan).
+- **Medals** with bonus XP: First Blood, Double / Triple / Fury Kill, Revenge, Longshot, Headshot, On Fire (5 in a
+  row), Unstoppable (10), and Captured A/B/C in Domination.
+- **Killcam:** after you die in a mode where you come back, the camera watches from behind whoever got you, and the
+  card says how much health they had left.
+- **Perks** (Armory, Loadout tab): one from each of three slots. Quick Peel (reload 30% faster) or Thick Skin (40%
+  less explosive damage); Root Ghost (never a red dot or on an enemy scan) or Starch Rush (killstreaks need one kill
+  fewer); Steady Spud (tighter hip fire) or Long Legs (sprint 10% faster).
 
 **Maps:** each one has its own file in `public/maps/`. All have several levels, tunnels or covered passages, and jump
 pads (step on the glowing pad and it throws you up onto a ledge or roof).

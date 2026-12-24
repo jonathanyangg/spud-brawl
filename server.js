@@ -17,7 +17,7 @@ const MAX_PLAYERS = 12;
 const MAX_ROOMS = +process.env.MAX_ROOMS || 300, PER_IP = +process.env.MAX_PER_IP || 16;
 const MSG_RATE = 60, MSG_BURST = 120, BYTE_RATE = 512 * 1024, STRIKES = 200;
 const MAPS = ['depot', 'yard', 'dunes', 'frost', 'stack', 'highrise', 'island'];
-const GAMES = ['ffa', 'tdm', 'br', 'zombies', 'gungame', 'moon', 'snipe', 'fest']; // aim trainer is solo, never a room
+const GAMES = ['ffa', 'tdm', 'dom', 'br', 'zombies', 'gungame', 'moon', 'snipe', 'fest']; // aim trainer is solo, never a room
 const FIXED_MAP = { fest: 'frost' }; // the event plays on its own map
 const BR_ONLY = ['island']; // Spud Island is for battle royale only
 const fitMap = room => { if (BR_ONLY.includes(room.map) && room.game !== 'br') room.map = MAPS[0]; };

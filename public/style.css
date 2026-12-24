@@ -424,3 +424,36 @@ html.touch #feed{top:62px}
 
 /* F3: where you are (for bug reports) */
 #dbg{position:absolute;left:max(16px,env(safe-area-inset-left,0px));top:50%;margin:0;padding:6px 8px;background:rgba(0,0,0,.6);color:#fff;font:12px/1.4 ui-monospace,monospace;border-radius:4px;pointer-events:none}
+
+/* ---------- the military-shooter layer: medals, killstreaks, armour, Domination, killcam ---------- */
+#medals{position:absolute;left:50%;top:calc(50% + 70px);transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;pointer-events:none}
+.medal{display:flex;align-items:baseline;gap:8px;background:linear-gradient(90deg,rgba(20,14,6,0),rgba(20,14,6,.78) 18%,rgba(20,14,6,.78) 82%,rgba(20,14,6,0));padding:4px 26px;animation:medalIn .28s ease-out;transition:opacity .45s,transform .45s}
+.medal b{font-family:var(--display);font-size:20px;letter-spacing:.04em;color:var(--butter,#ffc83d);text-transform:uppercase;text-shadow:0 2px 0 rgba(0,0,0,.5)}
+.medal small{font-weight:800;color:var(--cream);font-size:14px}
+.medal.streak b{color:#ff8a4c}.medal.cap b{color:#7fd0ff}
+.medal.out{opacity:0;transform:translateY(-8px)}
+@keyframes medalIn{from{opacity:0;transform:scale(1.6)}to{opacity:1;transform:scale(1)}}
+#streakHud{position:absolute;right:max(16px,env(safe-area-inset-right,0px));bottom:calc(16px + 150px);display:flex;flex-direction:column;gap:4px;align-items:flex-end;pointer-events:none}
+#streakHud .ks{display:flex;gap:8px;align-items:baseline;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:3px 10px;opacity:.75}
+#streakHud .ks b{font-size:12px;color:var(--cream);letter-spacing:.04em;text-transform:uppercase}
+#streakHud .ks small{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums}
+#streakHud .ks.ready{opacity:1;border-color:var(--butter,#ffc83d);box-shadow:0 0 12px rgba(255,200,61,.45);animation:ksGlow 1s ease-in-out infinite alternate}
+#streakHud .ks.ready small{color:var(--butter,#ffc83d);font-weight:800}
+#streakHud .ks.used{opacity:.45}
+@keyframes ksGlow{to{box-shadow:0 0 20px rgba(255,200,61,.8)}}
+.bar.armor{height:6px;margin-top:4px}
+#armorbar{height:100%;width:100%;background:#5aa9ff}
+#scanTag{position:absolute;left:max(16px,env(safe-area-inset-left,0px));top:200px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#ff7a5c;background:var(--panel);padding:3px 8px;border-radius:4px}
+#domHud{position:absolute;left:50%;top:64px;transform:translateX(-50%);display:flex;gap:8px;pointer-events:none}
+#domHud .flag{position:relative;width:38px;height:38px;border-radius:50%;background:var(--own);border:3px solid #1b1208;display:grid;place-items:center;overflow:hidden;box-shadow:0 2px 6px rgba(0,0,0,.45)}
+#domHud .flag i{position:absolute;left:0;right:0;bottom:0;height:calc(var(--k) * 100%);background:var(--cap);opacity:.55}
+#domHud .flag b{position:relative;font-family:var(--display);font-size:18px;color:#1b1208}
+#domHud .flag.mine{outline:2px solid rgba(255,255,255,.7)}
+#domMsg{position:absolute;left:50%;top:110px;transform:translateX(-50%);font-weight:800;font-size:14px;letter-spacing:.06em;text-transform:uppercase;color:var(--cream);background:var(--panel);padding:3px 12px;border-radius:4px;pointer-events:none}
+#killcamTag{position:absolute;left:50%;top:70px;transform:translateX(-50%);font-family:var(--display);font-size:26px;letter-spacing:.12em;color:#ff5a3c;text-shadow:0 2px 0 rgba(0,0,0,.6);text-transform:uppercase;pointer-events:none;z-index:7}
+#death.killcam{align-items:flex-end;background:linear-gradient(transparent 55%,rgba(10,6,2,.55));padding-bottom:110px}
+#death.killcam .card{padding:12px 20px}
+#minimap:not(.big){opacity:.92}
+.ksInfo{cursor:default}
+html.touch #streakHud{bottom:auto;top:110px}
+html.touch #touch .tStreak{background:rgba(200,120,20,.6)}

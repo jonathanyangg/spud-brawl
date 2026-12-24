@@ -11,6 +11,7 @@ import {
 } from './game.js';
 import { botHost, cleanName, net, num, r2, remoteDrop, remoteReload } from './netsync.js';
 import { scoresChanged } from './hud.js';
+import { domGoal, domOn } from './modes/cod.js';
 
 // teams: the team of each bot (team deathmatch), or nothing
 export function setupBots(n, diff, teams) {
@@ -163,13 +164,13 @@ export function updateBot(b, dt) {
     if (now > ai.nextJump && b.onGround && Math.random() < dt * 0.6) { b.vel.y = JUMP; ai.nextJump = now + 1.2; }
     if (b.ammo[b.weapon] < w.mag * 0.25 && !b.reloading && dist > 20) startReload(b);
   } else {
-    const chasing = now - ai.lastSeenAt < 6 && !knifeOnly;
+    const chasing = now - ai.lastSeenAt < 6 && !knifeOnly && !(domOn() && Math.random() < 0.6); // Domination: mostly play the flags
     if (oneLife()) botLoot(b, ai);
     if (oneLife() && storm.on && Math.hypot(b.pos.x - storm.x, b.pos.z - storm.z) > storm.r - 3 && (!ai.goal || Math.hypot(ai.goal.x - storm.tx, ai.goal.z - storm.tz) > storm.tr)) ai.goal = null; // run from the storm
     if (!ai.goal || now > ai.goalExpire || (Math.hypot(ai.goal.x - b.pos.x, ai.goal.z - b.pos.z) < 1.5 && Math.abs(ai.goal.y - b.pos.y) < 1.5)) {
       if (chasing) { ai.goal = ai.lastSeen.clone(); ai.lastSeenAt = -99; } // chase the last sighting once, then wander
-      else ai.goal = randomGoal();
-      ai.goalExpire = now + rand(6, 10);
+      else ai.goal = domGoal(b) || randomGoal(); // Domination: the flags
+      ai.goalExpire = now + (domOn() ? rand(3, 5) : rand(6, 10));
     }
     const wp = navPoint(b, stairWaypoint(b, ai.goal) || ai.goal);
     wish.set(wp.x - b.pos.x, 0, wp.z - b.pos.z);
@@ -289,6 +290,7 @@ export function syncBots(list) {
 // a host bot fired: a tracer along its aim and the sound
 function botShotFx(b) {
   const w = WEAPONS[b.weapon]; if (w.kind === 'melee') return;
+  b.firedAt = now; // a red dot
   eyePos(b, _o); fwdVec(b.yaw, b.pitch, _f);
   tracer(muzzleOf(b), _o.clone().addScaledVector(_f, rayWorld(_o, _f, w.range)), false);
   sfxShot(w.id, distVol(b.pos));

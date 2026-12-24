@@ -1,7 +1,7 @@
 // Saved progression: XP and levels, uniforms, weapon camos and attachments. Pure logic, no DOM.
 // Progress lives in this browser's localStorage, so it is per device and easy to edit; fine among friends.
 // Signed-in players also keep a cloud copy; coins and owned shop items live only on the server.
-import { WEAPONS, THROWABLES } from './config.js';
+import { PERKS, PERK_DEFAULT, WEAPONS, THROWABLES } from './config.js';
 const N = WEAPONS.length;
 
 export const MAX_LEVEL = 55;
@@ -71,7 +71,7 @@ export const ATTACH = {
 
 const fill = v => Array.from({ length: N }, () => (typeof v === 'function' ? v() : v));
 export const newProgress = () => ({ xp: 0, wk: fill(0), wh: fill(0), uniform: 'olive', camo: fill('factory'), att: fill(() => []),
-  loadout: [0, 1, 2], nade: 'frag', matches: 0, wins: 0, fresh: 0, bestAim: 0, owned: [], ev: [] });
+  loadout: [0, 1, 2], nade: 'frag', perks: [...PERK_DEFAULT], matches: 0, wins: 0, fresh: 0, bestAim: 0, owned: [], ev: [] });
 const cleanOwned = v => (Array.isArray(v) ? [...new Set(v)].filter(id => Object.hasOwn(PREMIUM, id)) : []);
 // localStorage is user-editable: keep only well-formed values.
 // owned: the server's list of premium items; when given it replaces whatever the save claims.
@@ -95,6 +95,7 @@ export function loadProgress(raw, owned) {
     if (l.length) p.loadout = l;
   }
   if (throwableUnlocked(p, o.nade)) p.nade = o.nade;
+  if (Array.isArray(o.perks)) for (let i = 0; i < PERKS.length; i++) if (perkUnlocked(p, i, o.perks[i])) p.perks[i] = o.perks[i];
   return p;
 }
 
@@ -103,6 +104,8 @@ const owns = (p, id, kind) => Object.hasOwn(PREMIUM, id) && PREMIUM[id].kind ===
 export const uniformUnlocked = (p, id) => UNIFORMS.some(([u, l]) => u === id && level(p) >= l) || owns(p, id, 'uniform') || ((p.ev || []).includes(id) && EVENT_LOOKS.some(([e]) => e === id));
 export const attachUnlocked = (p, id) => Object.hasOwn(ATTACH, id) && level(p) >= ATTACH[id].level;
 export const weaponUnlocked = (p, i) => Number.isInteger(i) && i >= 0 && i < N && level(p) >= WEAPONS[i].level;
+// perk id in slot i: one of that slot's perks, and you're high enough level for it
+export const perkUnlocked = (p, i, id) => (PERKS[i] || []).some(([k, , , l]) => k === id && level(p) >= l);
 export const throwableUnlocked = (p, id) => Object.hasOwn(THROWABLES, id) && level(p) >= THROWABLES[id].level;
 // weapons that can't headshot (RPG) skip the headshot goals
 const hsNeed = (wi, hs) => (WEAPONS[wi].noHead ? 0 : hs);

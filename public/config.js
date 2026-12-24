@@ -47,7 +47,25 @@ export const RARITY = [
 ];
 export const MAX_SLOTS = 4; // the knife plus three guns
 // game types. Aim trainer is solo only.
-export const GAMES = { ffa: 'Free-for-all', tdm: 'Team Deathmatch', br: 'Battle Royale', zombies: 'Zombies', gungame: 'Gun Game', moon: 'Moon Knives', snipe: 'Snipers Only', aim: 'Aim Trainer', fest: 'Frost Fest' };
+export const GAMES = { ffa: 'Free-for-all', tdm: 'Team Deathmatch', dom: 'Domination', br: 'Battle Royale', zombies: 'Zombies', gungame: 'Gun Game', moon: 'Moon Knives', snipe: 'Snipers Only', aim: 'Aim Trainer', fest: 'Frost Fest' };
+// ---------- the military-shooter layer: perks, killstreaks, Domination ----------
+// perks: three slots, one perk from each. [id, name, what it does, level that unlocks it]
+export const PERKS = [
+  [['quick', 'Quick Peel', 'Reload 30% faster', 1], ['thick', 'Thick Skin', 'Take 40% less damage from explosions', 5]],
+  [['ghost', 'Root Ghost', 'Never show up as a red dot or on an enemy Spud Scan', 1], ['rush', 'Starch Rush', 'Killstreaks need one kill fewer', 7]],
+  [['steady', 'Steady Spud', 'Tighter hip fire and quicker aiming', 1], ['legs', 'Long Legs', 'Sprint 10% faster', 9]],
+];
+export const PERK_DEFAULT = ['quick', 'ghost', 'steady'];
+// killstreak rewards: earned by kills in a row without dying (in modes where you respawn), used with the streak key.
+// One you've earned waits for you until you use it, even if you die.
+export const STREAKS = [
+  { id: 'scan', name: 'Spud Scan', kills: 3, desc: 'Every enemy shows on your minimap (and your team\'s) for 25 seconds' },
+  { id: 'strike', name: 'Tater Strike', kills: 5, desc: 'Six shells rain down where you aim' },
+  { id: 'plate', name: 'Peel Plating', kills: 7, desc: '150 armour on top of your health until you go down' },
+];
+// Domination: three flags, A B C. Stand in a flag's ring to take it (longer if the other team holds it, paused while
+// both teams are in it). Every 2 seconds each flag you hold scores a point; first team to the limit wins.
+export const DOM = { radius: 3.6, capture: 5, tick: 2, limit: 150 };
 // limited-time event: Frost Fest is free-for-all on Frostbite with slick ice everywhere and snow coming down.
 // Finishing one match unlocks its uniform for good. The menu offers it only between start and end (UTC).
 // the event always plays the same way: its map, and 7 hard bots; the uniform takes a win
@@ -75,7 +93,7 @@ export const ACTIONS = [
   ['jump', 'Jump', 'Space'], ['sprint', 'Sprint', 'ShiftLeft'], ['crouch', 'Crouch / slide', 'KeyC'],
   ['shoot', 'Shoot', 'Mouse0'], ['scope', 'Aim down sights', 'Mouse2'],
   ['w1', 'Weapon 1', 'Digit1'], ['w2', 'Weapon 2', 'Digit2'], ['w3', 'Weapon 3', 'Digit3'], ['w4', 'Weapon 4', 'Digit4'], ['swap', 'Last weapon', 'KeyQ'], ['slotL', 'Move gun left in loadout', 'BracketLeft'], ['slotR', 'Move gun right in loadout', 'BracketRight'],
-  ['reload', 'Reload', 'KeyR'], ['use', 'Open chest / pick up', 'KeyE'], ['dropGun', 'Drop weapon (battle royale)', 'KeyX'], ['bandage', 'Use bandage', 'KeyB'], ['medkit', 'Use medkit', 'KeyN'], ['inv', 'Inventory (battle royale)', 'Tab'], ['map', 'Full map (battle royale)', 'KeyM'], ['ping', 'Ping a spot or enemy', 'KeyZ'], ['nade', 'Throw equipment', 'KeyG'], ['scores', 'Show scores', 'KeyL'], ['mute', 'Mute sound', 'KeyK'],
+  ['reload', 'Reload', 'KeyR'], ['use', 'Open chest / pick up', 'KeyE'], ['dropGun', 'Drop weapon (battle royale)', 'KeyX'], ['bandage', 'Use bandage', 'KeyB'], ['medkit', 'Use medkit', 'KeyN'], ['inv', 'Inventory (battle royale)', 'Tab'], ['map', 'Full map (battle royale)', 'KeyM'], ['ping', 'Ping a spot or enemy', 'KeyZ'], ['nade', 'Throw equipment', 'KeyG'], ['streak', 'Use killstreak', 'KeyV'], ['scores', 'Show scores', 'KeyL'], ['mute', 'Mute sound', 'KeyK'],
 ];
 export const DEFAULT_BINDS = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]]));
 const BLOCKED_KEYS = ['Escape', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'ContextMenu', 'F5', 'F11', 'F12'];

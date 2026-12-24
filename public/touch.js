@@ -22,6 +22,7 @@ const BUTTONS = [
   ['nade', 'Throw', 'tNade'],
   ['bandage', 'Bandage', 'tBand'],
   ['medkit', 'Medkit', 'tMed'],
+  ['streak', 'Streak', 'tStreak'],
 ];
 const HOLD = new Set(['shoot', 'scope', 'jump']);
 
@@ -130,4 +131,5 @@ export function updateTouch() {
   for (const b of root.querySelectorAll('.tBand, .tMed')) b.hidden = !br;
   for (const b of root.querySelectorAll('[data-k=inv]')) b.hidden = !br;
   for (const b of root.querySelectorAll('[data-k=map]')) b.hidden = !br;
+  for (const b of root.querySelectorAll('.tStreak')) b.hidden = !api.streakReady(); // a killstreak waiting to be used
 }

@@ -1,6 +1,6 @@
 // Spud Brawl: a free-for-all arena shooter. three.js is loaded as a global by index.html.
 import {
-  ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
+  ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
 } from './config.js';
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor } from './world.js';
@@ -25,6 +25,7 @@ import { VEH, driveVehicle, enterVehicle, exitVehicle, nearVehicle, resetVehicle
 import { AIM, aimTarget, startAim, stopAim, updateAim } from './modes/aim.js';
 import { boardRow, newRun } from './modes/runs.js';
 import { resetZombies, updateZombies, Z, zombieDied } from './modes/zombies.js';
+import { DOM, KS, noteKill, perk, resetCod, updateCod, updateCodHud } from './modes/cod.js';
 import {
   brAlive, brKey, dropPress, FLIGHT, floorBelow, hashStr, inMatch, isAliveNow, newBrSeed, resetFlight, resetStorm, resetSupply, rng, setCanopy,
   startDrop, storm, SUPPLY, supplyLoot, updateDrop, updateFlight, updateStorm, updateSupply
@@ -456,7 +457,7 @@ export function respawn(e) {
   e.pos.set(s[0] + rand(-0.5, 0.5), 0, s[1] + rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
   e.guns = gunsFor(e); e.weapon = e.isPlayer ? 0 : (Math.random() * e.guns.length) | 0; e.prevWeapon = e.guns.length > 1 ? 1 : 0;
   e.nade = e.isPlayer ? prog.nade : 'frag'; e.stunUntil = e.blindUntil = 0;
-  e.hp = 100; e.alive = true; e.reloading = false; e.ammo = e.guns.map(w => w.mag); e.streak = 0;
+  e.hp = 100; e.alive = true; e.reloading = false; e.ammo = e.guns.map(w => w.mag); e.streak = 0; e.armor = 0;
   e.crouch = e.slideK = e.slide = 0; e.sprint = e.crouchOn = false;
   e.yaw = Math.atan2(e.pos.x, e.pos.z) + rand(-0.4, 0.4); e.pitch = 0; e.protectUntil = now + 1.5; e.lastHurt = -99;
   if (e.vehicle) exitVehicle(e);
@@ -482,9 +483,9 @@ export function gunsFor(e) {
   if (e.isPlayer) return P.loadoutWeapons(prog);
   return [0, 1, 2, 3].sort(() => Math.random() - 0.5).slice(0, 3).map(i => WEAPONS[i]);
 }
-export const scoreLimit = () => (game === 'gungame' ? GUNGAME.length * 2 - 1 : game === 'tdm' ? cfg().lim : SCORE_LIMIT);
+export const scoreLimit = () => (game === 'gungame' ? GUNGAME.length * 2 - 1 : game === 'dom' ? DOM_RULES.limit : game === 'tdm' ? cfg().lim : SCORE_LIMIT);
 // team deathmatch: everyone has a team (0 or 1); teammates can't hurt each other
-export const teamsOn = () => game === 'tdm';
+export const teamsOn = () => game === 'tdm' || game === 'dom'; // Blue against Red: Team Deathmatch and Domination
 // battle royale squads (duos, trios, squads): team is the squad number; squadmates can't hurt each other either
 export const squadsOn = () => game === 'br' && (cfg().sq | 0) > 1;
 export const alliesOn = () => teamsOn() || squadsOn();
@@ -516,6 +517,7 @@ export const cfg = () => {
 // team scores: every soldier's kills plus the kills of bots that have left (bank). Online the bot host adds them up.
 export const teams = { bank: [0, 0] };
 export function teamScore() {
+  if (game === 'dom') return [...DOM.score]; // Domination scores flags held, not kills
   if (mode === 'online' && !botHost() && net.tscore) return net.tscore;
   const s = [...teams.bank];
   for (const e of ents) if ((e.team === 0 || e.team === 1) && (!e.remote || e.netbot || e.m === net.m)) s[e.team] += e.kills;
@@ -556,9 +558,10 @@ export function startReload(e) {
   if (e.reloading || e.useT || e.knock || e.ammo[e.weapon] >= w.mag) return;
   const at = AMMO_OF[w.id];
   if (carries(e) && at && !(e.res[at] > 0)) { if (e.isPlayer && now > (e.noAmmoAt || 0)) { toast('Out of <em></em>', AMMO[at].name, false); e.noAmmoAt = now + 1.5; } return; }
-  e.reloading = true; e.reloadStart = now; e.reloadEnd = now + w.reload; e.reloadWeapon = e.weapon;
+  const rt = w.reload * (perk(e, 'quick') ? 0.7 : 1); // Quick Peel
+  e.reloading = true; e.reloadStart = now; e.reloadEnd = now + rt; e.reloadWeapon = e.weapon;
   if (e.rlStop) e.rlStop();
-  e.rlStop = sfxReload(w.id, w.reload, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon]);
+  e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon]);
 }
 export function switchWeapon(e, i) {
   if (i === e.weapon || i < 0 || i >= e.guns.length) return;
@@ -574,7 +577,7 @@ export function currentSpread(e) {
     const moving = Math.hypot(e.vel.x, e.vel.z) > 1;
     if (moving) s += 0.012; if (!e.onGround) s += 0.03; if (e.slide > 0) s += 0.015;
     if (zoomed) s *= w.scope ? 0.5 : 0.4;
-    else { if (w.scope) s += 0.05; if (w.hipK) s *= w.hipK; } // laser sight tightens hip fire
+    else { if (w.scope) s += 0.05; if (w.hipK) s *= w.hipK; if (perk(e, 'steady')) s *= 0.75; } // laser sight and Steady Spud tighten hip fire
     s *= 1 - 0.25 * e.crouch * (1 - e.slideK);
   } else s += e.ai.d.inacc * (Math.hypot(e.vel.x, e.vel.z) > 1 ? 1.15 : 1);
   return s;
@@ -589,6 +592,7 @@ export function tryFire(e) {
   if (!melee && e.ammo[e.weapon] <= 0) { startReload(e); return false; }
   if (!melee) e.ammo[e.weapon]--;
   e.nextShot = now + w.rate; if (!melee) e.sprintBlock = now + 0.35;
+  if (!melee && !w.sup) e.firedAt = now; // a red dot on enemy minimaps for a moment
   eyePos(e, _o); fwdVec(e.yaw, e.pitch, _f);
   const spread = melee ? 0 : currentSpread(e);
   if (w.kind === 'rpg') {
@@ -660,6 +664,8 @@ export function damage(t, amt, src, wname, head, pt) {
     if (k.hp <= 0) finishKnock(t);
     return;
   }
+  if ((wname === 'RPG' || wname === 'Frag') && perk(t, 'thick')) amt *= 0.6; // Thick Skin
+  if (t.armor > 0) { const a = Math.min(t.armor, amt); t.armor -= a; amt -= a; } // Peel Plating soaks it up first
   t.hp -= amt; t.lastHurt = now; t.flash = 0.12; if (src && src !== t) { t.hurtBy = src; t.hurtAt = now; }
   if (pt) burst(pt, BLOOD, head ? 6 : 3, 3, 0.07, 0.5);
   if (src && src.isPlayer && t !== src) { hitMarker(head, t.hp <= 0); head ? sfx.head() : sfx.hit(); }
@@ -697,7 +703,7 @@ function kill(t, src, wname, head) {
   if (oneLife()) { dropAll(t); t.useT = null; }
   t.respawnAt = (t.isPlayer && game === 'zombies') || oneLife() ? Infinity : now + (t.isPlayer ? 4 : 3); // zombies: back next wave
   if (t.isPlayer) {
-    deathPos.copy(camera.position); killer = self ? null : src; t.diedAt = now;
+    deathPos.copy(camera.position); killer = self ? null : src; t.diedAt = now; KS.lastKiller = self ? null : src;
     $('deathBy').textContent = wname === 'Storm' ? 'The storm got you' : own ? `Killed by your own ${wname === 'RPG' ? 'rocket' : wname.toLowerCase()}` : 'Killed by ' + src.name;
     $('deathHow').textContent = wname === 'Storm' ? 'Stay inside the circle.' : own ? 'Aim it a little further away.' : wname + (head ? ' \u00b7 headshot' : '');
     if (own && by) $('deathHow').textContent += ` ${by.name} gets the kill.`;
@@ -707,10 +713,15 @@ function kill(t, src, wname, head) {
       $('deathHow').textContent = fin ? wname + (head ? ' \u00b7 headshot' : '') : 'Nobody got to you in time.';
     }
     if (oneLife()) $('deathHow').textContent += ` \u00b7 you placed #${brAlive().length + 1}`;
+    // killcam: in modes where you come back, the camera goes to whoever got you (player.js) while you wait
+    const cam = !oneLife() && game !== 'zombies' && !self && !down;
+    $('death').classList.toggle('killcam', cam); $('killcamTag').hidden = !cam;
+    if (cam) $('deathHow').textContent += ` \u00b7 ${src.name} has ${Math.max(1, Math.ceil(src.hp || 0))} HP left`;
     $('death').hidden = false; $('scope').hidden = true;
     deathButtons();
   }
-  if (src && src.isPlayer && !self) { sfx.kill(); toast(`Eliminated <em></em>`, t.name, head); if (state === 'playing') awardKill(wname, head); }
+  if (src && src.isPlayer && !self) { sfx.kill(); toast(`Eliminated <em></em>`, t.name, head); if (state === 'playing') awardKill(wname, head, t); }
+  if (!self) noteKill();
   if (t.isPlayer && mode === 'online') netEvent('x', self ? '' : idOf(src), WNAMES.indexOf(wname), head ? 1 : 0);
   if (t.ai && mode === 'online') netEvent('bx', t.bid, self ? '' : idOf(src), WNAMES.indexOf(wname), head ? 1 : 0); // a bot I run went down
   scoresChanged(); updateScoreTop();
@@ -1713,8 +1724,8 @@ export function startGame(fromLink = false) {
   for (const pl of piles) scene.remove(pl.g); piles.length = 0;
   $('feed').innerHTML = '';
   setMap(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
-  teams.bank = [0, 0]; net.tscore = null; resetBR();
-  player.team = game === 'tdm' || (game === 'br' && mode !== 'online' && (settings.sq | 0) > 1) ? 0 : undefined; // online, the server seats you once connected
+  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod();
+  player.team = teamsOn() || (game === 'br' && mode !== 'online' && (settings.sq | 0) > 1) ? 0 : undefined; // online, the server seats you once connected
   endSpec();
   if (mode === 'online' || !versus()) setupBots(0, settings.diff);
   else if (teamsOn()) { const ts = clamp(settings.ts | 0, 1, 6); setupBots(ts * 2 - 1, settings.diff, [...Array(ts - 1).fill(0), ...Array(ts).fill(1)]); } // you plus ts - 1 bots, against ts bots
@@ -1755,7 +1766,7 @@ export function playAgain() {
 export function beginMatch(m, mine) {
   net.m = m; net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
-  teams.bank = [0, 0]; net.tscore = null; resetBR();
+  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod();
   for (const e of ents) if (e.ai) { e.kills = e.deaths = 0; respawn(e); }
   respawn(player); refreshVM(); endSpec();
   scoresChanged(); updateScoreTop(); $('death').hidden = true;
@@ -1830,7 +1841,7 @@ export function tick(t) {
       if (!e.remote && (e.knock || e.rev)) { updateKnock(e, dt); updateRevive(e); }
     }
     if (mode === 'online') { updateRemotes(dt); updateRoster(); }
-    updateZombies(dt); updateAim(); updateStorm(dt); updateFlight(); updateSupply(dt); updateLoot(dt); updateVehicles(dt);
+    updateZombies(dt); updateAim(); updateStorm(dt); updateCod(dt); updateFlight(); updateSupply(dt); updateLoot(dt); updateVehicles(dt);
     updateNades(dt); updateParts(dt);
     for (const tr of tracers) if (tr.visible) { tr.userData.life -= dt; tr.material.opacity = tr.userData.life / 0.08; if (tr.userData.life <= 0) tr.visible = false; }
     for (const b of blasts) if (b.m.visible) { b.t += dt / 0.35; b.m.scale.setScalar(0.5 + b.t * 5.5); b.m.material.opacity = Math.max(0, 0.85 * (1 - b.t)); if (b.t >= 1) b.m.visible = false; }
@@ -1867,7 +1878,7 @@ export function tick(t) {
     flashMesh.visible = now < vm.flashUntil;
     if (flashMesh.visible) { flashMesh.position.copy(curVM().userData.muzzle); flashMesh.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3)); flashMesh.scale.setScalar(curW().id === 0 || curW().id === 3 ? 1 : 1.8); }
   }
-  if (state !== 'menu' && state !== 'lobby') updateHUD(dt);
+  if (state !== 'menu' && state !== 'lobby') { updateHUD(dt); updateCodHud(); }
   updateSnow(dt);
   updatePings();
   if (state === 'lobby') updateLobby(dt);

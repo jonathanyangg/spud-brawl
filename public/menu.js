@@ -67,8 +67,8 @@ export function updateModeUI() {
   $('onlineTabs').hidden = !online;
   $('browsePane').hidden = !browse; $('setupPane').hidden = browse;
   $('gAim').hidden = online; // aim trainer is solo
-  const fighting = !['zombies', 'aim'].includes(g), tdm = g === 'tdm';
-  $('rowTs').hidden = !tdm; $('rowLim').hidden = !tdm; $('rowSide').hidden = !tdm || !online;
+  const fighting = !['zombies', 'aim'].includes(g), tdm = g === 'tdm' || g === 'dom'; // the team modes
+  $('rowTs').hidden = !tdm; $('rowLim').hidden = g !== 'tdm'; $('rowSide').hidden = !tdm || !online;
   const sq = clamp(settings.sq | 0, 1, 4), fill = settings.fill !== 0; $('rowSq').hidden = $('rowHok').hidden = g !== 'br';
   $('rowFill').hidden = g !== 'br' || sq === 1;
   $('sqHelp').textContent = sq === 1 ? 'Everyone for themselves.'
@@ -112,7 +112,7 @@ async function refreshRooms() {
     const what = document.createElement('div'); what.className = 'what';
     const name = document.createElement('b'); name.textContent = cleanRoom(r.code);
     const info = document.createElement('small');
-    info.textContent = `${GAMES[r.game] || r.game}${r.game === 'tdm' ? ` ${r.ts}v${r.ts}` : ''}${r.game === 'br' && r.sq > 1 ? ` ${SQUAD_NAMES[r.sq] || ''}` : ''} · ${MAPS[r.map] || r.map}${r.game === 'br' && r.sq > 1 ? ` · ${clamp(r.teams | 0 || maxTeams(r.sq), 2, maxTeams(r.sq))} squads` : r.bots && r.game !== 'tdm' ? ` · ${r.bots} bots` : ''}`;
+    info.textContent = `${GAMES[r.game] || r.game}${r.game === 'tdm' || r.game === 'dom' ? ` ${r.ts}v${r.ts}` : ''}${r.game === 'br' && r.sq > 1 ? ` ${SQUAD_NAMES[r.sq] || ''}` : ''} · ${MAPS[r.map] || r.map}${r.game === 'br' && r.sq > 1 ? ` · ${clamp(r.teams | 0 || maxTeams(r.sq), 2, maxTeams(r.sq))} squads` : r.bots && r.game !== 'tdm' ? ` · ${r.bots} bots` : ''}`;
     what.append(name, info);
     const count = document.createElement('span'); count.className = 'count'; count.textContent = `${r.players}/${r.max}`;
     const btn = document.createElement('button'); btn.className = 'btn ghost small'; btn.type = 'button'; btn.textContent = r.busy ? 'In progress' : r.players >= r.max ? 'Full' : 'Join';
@@ -128,6 +128,7 @@ function joinCode(code) {
 const GAME_HELP = {
   ffa: 'Everyone for themselves. First to 20 eliminations wins.',
   tdm: 'Blue against Red. Every elimination scores for your team; first team to the target wins. No friendly fire.',
+  dom: 'Blue against Red over three flags, A, B and C. Stand in a flag\'s ring to take it; every flag your team holds scores a point every 2 seconds. First to 150 wins.',
   br: 'One life each. Ride the potato blimp, jump out over the island and glide down. You land with a knife: open chests for guns, ammo and heals. The storm closes in, so keep moving. Last one standing wins. Pick Duos, Trios or Squads to team up; online, friends in the same room join your squad.',
   zombies: 'Team up against waves of zombies. Downed players come back each wave. Online, everyone in the room plays together.',
   gungame: 'Every two kills hands you the next weapon: AR, SMG, Shotgun, Sniper, RPG, then the knife. One knife kill wins.',
@@ -293,9 +294,9 @@ function renderLobbySet(isHost, busy) {
     if ((c.sq | 0) > 1) { const mt = maxTeams(c.sq); pick('Squads in the match', [...Array(mt - 1).keys()].map(i => [i + 2, String(i + 2)]), clamp(c.teams | 0 || mt, 2, mt), v => send({ teams: +v })); }
     pick('Heal on kill', [[0, 'Off'], [25, '+25 HP'], [50, '+50 HP']], c.hok || 0, v => send({ hok: +v }));
   }
-  if (game === 'tdm') {
+  if (teamsOn()) {
     pick('Teams', [1, 2, 3, 4, 5].map(n => [n, `${n}v${n}`]), c.ts, v => send({ ts: +v }));
-    pick('Score to win', [[15, '15'], [25, '25'], [50, '50']], c.lim, v => send({ lim: +v }));
+    if (game === 'tdm') pick('Score to win', [[15, '15'], [25, '25'], [50, '50']], c.lim, v => send({ lim: +v }));
     pick('Players', [['together', 'Together vs bots'], ['split', 'Split evenly']], c.side, v => send({ side: v }));
   } else if (game !== 'zombies' && !squadsOn()) pick('Bots', [0, 3, 5, 7, 11].map(n => [n, n ? String(n) : 'None']), c.bots, v => send({ bots: +v }));
   if (game !== 'zombies') pick('Bot skill', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], c.diff, v => send({ diff: v }));

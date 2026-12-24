@@ -1,5 +1,5 @@
 // The HUD: text and toasts, the kill feed and scoreboard, XP and unlock banners, the battle royale minimap and squad list.
-import { AMMO_OF, HEALS, MAX_SLOTS, RARITY, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
+import { AMMO_OF, HEALS, MAX_SLOTS, RARITY, TEAM_COLORS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
 import { LIMIT, boxes, currentMap } from './world.js';
 import { sfx } from './audio.js';
 import * as P from './progress.js';
@@ -7,11 +7,12 @@ import { $, V3, clamp } from './util.js';
 import {
   AIM, CH, FLIGHT, SUPPLY, Z, actionOf, supplyStatus, binds, brAlive, camera, carries, currentSpread, dressVM, ents, fixSlots, flightT, game, gunsFor, host, isUp, knifeFull,
   lootName, nadesOn, nearChest, nearGun, nearKnocked, now, oneLife, player, prog, rarCss, rayWorld, refreshVM, sameTeam, saveProgress, scoreLimit, slotIdx,
-  spec, squadmates, squadsOn, state, storm, stormText, teamScore, teamsOn, zLeft, zoomed
+  spec, squadmates, squadsOn, state, storm, stormText, teamScore, teamsOn, versus, zLeft, zoomed
 } from './game.js';
 import { net } from './netsync.js';
 import { clearPings, drawPings, mapCursorHome } from './ping.js';
 import { VEH, nearVehicle } from './vehicles.js';
+import { DOM, domOn, killMedals, medal, redDot, scanOn } from './modes/cod.js';
 
 // ---------- HUD ----------
 const txtCache = new Map();
@@ -154,13 +155,16 @@ export function gainXP(xp, opts) {
   saveProgress(); updateProfile();
   return r;
 }
-export function awardKill(wname, head) {
+// victim: who went down (for medals: revenge, longshot)
+export function awardKill(wname, head, victim) {
   const w = WNAMES.indexOf(wname), p = player;
   p.streak++;
   let xp = P.XP.kill + (head ? P.XP.head : 0) + (w >= WEAPONS.length ? P.XP.frag : 0) + P.XP.streak * clamp(p.streak - 1, 0, 5);
   if (game === 'zombies') xp = Math.round(xp * 0.4); // zombies come in crowds
+  const medals = game === 'zombies' || game === 'aim' ? [] : killMedals(victim, wname, head);
+  for (const [name, bonus] of medals) { xp += bonus; medal(name, bonus); }
   const r = gainXP(xp, { kill: { w, head } });
-  xpPop(xp, p.streak >= 3 ? `${p.streak} streak` : head ? 'headshot' : '');
+  xpPop(xp, medals.length ? medals[0][0] : p.streak >= 3 ? `${p.streak} streak` : head ? 'headshot' : '');
   if (r.levelUp || r.unlocks.length) showBanner(r.levelUp, r.unlocks);
 }
 let xpPopT = 0;
@@ -213,7 +217,7 @@ export function loadoutChanged() {
   dressVM(); saveProgress(); updateProfile();
 }
 
-// ---------- minimap (battle royale) ----------
+// ---------- minimap (every mode with opponents; the full map is battle royale only) ----------
 export const MM = { base: null, map: null, at: 0, S: 360, big: false };
 export function toggleBigMap(on = !MM.big) {
   on = on && oneLife() && state === 'playing';
@@ -235,7 +239,7 @@ function mmBase() {
   MM.base = c; MM.map = currentMap;
 }
 function drawMinimap() {
-  const el = $('minimap'); el.hidden = !oneLife() || state === 'menu';
+  const el = $('minimap'); el.hidden = !(oneLife() || (versus() && game !== 'aim')) || state === 'menu' || state === 'lobby';
   if (MM.big && (el.hidden || state !== 'playing')) toggleBigMap(false);
   if (el.hidden || now < MM.at) return;
   MM.at = now + 0.1;
@@ -249,7 +253,7 @@ function drawMinimap() {
     g.beginPath(); g.arc(X(FLIGHT.ax + (FLIGHT.bx - FLIGHT.ax) * t), X(FLIGHT.az + (FLIGHT.bz - FLIGHT.az) * t), 7 * u, 0, Math.PI * 2); g.fill();
   }
   g.fillStyle = '#ffc83d';
-  for (const c of CH.list) if (!c.open && !c.supply && Math.hypot(c.x - player.pos.x, c.z - player.pos.z) < 45) g.fillRect(X(c.x) - 3 * u, X(c.z) - 3 * u, 6 * u, 6 * u);
+  if (oneLife()) for (const c of CH.list) if (!c.open && !c.supply && Math.hypot(c.x - player.pos.x, c.z - player.pos.z) < 45) g.fillRect(X(c.x) - 3 * u, X(c.z) - 3 * u, 6 * u, 6 * u);
   const sd = supplyStatus();
   if (sd) { // the supply drop: the plane's route while it's on the way, a ring where it lands, and a label
     const sx = X(sd.x), sz = X(sd.z);
@@ -284,6 +288,23 @@ function drawMinimap() {
     g.restore();
   }
   drawPings(g, X, u);
+  if (domOn()) for (const f of DOM.flags) { // Domination flags: a letter in the holder's colour
+    const fx = X(f.x), fz = X(f.z);
+    g.fillStyle = f.own < 0 ? '#d9d2c2' : TEAM_COLORS[f.own]; g.strokeStyle = '#1b1208'; g.lineWidth = 3 * u;
+    g.beginPath(); g.arc(fx, fz, 15 * u, 0, Math.PI * 2); g.fill(); g.stroke();
+    g.fillStyle = '#1b1208'; g.font = `900 ${20 * u}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.name, fx, fz + 1);
+  }
+  if (!oneLife()) for (const e of ents) { // teammates in green; enemies as red dots when they fire, or all of them under a Spud Scan
+    if (e === player || e.zombie || !isUp(e) || e.drop) continue;
+    const mate = sameTeam(e, player);
+    if (!mate && !redDot(e)) continue;
+    g.fillStyle = mate ? '#5fd068' : '#ff3b2f'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u;
+    g.beginPath(); g.arc(X(e.pos.x), X(e.pos.z), (mate ? 6 : 7) * u, 0, Math.PI * 2); g.fill(); g.stroke();
+  }
+  if (scanOn() && !oneLife()) { // the scan's sweep
+    const a = (now * 2.2) % (Math.PI * 2); g.strokeStyle = 'rgba(255,90,60,.55)'; g.lineWidth = 3 * u;
+    g.beginPath(); g.moveTo(S / 2, S / 2); g.lineTo(S / 2 + Math.cos(a) * S * 0.75, S / 2 + Math.sin(a) * S * 0.75); g.stroke();
+  }
   for (const e of squadmates()) { // your squad
     g.fillStyle = e === spec.who ? '#fff6e0' : '#5fd068'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u;
     g.beginPath(); g.arc(X(e.pos.x), X(e.pos.z), 5 * u, 0, Math.PI * 2); g.fill(); g.stroke();

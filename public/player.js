@@ -9,9 +9,10 @@ import { moveMapCursor, pingAim, pingMap } from './ping.js';
 import { $, clamp, rand, V3 } from './util.js';
 import { driveVehicle } from './vehicles.js';
 import { initTouch, TOUCH, touchUI } from './touch.js';
+import { KS, perk, streaksOn, useStreak } from './modes/cod.js';
 import {
   _o, actionFor, binds, bound, camera, canStand, canvas, closeInv, deathPos, dropCamera, dropGun, endSlide, game, grip, hideSelf, invOpen,
-  killer, mode, moveEntity, moveSlot, nextSpec, now, oneLife, openInv, playAgain, player, poseK, reduceMotion, refreshVM, respawn, setState,
+  killer, mode, moveEntity, moveSlot, nextSpec, now, oneLife, openInv, playAgain, player, poseK, rayWorld, reduceMotion, refreshVM, respawn, setState,
   settings, shake, slotIdx, slotOrder, spec, spectate, startHeal, startReload, state, switchWeapon, throwNade, tryFire, useKey, vm
 } from './game.js';
 
@@ -67,6 +68,7 @@ function pressCode(code) {
   else if (a === 'slotR') moveSlot(player, 1);
   else if (a === 'reload') startReload(player);
   else if (a === 'nade') throwNade(player);
+  else if (a === 'streak') useStreak();
   else if (a === 'crouch') crouchTap = true;
 }
 
@@ -78,9 +80,19 @@ export function updatePlayer(dt) {
     const left = Math.ceil(p.respawnAt - now);
     $('deathCount').textContent = game === 'zombies' ? 'Back next wave' : oneLife() ? `Out \u00b7 ${brAlive().length} left` : 'Back in ' + Math.max(1, left);
     if (oneLife() && now > p.diedAt + 2.5 && spectate(dt)) return; // a moment on your killer, then your squad
-    camera.position.lerp(_o.copy(deathPos).add(new V3(0, 3, 0)), 1 - Math.pow(0.1, dt));
-    if (killer && killer.alive) camera.lookAt(killer.pos.x, killer.pos.y + 1, killer.pos.z);
-    if (now >= p.respawnAt) { respawn(p); $('death').hidden = true; refreshVM(); relockAfterDeath(); }
+    if (!$('killcamTag').hidden && killer && killer.alive && now > p.diedAt + 0.6) { // killcam: over the shoulder of whoever got you
+      // behind and above their right shoulder, facing where you fell; pulled in if a wall is in the way
+      const sy = Math.sin(killer.yaw), cy = Math.cos(killer.yaw), head = new V3(killer.pos.x, killer.pos.y + 1.9, killer.pos.z);
+      const want = new V3(sy * 3.8 + cy * 1.1, 1.0, cy * 3.8 - sy * 1.1), len = want.length(); want.divideScalar(len);
+      const room = Math.max(0.8, Math.min(len, rayWorld(head, want, len + 0.5) - 0.35));
+      _o.copy(head).addScaledVector(want, room);
+      camera.position.lerp(_o, 1 - Math.pow(0.02, dt));
+      camera.lookAt(deathPos.x, deathPos.y - 0.6, deathPos.z);
+    } else {
+      camera.position.lerp(_o.copy(deathPos).add(new V3(0, 3, 0)), 1 - Math.pow(0.1, dt));
+      if (killer && killer.alive) camera.lookAt(killer.pos.x, killer.pos.y + 1, killer.pos.z);
+    }
+    if (now >= p.respawnAt) { respawn(p); $('death').hidden = true; $('killcamTag').hidden = true; refreshVM(); relockAfterDeath(); }
     return;
   }
   const turn = 2.4 * dt;
@@ -143,7 +155,7 @@ export function updatePlayer(dt) {
   } else if (p.launched) {
     p.vel.x += wish.x * 3 * dt; p.vel.z += wish.z * 3 * dt; // flying off a jump pad: nudge, don't brake
   } else {
-    let speed = (zoomed ? MOVE.ads : p.sprint ? MOVE.sprint : MOVE.walk) * (w.speed || 1) * (now < p.stunUntil ? 0.5 : 1);
+    let speed = (zoomed ? MOVE.ads : p.sprint ? MOVE.sprint * (perk(p, 'legs') ? 1.1 : 1) : MOVE.walk) * (w.speed || 1) * (now < p.stunUntil ? 0.5 : 1);
     if (target) speed = Math.min(speed, MOVE.crouch); // by intent, so standing back up isn't slowed
     const k = Math.min(1, (p.onGround ? 12 * grip(p) : 3) * dt);
     p.vel.x += (wish.x * speed - p.vel.x) * k; p.vel.z += (wish.z * speed - p.vel.z) * k;
@@ -201,6 +213,7 @@ export function initInput() {
     map: () => toggleBigMap(),
     scores: down => { if (down) { buildTable($('boardTbl')); $('board').hidden = false; } else $('board').hidden = true; },
     visible: () => state === 'playing' && player.alive && !invOpen,
+    streakReady: () => streaksOn() && KS.ready.length > 0,
     oneLife,
   });
   document.addEventListener('pointerlockchange', () => {

@@ -28,6 +28,10 @@
       <div class="chip"><small id="sGoalL">To win</small><span id="sGoal">20</span></div>
       <div class="chip lv"><small>Lv</small><span id="sLv">1</span></div>
     </div>
+    <div id="domHud" hidden aria-label="Flags"></div>
+    <div id="domMsg" hidden></div>
+    <div id="scanTag" hidden></div>
+    <div id="killcamTag" hidden>Killcam</div>
     <div id="netStatus" hidden></div>
     <pre id="dbg" hidden></pre>
     <ul id="feed"></ul>
@@ -42,11 +46,14 @@
     <canvas id="minimap" width="360" height="360" hidden aria-label="Map"></canvas>
     <div id="toast"></div>
     <div id="xpPop" aria-hidden="true"></div>
+    <div id="medals" aria-live="polite"></div>
+    <div id="streakHud" hidden aria-label="Killstreaks"></div>
     <div id="banner" role="status" aria-live="polite"></div>
     <div id="hpbox" class="panel">
       <div class="lbl">Health</div>
       <div id="hpnum">100</div>
       <div class="bar"><div id="hpbar"></div></div>
+      <div class="bar armor" id="armorRow" hidden><div id="armorbar"></div></div>
       <div id="heals" hidden></div>
     </div>
     <div id="wbox" class="panel">
@@ -152,6 +159,7 @@
             <div class="seg" id="gameSeg" role="group" aria-labelledby="gameLbl" aria-describedby="gameHelp">
               <button type="button" data-v="ffa" aria-pressed="true">Free-for-all</button>
               <button type="button" data-v="tdm" aria-pressed="false">Team Deathmatch</button>
+              <button type="button" data-v="dom" aria-pressed="false">Domination</button>
               <button type="button" data-v="br" aria-pressed="false">Battle Royale</button>
               <button type="button" data-v="zombies" aria-pressed="false">Zombies</button>
               <button type="button" data-v="gungame" aria-pressed="false">Gun Game</button>

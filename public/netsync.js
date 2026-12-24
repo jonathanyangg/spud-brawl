@@ -14,6 +14,7 @@ import {
 } from './game.js';
 import { botState, byId, humansInMatch, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
 import { addFeed, awardKill, scoresChanged, toast, updateScoreTop } from './hud.js';
+import { domState, noteKill, perk, remoteStreak, syncDom } from './modes/cod.js';
 import { remotePing } from './ping.js';
 import { releaseDriver, remoteVehicle, vehicleState } from './vehicles.js';
 
@@ -58,7 +59,8 @@ export function netSend(force) {
     vh: p.vehicle && p.alive ? vehicleState(p.vehicle) : undefined, rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
     kn: p.knock && p.alive ? Math.max(1, Math.ceil(p.knock.hp)) : undefined, rv: p.rev && p.alive ? [idOf(p.rev.who), r2(revProg(p))] : undefined,
     hl: p.useT && p.alive ? [HEAL_KEYS.indexOf(p.useT.type), r2(clamp((now - p.useT.start) / (p.useT.end - p.useT.start), 0, 1))] : undefined,
-    z: game === 'zombies' && zHost() ? zombieState() : undefined, iv: oneLife() && p.alive ? invState(p) : undefined });
+    z: game === 'zombies' && zHost() ? zombieState() : undefined, iv: oneLife() && p.alive ? invState(p) : undefined,
+    gh: perk(p, 'ghost') ? 1 : undefined, dom: botHost() && game === 'dom' ? domState() : undefined });
 }
 // battle royale: what I carry, for a squadmate spectating me: [held gun, its mag, spare ammo for it, bandages, medkits,
 // frags, then id, rarity and slot for each gun]
@@ -132,6 +134,7 @@ export function applyRemote(id, s, seat) {
   r.iv = Array.isArray(s.iv) && s.iv.length <= 40 ? s.iv : null;
   r.hp = num(s.hp); r.kills = Math.max(0, s.k | 0); r.deaths = Math.max(0, s.d | 0); r.m = s.m | 0;
   r.lobby = s.lb === 1; r.ready = s.rd === 1; r.over = s.ov === 1; r.dead = s.dd === 1; // lb: waiting in the lobby; a: in play right now; dd: actually down (paused players are neither)
+  r.gh = s.gh === 1; // Root Ghost: never a red dot on my minimap
   r.crouch = clamp(num(s.cr), 0, 1); r.slideK = clamp(num(s.sl), 0, 1); r.su = s.su === 1;
   // knocked down (their knock bar), the heal in their hands, who they're reviving: for their pose and the bars
   const up = s.a === 1;
@@ -147,7 +150,7 @@ export function applyRemote(id, s, seat) {
   r.team = teamsOn() ? (tm === 0 || tm === 1 ? tm : undefined) : squadsOn() && Number.isInteger(tm) && tm >= 0 && tm < 12 ? tm : undefined;
   if (game === 'zombies' && s.z && r.m === net.m && hostPeer() === id) syncZombies(s.z);
   if (id === net.host && !botHost() && r.m === net.m) {
-    syncBots(s.bt); if (oneLife()) syncStorm(s.sto);
+    syncBots(s.bt); if (oneLife()) syncStorm(s.sto); if (game === 'dom') syncDom(s.dom);
     net.tscore = Array.isArray(s.tsc) ? [Math.max(0, s.tsc[0] | 0), Math.max(0, s.tsc[1] | 0)] : null;
   }
   const alive = s.a === 1;
@@ -171,6 +174,7 @@ function handleNetEvent(r, e) {
     const from = muzzleOf(r);
     for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false);
     sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos) * (r.su ? 0.35 : 1));
+    if (!r.su && WEAPONS[e[2] | 0]?.kind !== 'melee') r.firedAt = now; // a red dot for a moment
   } else if (type === 'h') {
     // a hit on me, or (if I run the zombies) on one of my zombies
     const wn = wname(e[5]), amt = clamp(num(e[3]), 0, 250);
@@ -215,6 +219,8 @@ function handleNetEvent(r, e) {
     spillItems(r.peer + ':' + num(e[0]), decItems(e.slice(5).map(num)), clamp(num(e[2]), -pl, pl), clamp(num(e[3]), 0, 120), clamp(num(e[4]), -pl, pl));
   } else if (type === 'pg') {
     remotePing(r, e); // a squadmate's or teammate's ping
+  } else if (type === 'ks') {
+    remoteStreak(r, e[2] | 0); // a killstreak: their scan (mine too if they're on my team), or a warning
   } else if (type === 'zx') {
     // the zombie host says I got a zombie kill
     if (e[2] === net.myPeer && state === 'playing') { player.kills++; sfx.kill(); awardKill(wname(e[3]), e[4] === 1); updateScoreTop(); }
@@ -239,8 +245,9 @@ function remoteDied(r, k, wname, head) {
   bodyC(r, _b); burst(_b, [...BLOOD, new THREE.Color(r.color).getHex()], 14, 5, 0.1, 0.9);
   corpse(r);
   addFeed(k, r, wname, head);
-  if (k === player && state === 'playing') { player.kills++; gunGameStep(player); sfx.kill(); toast(`Eliminated <em></em>`, r.name, head); awardKill(wname, head); netSend(true); }
+  if (k === player && state === 'playing') { player.kills++; gunGameStep(player); sfx.kill(); toast(`Eliminated <em></em>`, r.name, head); awardKill(wname, head, r); netSend(true); }
   else if (k && k.ai) { k.kills++; gunGameStep(k); } // a bot I run got them
+  if (k && k !== r) noteKill();
   scoresChanged(); updateScoreTop(); checkWinOnline();
 }
 export function updateRemotes(dt) {
