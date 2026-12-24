@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { world, T, lambert, addBox as kAddBox, crate as kCrate, ground, perimeter, stairs as kStairs, wall as kWall, slab as kSlab, hut as kHut, tower as kTower, win } from '../kit.js';
 
 // The places below are laid out round the middle and then pushed out from it by SPREAD (1.5), so there's open

@@ -1,4 +1,5 @@
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
+import * as THREE from 'three';
 import { AMMO_OF, DIFF, GAMES, HATS, TEAM_COLORS, WEAPONS, WNAMES } from './config.js';
 import { LIMIT, MAPS, currentMap, mapFor } from './world.js';
 import { sfx, sfxReload, sfxShot } from './audio.js';

@@ -2,6 +2,7 @@
 // Maps are 64 x 64 inside the perimeter wall, except Stackyard, which walls off a small square in the middle,
 // and Spud Island (the battle royale map), which is 160 x 160.
 // HALF is how far from the center the playable ground reaches, for bots and spawns that pick random spots.
+import * as THREE from 'three';
 import { R } from './config.js';
 import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap, separateFaces } from './kit.js';
 import depot from './maps/depot.js';
@@ -31,7 +32,7 @@ function grimeTex() {
   g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
   for (let i = 0; i < 1400; i++) { const v = 205 + Math.random() * 50 | 0; g.fillStyle = `rgba(${v},${v},${v - 6},.55)`; g.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 3, 1 + Math.random() * 3); }
   for (let i = 0; i < 26; i++) { const x = Math.random() * 128, y = Math.random() * 128, r = 6 + Math.random() * 20, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(120,112,98,.22)'); gr.addColorStop(1, 'rgba(120,112,98,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
-  grime = new THREE.CanvasTexture(c); grime.wrapS = grime.wrapT = THREE.RepeatWrapping;
+  grime = new THREE.CanvasTexture(c); grime.colorSpace = THREE.SRGBColorSpace; grime.wrapS = grime.wrapT = THREE.RepeatWrapping;
   return grime;
 }
 function grade(root) {

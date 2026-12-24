@@ -1,4 +1,5 @@
 // Aim Trainer: 60 seconds against three targets (game.js runs the match; this is the mode's own rules)
+import * as THREE from 'three';
 import { gainXP } from '../hud.js';
 import * as P from '../progress.js';
 import { $, rand, V3 } from '../util.js';

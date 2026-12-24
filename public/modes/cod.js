@@ -1,5 +1,6 @@
 // The military-shooter layer, in Spud Brawl's own words: killstreak rewards (Spud Scan, Tater Strike, Peel Plating),
 // medals, perks' effects, red dots on the minimap, and the Domination mode. game.js calls in from the match flow.
+import * as THREE from 'three';
 import { sfx } from '../audio.js';
 import { DOM as DOMC, STREAKS, TEAM_COLORS, WEAPONS, keyName } from '../config.js';
 import { gainXP, setText, toast, updateScoreTop } from '../hud.js';
@@ -132,7 +133,7 @@ function letterTex(ch) {
   const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
   g.fillStyle = 'rgba(20,14,6,.75)'; g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fill();
   g.fillStyle = '#fff6e0'; g.font = '900 80px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 70);
-  return new THREE.CanvasTexture(c);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 function buildMeshes() {
   DOM.meshes = DOM.flags.map(f => {

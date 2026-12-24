@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { rand, boxGeo, world, T, lambert, addBox, crate, ground, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
 
 // ---------- Stackyard: a tiny walled container yard, fights in seconds ----------

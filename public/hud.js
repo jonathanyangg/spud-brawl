@@ -1,4 +1,5 @@
 // The HUD: text and toasts, the kill feed and scoreboard, XP and unlock banners, the battle royale minimap and squad list.
+import * as THREE from 'three';
 import { AMMO_OF, HEALS, MAX_SLOTS, RARITY, TEAM_COLORS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
 import { LIMIT, boxes, currentMap } from './world.js';
 import { sfx } from './audio.js';

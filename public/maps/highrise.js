@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { rand, world, boxGeo, T, lambert, addBox, ground, perimeter, stairs, wall, slab, win, pad, canvasTex, crate } from '../kit.js';
 
 // ---------- Highrise: a downtown block. North and south halves mirror each other across z = 0 ----------

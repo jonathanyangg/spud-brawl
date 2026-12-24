@@ -1,4 +1,5 @@
 // Battle royale: the closing storm, the drop, loot chests and the supply drop (game.js runs the match; this is the mode's own rules)
+import * as THREE from 'three';
 import { sfx } from '../audio.js';
 import { AMMO, AMMO_OF, CHEST_GUNS, G, KNIFE, WEAPONS } from '../config.js';
 import { fx, MM, toast } from '../hud.js';

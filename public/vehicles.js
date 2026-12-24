@@ -5,6 +5,7 @@
 // Online, the driver's game moves it and streams [index, x, y, z, yaw, speed] as vh in their presence; everyone else
 // draws it there, and it stays where its last driver left it. If two players get in at once, the lower player id keeps it.
 // Every match starts with each vehicle back where the map put it.
+import * as THREE from 'three';
 import { H, R } from './config.js';
 import { LIMIT, VEHICLES, boxes } from './world.js';
 import { sfx } from './audio.js';

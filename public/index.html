@@ -9,7 +9,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Oswald:wght@500;600;700&family=Rubik:wght@400;500;700;800&display=swap">
 <link rel="stylesheet" href="style.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- three.js as ES modules, served by our own server from node_modules (server.js fills in the pinned version) -->
+<script type="importmap">{ "imports": { "three": "/vendor/three@VERSION/build/three.module.js", "three/addons/": "/vendor/three@VERSION/examples/jsm/" } }</script>
 <script type="module" src="game.js"></script>
 </head>
 <body>

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { rand, boxGeo, world, T, lambert, addBox, crate, ground, perimeter, stairs, wall, slab, pad, hut, tower, win } from '../kit.js';
 
 // ---------- Dunes: a canyon town split into three canyons by two rock ridges ----------

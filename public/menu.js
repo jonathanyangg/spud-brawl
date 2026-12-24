@@ -1,5 +1,6 @@
 // The menus: the main menu and its server browser, the online lobby and ready-up, settings, controls and invite links.
 // The match itself (startGame, beginMatch, endGame, toMenu) is in game.js.
+import * as THREE from 'three';
 import { initArmory, openArmory } from './armory.js';
 import { initAudio, setVolume } from './audio.js';
 import { setupBots } from './bots.js';
@@ -370,9 +371,9 @@ export function initMenu() {
   $('controls').addEventListener('contextmenu', e => e.preventDefault());
   {
     LB.scene.background = new THREE.Color(0x2b2216); LB.scene.fog = new THREE.Fog(0x2b2216, 14, 40);
-    LB.scene.add(new THREE.HemisphereLight(0xfff1d6, 0x3a2c1a, 1.1));
-    const key = new THREE.DirectionalLight(0xffe2b0, 1.3); key.position.set(4, 8, 6); LB.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x9fb8ff, 0.5); rim.position.set(-6, 4, -6); LB.scene.add(rim);
+    LB.scene.add(new THREE.HemisphereLight(0xfff1d6, 0x3a2c1a, 1.1 * Math.PI));
+    const key = new THREE.DirectionalLight(0xffe2b0, 1.3 * Math.PI); key.position.set(4, 8, 6); LB.scene.add(key);
+    const rim = new THREE.DirectionalLight(0x9fb8ff, 0.5 * Math.PI); rim.position.set(-6, 4, -6); LB.scene.add(rim);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshLambertMaterial({ color: 0x4a3a24 }));
     floor.rotation.x = -Math.PI / 2; LB.scene.add(floor);
   }

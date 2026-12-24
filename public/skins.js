@@ -1,4 +1,5 @@
 // Camo patterns drawn on a canvas, used as three.js textures (uniforms, guns) and as Armory swatches.
+import * as THREE from 'three';
 import { LOOKS } from './progress.js';
 
 function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
@@ -46,7 +47,7 @@ function draw(g, id, S) {
 const texCache = new Map(), urlCache = new Map();
 function canvasFor(id, S) { const cv = document.createElement('canvas'); cv.width = cv.height = S; draw(cv.getContext('2d'), id, S); return cv; }
 export function lookTexture(id) {
-  if (!texCache.has(id)) { const t = new THREE.CanvasTexture(canvasFor(id, 128)); t.wrapS = t.wrapT = THREE.RepeatWrapping; texCache.set(id, t); }
+  if (!texCache.has(id)) { const t = new THREE.CanvasTexture(canvasFor(id, 128)); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; texCache.set(id, t); }
   return texCache.get(id);
 }
 export function lookSwatch(id) {

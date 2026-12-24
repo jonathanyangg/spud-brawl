@@ -1,4 +1,5 @@
 // Small helpers the game's modules share. No game state lives here.
+import * as THREE from 'three';
 
 export const $ = id => document.getElementById(id);
 export const V3 = THREE.Vector3;

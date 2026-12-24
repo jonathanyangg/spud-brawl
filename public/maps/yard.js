@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { world, T, lambert, addBox, crate, ground, perimeter, trees, stairs, wall, slab, win, pad } from '../kit.js';
 
 // ---------- Old Town: a walled town round a fountain square ----------

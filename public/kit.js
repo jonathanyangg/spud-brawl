@@ -1,5 +1,6 @@
 // The map-building kit: the loaded map's collision data, textures, materials and builders.
 // Every solid thing is an axis-aligned box; each map in ./maps/ builds itself from these pieces.
+import * as THREE from 'three';
 export const V3 = THREE.Vector3;
 export const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -24,7 +25,7 @@ export const world = new THREE.Group();
 export function canvasTex(size, draw, rx = 1, ry = rx) {
   const c = document.createElement('canvas'); c.width = c.height = size;
   draw(c.getContext('2d'), size);
-  const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
+  const t = new THREE.CanvasTexture(c); t.anisotropy = 4; t.colorSpace = THREE.SRGBColorSpace; // drawn in sRGB colours
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry);
   return t;
 }

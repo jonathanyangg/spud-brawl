@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { rand, ICE, world, T, lambert, addBox, crate, ground, perimeter, stairs, wall, slab, win, pad, hut } from '../kit.js';
 
 // ---------- Frostbite: a snowed-in mountain outpost round a frozen lake ----------

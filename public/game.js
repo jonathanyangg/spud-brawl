@@ -1,4 +1,5 @@
 // Spud Brawl: a free-for-all arena shooter. three.js is loaded as a global by index.html.
+import * as THREE from 'three';
 import {
   ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
@@ -45,6 +46,8 @@ export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zo
 export { AIM } from './modes/aim.js';
 
 const UP = new V3(0, 1, 0);
+// canvas-drawn colour textures are sRGB (three.js r152+ treats an unmarked texture as linear data)
+const srgbTex = t => { t.colorSpace = THREE.SRGBColorSpace; return t; };
 export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- settings ----------
@@ -94,8 +97,8 @@ export const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xc4ced8, 0x3a3830, 0.55)); // cool sky fill, dark ground bounce
-const sun = new THREE.DirectionalLight(0xffeed8, 1.2); // a hard, warm sun
+scene.add(new THREE.HemisphereLight(0xc4ced8, 0x3a3830, 0.55 * Math.PI)); // (light units: r155+ needs the old values times pi) // cool sky fill, dark ground bounce
+const sun = new THREE.DirectionalLight(0xffeed8, 1.2 * Math.PI); // a hard, warm sun
 sun.position.set(25, 42, 15);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -106,8 +109,8 @@ scene.add(sun); scene.add(sun.target);
 // view-model scene (rendered on top so the gun never clips into walls)
 const vmScene = new THREE.Scene();
 const vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
-vmScene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a40, 0.95));
-const vmLight = new THREE.DirectionalLight(0xffffff, 0.55); vmLight.position.set(1, 2, 1); vmScene.add(vmLight);
+vmScene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a40, 0.95 * Math.PI));
+const vmLight = new THREE.DirectionalLight(0xffffff, 0.55 * Math.PI); vmLight.position.set(1, 2, 1); vmScene.add(vmLight);
 
 let sizeKey = '';
 function resize() {
@@ -273,7 +276,7 @@ function nameSprite(name, color, lv) {
   }
   g.textAlign = 'left'; g.lineWidth = 6; g.strokeStyle = 'rgba(20,12,4,.85)'; g.strokeText(name, x, 32);
   g.fillStyle = color; g.fillText(name, x, 32);
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: srgbTex(new THREE.CanvasTexture(c)), transparent: true, depthWrite: false }));
   s.scale.set(2.375, 0.475, 1); s.position.y = 2.3; return s;
 }
 export function setTag(mesh, name, color, lv) {

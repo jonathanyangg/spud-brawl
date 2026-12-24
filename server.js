@@ -3,6 +3,7 @@
 // Accounts, coins and payments live under /api (api.js) and stay off until their env vars are set.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { readFileSync } from 'node:fs';
 import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -11,6 +12,11 @@ import { filterPresence } from './hitcheck.js';
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = fileURLToPath(new URL('./public/', import.meta.url));
+// three.js is served from node_modules at a versioned path (the import map in index.html points at it), so it can be
+// cached for good: a new version is a new path. Only its build and examples/jsm folders are reachable.
+const THREE_DIR = fileURLToPath(new URL('./node_modules/three/', import.meta.url));
+const THREE_VER = JSON.parse(readFileSync(join(THREE_DIR, 'package.json'), 'utf8')).version;
+const VENDOR = `/vendor/three@${THREE_VER}/`;
 const MAX_PLAYERS = 12;
 // flood limits: rooms on the server, sockets from one address, and each socket's messages and bytes a second
 // (a game sends about 30 presences a second; the bot host's are the biggest). Over the rate: dropped; far over: closed.
@@ -34,6 +40,16 @@ const server = createServer(async (req, res) => {
   }
   try {
     const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
+    if (path.startsWith(VENDOR)) {
+      const rel = path.slice(VENDOR.length), file = join(THREE_DIR, rel);
+      if (!/^(build|examples[\\/]jsm)[\\/]/.test(rel) || !file.startsWith(THREE_DIR)) throw new Error('not served');
+      const body = await readFile(file);
+      return res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable' }).end(body);
+    }
+    if (path === '/index.html' || path === '/' || path === '\\') { // the import map names the three.js version
+      const html = (await readFile(join(PUBLIC, 'index.html'), 'utf8')).replaceAll('/vendor/three@VERSION/', VENDOR);
+      return res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }).end(html);
+    }
     const file = join(PUBLIC, /[\\/]$/.test(path) ? path + 'index.html' : path); // normalize gives '\' on Windows
     if (!file.startsWith(PUBLIC)) throw new Error('outside public');
     const body = await readFile(file);
