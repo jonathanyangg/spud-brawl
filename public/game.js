@@ -1815,6 +1815,31 @@ export function toMenu() {
 
 initMenu(); // the menu, lobby, settings and controls wiring (menu.js)
 
+// F4: the hit spheres hitscan() really tests (head, body, legs, scaled by crouch/slide the same way), drawn as
+// wireframes on every soldier, so a new soldier model can be checked against them
+const hitDbg = { on: false, map: new Map() }, hitDbgG = new THREE.SphereGeometry(1, 12, 8);
+const hitDbgM = { head: new THREE.MeshBasicMaterial({ color: 0xff3b3b, wireframe: true, depthTest: false }), body: new THREE.MeshBasicMaterial({ color: 0x3bff6a, wireframe: true, depthTest: false }), legs: new THREE.MeshBasicMaterial({ color: 0x3ba8ff, wireframe: true, depthTest: false }) };
+export function setHitDebug(on) {
+  hitDbg.on = on;
+  if (!on) { for (const g of hitDbg.map.values()) scene.remove(g); hitDbg.map.clear(); }
+}
+addEventListener('keydown', e => { if (e.code === 'F4' && !e.repeat) { e.preventDefault(); setHitDebug(!hitDbg.on); } });
+function updateHitDebug() {
+  if (!hitDbg.on) return;
+  for (const [e, g] of hitDbg.map) if (!ents.includes(e)) { scene.remove(g); hitDbg.map.delete(e); }
+  for (const e of ents) {
+    let g = hitDbg.map.get(e);
+    if (!g) {
+      g = new THREE.Group();
+      for (const [, r, z] of HITS) { const m = new THREE.Mesh(hitDbgG, hitDbgM[z]); m.scale.setScalar(r); m.renderOrder = 20; g.add(m); }
+      scene.add(g); hitDbg.map.set(e, g);
+    }
+    g.visible = e.alive && !e.drop && (e !== player || !!spec.who || state !== 'playing'); // your own only when you can see yourself
+    if (!g.visible) continue;
+    const k = poseK(e);
+    HITS.forEach(([y], i) => g.children[i].position.set(e.pos.x, e.pos.y + y * k, e.pos.z));
+  }
+}
 // F3: a readout of where you are and what the camera is inside, so a screenshot of a glitch says where it happened
 let debugOn = false, debugAt = 0;
 addEventListener('keydown', e => { if (e.code === 'F3' && !e.repeat) { e.preventDefault(); debugOn = !debugOn; $('dbg').hidden = !debugOn; } });
@@ -1890,7 +1915,7 @@ export function tick(t) {
   updateSnow(dt);
   updatePings();
   if (state === 'lobby') updateLobby(dt);
-  updateInv(); updateTouch(); updateDebug();
+  updateInv(); updateTouch(); updateDebug(); updateHitDebug();
   if (mode === 'online') netSend(false);
 
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)
@@ -1903,7 +1928,7 @@ export function tick(t) {
 }
 
 if (location.hostname === 'localhost') window.__spud = { info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
-  CH, FLIGHT, useKey, loadModel, MODELS, startHeal, get LIMIT() { return LIMIT; },
+  CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(lobbyGroups()), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
   kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow() };
