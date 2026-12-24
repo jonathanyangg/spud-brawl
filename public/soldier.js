@@ -266,7 +266,7 @@ const D0 = new THREE.Quaternion(), D1 = ctx => (ctx.dead ? ctx.dead.side : 0);
 // the box soldier's materials say how everyone looks (the Armory, other players and the hit flash all paint those)
 function syncLook(u) {
   const m = u.model;
-  for (const mt of m.mats) { const un = mt.userData.un; un.uUni.value = u.uniM.map || white; un.uUniC.value.copy(u.uniM.color); mt.emissive.copy(u.vestM.emissive).multiplyScalar(0.12); }
+  for (const mt of m.mats) { const un = mt.userData.un; un.uUni.value = u.uniM.map || white; un.uUniC.value.copy(u.uniM.color); mt.emissive.copy(u.vestM.emissive).multiplyScalar(0.4); }
   const g = m.camo.material; if (g.map !== u.gunM.map) { if (!!g.map !== !!u.gunM.map) g.needsUpdate = true; g.map = u.gunM.map; } g.color.copy(u.gunM.color);
 }
 

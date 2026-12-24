@@ -4,6 +4,7 @@
 // HALF is how far from the center the playable ground reaches, for bots and spawns that pick random spots.
 import * as THREE from 'three';
 import { R } from './config.js';
+import { mutedSRGB, lerpSRGB } from './look.js';
 import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap, separateFaces } from './kit.js';
 import depot from './maps/depot.js';
 import yard from './maps/yard.js';
@@ -23,7 +24,7 @@ export let currentMap = null;
 // ---------- the realistic grade ----------
 // every map material once: colours desaturated and a touch darker (military drab, not toy-bright), and plain surfaces
 // get a faint weathering texture so nothing looks freshly painted. Glowing and see-through things keep their colour.
-const muted = (c, sat, light) => { const h = {}; c.getHSL(h); return c.setHSL(h.h, h.s * sat, h.l * light); };
+const muted = mutedSRGB; // in sRGB, as r128 graded
 const graded = new WeakSet();
 let grime = null;
 function grimeTex() {
@@ -42,7 +43,7 @@ function grade(root) {
       if (!m || graded.has(m) || !m.color) continue;
       graded.add(m);
       if (m.transparent || m.isMeshBasicMaterial) continue; // lamps, glass, water, beams
-      muted(m.color, 0.58, 0.86);
+      muted(m.color, 0.5, 0.86); // (r128: 0.58; the linear pipeline adds a little saturation in the shade, this takes it back)
       if (!m.map && m.isMeshLambertMaterial) { m.map = grimeTex(); m.needsUpdate = true; }
     }
   });
@@ -59,7 +60,7 @@ export function loadMap(scene, name) {
   scene.add(world);
   grade(world);
   // a muted, hazy sky: the map's own colour pulled toward overcast grey, and the fog closer in
-  const sky = muted(new THREE.Color(m.sky), 0.35, 0.92).lerp(new THREE.Color(0xa9b0b4), 0.35);
+  const sky = lerpSRGB(muted(new THREE.Color(m.sky), 0.35, 0.92), new THREE.Color(0xa9b0b4), 0.35);
   scene.background = sky;
   scene.fog = new THREE.Fog(sky, m.fog[0] * 0.7, m.fog[1] * 0.85);
   for (const [x, z] of m.spawns) if (!boxes.some(b => b.min.y < 1 && x + R > b.min.x && x - R < b.max.x && z + R > b.min.z && z - R < b.max.z)) SPAWNS.push([x, z]);
