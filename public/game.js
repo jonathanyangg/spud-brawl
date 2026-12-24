@@ -40,6 +40,7 @@ import {
 } from './menu.js';
 import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
+import { initModels, loadModel, MODELS } from './models.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
 export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zombieState } from './modes/zombies.js';
@@ -1829,7 +1830,8 @@ function updateDebug() {
 // ---------- main loop ----------
 let last = performance.now();
 function frame(t) {
-  requestAnimationFrame(frame);
+  initModels(renderer); // glTF loading (Meshopt + KTX2); nothing needs a model yet, and a missing one changes nothing
+requestAnimationFrame(frame);
   tick(t);
 }
 export function tick(t) {
@@ -1901,7 +1903,7 @@ export function tick(t) {
 }
 
 if (location.hostname === 'localhost') window.__spud = { info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
-  CH, FLIGHT, useKey, startHeal, get LIMIT() { return LIMIT; },
+  CH, FLIGHT, useKey, loadModel, MODELS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(lobbyGroups()), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
   kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow() };

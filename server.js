@@ -30,7 +30,13 @@ const fitMap = room => { if (BR_ONLY.includes(room.map) && room.game !== 'br') r
 const FIXED_CFG = { fest: { bots: 7, diff: 'hard' } }; // and with its own bots
 const DIFFS = ['easy', 'normal', 'hard'];
 const int = (v, lo, hi, d) => { const n = parseInt(v, 10); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
+  '.ktx2': 'image/ktx2', '.wasm': 'application/wasm', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
+// model files carry their version in the name (soldier.v3.glb, or a content hash: soldier.1a2b3c4d.glb), so a changed
+// model is a new url and these can be cached for good. Everything else (the code) is checked on every load.
+const VERSIONED = /\.(v\d+|[0-9a-f]{8,})\.(glb|gltf|bin|ktx2|png|jpg|webp)$/i;
+const cacheFor = file => (VERSIONED.test(file) ? 'public, max-age=31536000, immutable' : 'no-cache');
 
 const server = createServer(async (req, res) => {
   if (req.url.startsWith('/api/')) return handleApi(req, res);
@@ -53,7 +59,7 @@ const server = createServer(async (req, res) => {
     const file = join(PUBLIC, /[\\/]$/.test(path) ? path + 'index.html' : path); // normalize gives '\' on Windows
     if (!file.startsWith(PUBLIC)) throw new Error('outside public');
     const body = await readFile(file);
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' }).end(body);
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': cacheFor(file) }).end(body);
   } catch {
     res.writeHead(404).end('Not found');
   }
