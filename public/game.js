@@ -1,5 +1,6 @@
 // Spud Brawl: a free-for-all arena shooter. three.js is loaded as a global by index.html.
 import * as THREE from 'three';
+import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
 import {
   ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
@@ -83,8 +84,8 @@ export const host = $('game');
 // where the plain depth buffer ran out of precision and they flickered through each other
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-// filmic tone mapping: the realistic look's contrast and soft highlight roll-off
-renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+// filmic tone mapping: the realistic look's contrast and soft highlight roll-off (ACES as r128 applied it: see look.js)
+renderer.toneMapping = R128_TONE; renderer.toneMappingExposure = 1.1; // (r128: 1.15)
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
@@ -97,8 +98,9 @@ export const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xc4ced8, 0x3a3830, 0.55 * Math.PI)); // (light units: r155+ needs the old values times pi) // cool sky fill, dark ground bounce
-const sun = new THREE.DirectionalLight(0xffeed8, 1.2 * Math.PI); // a hard, warm sun
+const [FILL, SUN] = r128Lights(0.55, 1.2); // r128's intensities in today's units (look.js)
+scene.add(new THREE.HemisphereLight(0xc4ced8, 0x3a3830, FILL)); // cool sky fill, dark ground bounce
+const sun = new THREE.DirectionalLight(0xffeed8, SUN); // a hard, warm sun
 sun.position.set(25, 42, 15);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
@@ -109,8 +111,9 @@ scene.add(sun); scene.add(sun.target);
 // view-model scene (rendered on top so the gun never clips into walls)
 const vmScene = new THREE.Scene();
 const vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
-vmScene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a40, 0.95 * Math.PI));
-const vmLight = new THREE.DirectionalLight(0xffffff, 0.55 * Math.PI); vmLight.position.set(1, 2, 1); vmScene.add(vmLight);
+const [VM_FILL, VM_KEY] = r128Lights(0.95, 0.55);
+vmScene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a40, VM_FILL));
+const vmLight = new THREE.DirectionalLight(0xffffff, VM_KEY); vmLight.position.set(1, 2, 1); vmScene.add(vmLight);
 
 let sizeKey = '';
 function resize() {
@@ -287,8 +290,8 @@ export function setTag(mesh, name, color, lv) {
 // look: { uniform, camo } ids from progress.js LOOKS. Legs and arms wear the uniform; vest and helmet keep the team color.
 export function soldierMesh(name, color, addToScene = true, look = {}) {
   const g = new THREE.Group(), team = new THREE.Color(color);
-  const vestM = new THREE.MeshLambertMaterial({ color: team.clone().lerp(new THREE.Color(0x4a4d3a), 0.5) });
-  const helmM = new THREE.MeshLambertMaterial({ color: team.clone().lerp(new THREE.Color(0x3d4030), 0.35) });
+  const vestM = new THREE.MeshLambertMaterial({ color: lerpSRGB(team.clone(), new THREE.Color(0x4a4d3a), 0.5) });
+  const helmM = new THREE.MeshLambertMaterial({ color: lerpSRGB(team.clone(), new THREE.Color(0x3d4030), 0.35) });
   const skinM = new THREE.MeshLambertMaterial({ color: SKINS[(Math.random() * SKINS.length) | 0] });
   const uniM = new THREE.MeshLambertMaterial({ color: 0x55593f }), gunM = new THREE.MeshLambertMaterial({ color: 0x2b2e33 });
   applyLook(uniM, look.uniform || 'olive'); applyLook(gunM, look.camo || 'factory');
@@ -370,7 +373,7 @@ export function poseSoldier(e, dt) {
   }
   m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0);
   e.flash = Math.max(0, e.flash - dt);
-  u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0);
+  u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0, THREE.SRGBColorSpace);
 }
 export const muzzleOf = e => e.mesh.userData.muzzle.getWorldPosition(new V3());
 
@@ -881,7 +884,7 @@ function updateNades(dt) {
       }
     }
     n.m.position.copy(n.pos); n.m.rotation.x += dt * 9; n.m.rotation.z += dt * 6;
-    if (n.type === 'frag') nadeMats.frag.emissive.setRGB(Math.sin(now * 30) > 0.6 ? 0.6 : 0, 0, 0); // blinking fuse light
+    if (n.type === 'frag') nadeMats.frag.emissive.setRGB(Math.sin(now * 30) > 0.6 ? 0.6 : 0, 0, 0, THREE.SRGBColorSpace); // blinking fuse light
     if (now >= n.fuse) { detonate(n); scene.remove(n.m); nades.splice(i, 1); }
   }
 }
@@ -1648,7 +1651,7 @@ function finishReload(e) {
 
 function updateLoot(dt) {
   if (!CH.list.length && !CH.items.length) return;
-  const gl = 0.3 + 0.22 * Math.sin(now * 4); LM.gold.emissive.setRGB(gl, gl * 0.7, 0);
+  const gl = 0.3 + 0.22 * Math.sin(now * 4); LM.gold.emissive.setRGB(gl, gl * 0.7, 0, THREE.SRGBColorSpace);
   for (const c of CH.list) if (c.open && c.lid.rotation.x < 1.85) c.lid.rotation.x += (1.9 - c.lid.rotation.x) * Math.min(1, dt * 10);
   for (const it of CH.items) {
     const k = clamp((now - it.born) / 0.4, 0, 1);

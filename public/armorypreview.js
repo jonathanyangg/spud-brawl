@@ -3,6 +3,7 @@
 // The gun is the first-person model itself, borrowed from the view model while the Armory is open (hands hidden),
 // so it always matches what you'll hold. It has its own small renderer; it turns slowly, and you can drag it round.
 import * as THREE from 'three';
+import { r128Lights } from './look.js';
 import { LOOKS } from './progress.js';
 import { applyLook } from './skins.js';
 import { WEAPONS } from './config.js';
@@ -27,8 +28,9 @@ function init(canvas) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
   const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(32, 1, 0.1, 30);
-  scene.add(new THREE.HemisphereLight(0xfff4dc, 0x4a3c2a, 0.9 * Math.PI));
-  const sun = new THREE.DirectionalLight(0xffffff, 0.7 * Math.PI); sun.position.set(2, 4, 3); scene.add(sun);
+  const [fill, key] = r128Lights(0.9, 0.7); // r128's intensities in today's units (look.js); no tone mapping here, as before
+  scene.add(new THREE.HemisphereLight(0xfff4dc, 0x4a3c2a, fill));
+  const sun = new THREE.DirectionalLight(0xffffff, key); sun.position.set(2, 4, 3); scene.add(sun);
   const floor = new THREE.Mesh(new THREE.CircleGeometry(0.5, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = 0.002; scene.add(floor); // a shadow to stand on
   const soldier = soldierMesh('', player.color, false, {}); scene.add(soldier);
