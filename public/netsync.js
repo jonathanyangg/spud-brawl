@@ -175,6 +175,7 @@ function handleNetEvent(r, e) {
     const from = muzzleOf(r);
     for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false);
     sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos) * (r.su ? 0.35 : 1));
+    r.shotAt = now;
     if (!r.su && WEAPONS[e[2] | 0]?.kind !== 'melee') r.firedAt = now; // a red dot for a moment
   } else if (type === 'h') {
     // a hit on me, or (if I run the zombies) on one of my zombies
@@ -232,6 +233,7 @@ const wname = i => WNAMES[clamp(i | 0, 0, WNAMES.length - 1)];
 export function remoteReload(r, rl) {
   const on = r.alive && Number.isFinite(rl) && rl > 0;
   if (on && !r.rlOn) sfxReload(r.weapon, clamp(rl, 0.3, 6), distVol(r.pos) * 0.9);
+  if (on && !r.rlOn) { r.rlAt = now; r.rlLen = clamp(rl, 0.3, 6); }
   r.rlOn = on;
 }
 // someone else's drop stage (0 on the ground, then ride, fall, glide): hidden on the blimp, canopy while gliding, can't be hit
@@ -244,7 +246,7 @@ export function remoteDrop(r, v) {
 function remoteDied(r, k, wname, head) {
   r.alive = false; r.mesh.visible = false;
   bodyC(r, _b); burst(_b, [...BLOOD, new THREE.Color(r.color).getHex()], 14, 5, 0.1, 0.9);
-  corpse(r);
+  corpse(r, k);
   addFeed(k, r, wname, head);
   if (k === player && state === 'playing') { player.kills++; gunGameStep(player); sfx.kill(); toast(`Eliminated <em></em>`, r.name, head); awardKill(wname, head, r); netSend(true); }
   else if (k && k.ai) { k.kills++; gunGameStep(k); } // a bot I run got them

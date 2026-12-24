@@ -294,6 +294,6 @@ for (const [L, want] of LODS.entries()) {
   }
   report.push(total);
 }
-await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium' }));
+await doc.transform(meshopt({ encoder: MeshoptEncoder, level: 'medium', quantizationVolume: 'scene' }));
 mkdirSync(dirname(OUT), { recursive: true }); await io.write(OUT, doc);
 console.log(`triangles: ${report.join(' / ')} · materials: ${doc.getRoot().listMaterials().length} · bones: ${kept.length} · ${(statSync(OUT).size / 1048576).toFixed(2)} MB -> ${OUT}`);

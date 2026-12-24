@@ -290,7 +290,7 @@ export function syncBots(list) {
 // a host bot fired: a tracer along its aim and the sound
 function botShotFx(b) {
   const w = WEAPONS[b.weapon]; if (w.kind === 'melee') return;
-  b.firedAt = now; // a red dot
+  b.shotAt = b.firedAt = now; // a red dot, and the recoil
   eyePos(b, _o); fwdVec(b.yaw, b.pitch, _f);
   tracer(muzzleOf(b), _o.clone().addScaledVector(_f, rayWorld(_o, _f, w.range)), false);
   sfxShot(w.id, distVol(b.pos));

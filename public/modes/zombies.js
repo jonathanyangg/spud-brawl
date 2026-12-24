@@ -30,7 +30,7 @@ function addZombie(id, x, z, remote) {
   Object.assign(e, { zombie: true, zid: id, peer: 'z' + id, remote, target: new V3(x, 0, z), tyaw: 0, atkReady: 0, sideT: 0, side: 1 });
   e.pos.set(x, 0, z); e.alive = true; e.hp = 50 + Z.wave * 12;
   e.speed = Math.min(6.8, 3.4 + Z.wave * 0.25) * (Math.random() < 0.2 ? 1.3 : 1); // a few sprinters
-  e.mesh = soldierMesh('', '#5f7f3a', true, { uniform: pick(ZOMBIE_LOOKS) });
+  e.mesh = soldierMesh('', '#5f7f3a', true, { uniform: pick(ZOMBIE_LOOKS), box: true }); // still the box soldier
   const u = e.mesh.userData; u.skinM.color.setHex(0x8fae6a); u.aim.children.slice(4, 7).forEach(c => { c.visible = false; }); // green skin, no gun
   e.mesh.position.copy(e.pos);
   Z.list.push(e); Z.byId.set(id, e); ents.push(e);

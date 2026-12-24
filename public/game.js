@@ -41,6 +41,7 @@ import {
 import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
+import { detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
 export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zombieState } from './modes/zombies.js';
@@ -89,6 +90,7 @@ renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
+initModels(renderer); preloadSoldier(); // the realistic soldier; until it's here (or if it never comes) soldiers are made of boxes
 renderer.info.autoReset = false; // counted per frame (world + view model), reset at the start of each tick
 host.appendChild(renderer.domElement);
 export const canvas = renderer.domElement;
@@ -285,12 +287,13 @@ export function setTag(mesh, name, color, lv) {
   if (u.tag) { mesh.remove(u.tag); u.tag.material.map.dispose(); u.tag.material.dispose(); }
   u.tag = nameSprite(name, color, lv); mesh.add(u.tag);
 }
-// look: { uniform, camo } ids from progress.js LOOKS. Legs and arms wear the uniform; vest and helmet keep the team color.
+// The realistic model (soldier.js) goes over this one, which stays as the rig everything else talks to.
+// look: { uniform, camo } ids from progress.js LOOKS; box: keep the boxes; skin: a skin colour. Legs and arms wear the uniform; vest and helmet keep the team color.
 export function soldierMesh(name, color, addToScene = true, look = {}) {
   const g = new THREE.Group(), team = new THREE.Color(color);
   const vestM = new THREE.MeshLambertMaterial({ color: team.clone().lerp(new THREE.Color(0x4a4d3a), 0.5) });
   const helmM = new THREE.MeshLambertMaterial({ color: team.clone().lerp(new THREE.Color(0x3d4030), 0.35) });
-  const skinM = new THREE.MeshLambertMaterial({ color: SKINS[(Math.random() * SKINS.length) | 0] });
+  const skinM = new THREE.MeshLambertMaterial({ color: look.skin ?? SKINS[(Math.random() * SKINS.length) | 0] });
   const uniM = new THREE.MeshLambertMaterial({ color: 0x55593f }), gunM = new THREE.MeshLambertMaterial({ color: 0x2b2e33 });
   applyLook(uniM, look.uniform || 'olive'); applyLook(gunM, look.camo || 'factory');
   const legs = [-1, 1].map(s => {
@@ -330,6 +333,7 @@ export function soldierMesh(name, color, addToScene = true, look = {}) {
   g.userData = { legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0 };
   if (name) setTag(g, name, color, look.lv);
   if (addToScene) scene.add(g);
+  if (!look.box) dressSoldier(g, color);
   return g;
 }
 export function poseSoldier(e, dt) {
@@ -372,7 +376,20 @@ export function poseSoldier(e, dt) {
   m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0);
   e.flash = Math.max(0, e.flash - dt);
   u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0);
+  if (u.model) { detailFor(m, camera); poseModel(m, e, dt, doing(e, u, dt)); }
 }
+// what the realistic soldier needs to know about what they're doing
+const _ctx = {};
+function doing(e, u, dt) {
+  const w = e.guns?.[e.weapon] || WEAPONS[e.weapon] || WEAPONS[0];
+  // off the ground: our own soldiers know; for other players, falling or rising with nothing just under their feet
+  const vy = dt > 0 && u.lastY !== undefined ? (e.pos.y - u.lastY) / dt : 0; u.lastY = e.pos.y; u.vy = (u.vy || 0) + (vy - (u.vy || 0)) * Math.min(1, dt * 14);
+  const air = e.seated ? false : e.remote ? Math.abs(u.vy) > 1.4 && rayWorld(_hb.set(e.pos.x, e.pos.y + 0.3, e.pos.z), DOWN, 1) > 0.65 && e.pos.y > 0.35 : !e.onGround;
+  u.airT = air ? (u.airT || 0) + dt : 0;
+  const rl = e.remote ? (e.rlOn ? clamp((now - e.rlAt) / e.rlLen, 0, 1) : 0) : e.reloading ? clamp((now - e.reloadStart) / Math.max(0.01, e.reloadEnd - e.reloadStart), 0, 1) : 0;
+  return Object.assign(_ctx, { now, gunId: w.id, reload: rl, heal: healOf(e), knock: !!e.knock, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
+}
+const DOWN = new V3(0, -1, 0);
 export const muzzleOf = e => e.mesh.userData.muzzle.getWorldPosition(new V3());
 
 // ---------- pools: particles, tracers, bodies, blasts ----------
@@ -412,7 +429,9 @@ export function tracer(a, b, mine) {
   t.material.color.set(mine ? 0xfff3b0 : 0xffb347); t.visible = true; t.userData.life = 0.08;
 }
 const piles = []; // fallen soldiers, cleared after a while
-export function corpse(t) {
+// by: who did it (a body falls away from them)
+export function corpse(t, by) {
+  if (fallenBody(t, by)) return;
   const src = t.mesh || (t.corpseSrc ||= soldierMesh('', t.color, false, { uniform: prog.uniform }));
   if (!t.mesh && t.guns[t.weapon]) applyLook(src.userData.gunM, prog.camo[t.guns[t.weapon].id]);
   const ud = src.userData; src.userData = {}; // clone() would JSON-copy userData, which holds scene objects
@@ -422,7 +441,33 @@ export function corpse(t) {
   g.position.set(t.pos.x, t.pos.y + 0.14, t.pos.z); g.rotation.set(Math.PI / 2 * 0.96, t.yaw + rand(-0.3, 0.3), 0);
   scene.add(g);
   piles.push({ g, born: now });
-  if (piles.length > 24) scene.remove(piles.shift().g);
+  if (piles.length > 24) clearPile(piles.shift());
+}
+function clearPile(p) {
+  scene.remove(p.g);
+  if (p.e) p.g.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.dispose(); o.material.dispose(); } });
+}
+export const MAX_BODIES = 10;
+// the realistic soldier drops where they stood, from the pose they were in, and lies still
+function fallenBody(t, by) {
+  const from = t.mesh?.userData, u0 = from || t.corpseSrc?.userData;
+  if (t.mesh && !hasModel(t.mesh)) return false;
+  const g = fallenCopy(t.mesh, () => soldierMesh('', t.color, true, { uniform: prog.uniform, skin: u0?.skinM.color.getHex() })); if (!g) return false;
+  const u = g.userData;
+  if (from) { u.uniM.map = from.uniM.map; u.uniM.color.copy(from.uniM.color); }
+  const fx = -Math.sin(t.yaw), fz = -Math.cos(t.yaw), dx = by ? by.pos.x - t.pos.x : -fx, dz = by ? by.pos.z - t.pos.z : -fz, dir = by && by !== t ? (dx * fx + dz * fz >= 0 ? 1 : -1) : Math.random() < 0.5 ? 1 : -1;
+  g.position.copy(t.pos); g.rotation.set(0, t.yaw + rand(-0.25, 0.25), 0);
+  const e = { vel: new V3(), pos: t.pos.clone(), yaw: t.yaw, pitch: 0, crouch: t.crouch || 0, slideK: t.slideK || 0, onGround: true };
+  piles.push({ g, born: now, e, y: t.pos.y, vy: 0, dead: { k: 0, dir, side: Math.random() < 0.5 ? 1 : -1 }, gun: t.guns?.[t.weapon]?.id ?? 3 });
+  if (piles.length > MAX_BODIES) clearPile(piles.shift());
+  return true;
+}
+function updateFallen(p, dt) {
+  const age = now - p.born; if (!p.e || p.done) { if (p.e) detailFor(p.g, camera); return; }
+  if (p.y > 0) { p.vy -= G * dt; const drop = -p.vy * dt, below = rayWorld(_hb.set(p.e.pos.x, p.y + 0.4, p.e.pos.z), DOWN, 60) - 0.4; if (below > 0.01) p.y = Math.max(0, p.y - Math.min(drop, below)); else p.vy = 0; p.g.position.y = p.y; } // shot off a roof: down to what's below
+  p.dead.k = clamp(age / 0.7, 0.001, 1);
+  detailFor(p.g, camera); poseModel(p.g, p.e, dt, { now, gunId: p.gun, reload: 0, heal: null, shot: 9, dead: p.dead });
+  if (age > 3) p.done = true;
 }
 const blasts = [];
 for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffa531, transparent: true, opacity: 0, depthWrite: false })); m.visible = false; scene.add(m); blasts.push({ m, t: 1 }); }
@@ -599,6 +644,7 @@ export function tryFire(e) {
   if (!melee && e.ammo[e.weapon] <= 0) { startReload(e); return false; }
   if (!melee) e.ammo[e.weapon]--;
   e.nextShot = now + w.rate; if (!melee) e.sprintBlock = now + 0.35;
+  e.shotAt = now;
   if (!melee && !w.sup) e.firedAt = now; // a red dot on enemy minimaps for a moment
   eyePos(e, _o); fwdVec(e.yaw, e.pitch, _f);
   const spread = melee ? 0 : currentSpread(e);
@@ -705,7 +751,7 @@ function kill(t, src, wname, head) {
   if (hok && src.alive && !src.remote && src.hp < 100) { src.hp = Math.min(100, src.hp + hok); if (src.isPlayer) { sfx.heal(); toast('+<em></em> HP for the elimination', String(hok), false); } }
   addFeed(src, t, wname, head);
   bodyC(t, _b); burst(_b, [...BLOOD, new THREE.Color(t.color).getHex()], 14, 5, 0.1, 0.9);
-  corpse(t);
+  corpse(t, self ? null : src);
   if (t.mesh) t.mesh.visible = false;
   if (oneLife()) { dropAll(t); t.useT = null; }
   t.respawnAt = (t.isPlayer && game === 'zombies') || oneLife() ? Infinity : now + (t.isPlayer ? 4 : 3); // zombies: back next wave
@@ -1710,7 +1756,7 @@ export function setMap(name) {
   if (name === currentMap) return;
   loadMap(scene, name); resetVehicles();
   for (const n of nades) scene.remove(n.m); nades.length = 0;
-  for (const pl of piles) scene.remove(pl.g); piles.length = 0;
+  for (const pl of piles) clearPile(pl); piles.length = 0;
 }
 // fromLink: joined by opening an invite link. Browsers only grab the mouse after a click,
 // so we join the room right away and wait on one "Play" click.
@@ -1728,7 +1774,7 @@ export function startGame(fromLink = false) {
   player.corpseSrc = null; resetRun();
   net.m = 1; net.ev = [];
   for (const n of nades) scene.remove(n.m); nades.length = 0;
-  for (const pl of piles) scene.remove(pl.g); piles.length = 0;
+  for (const pl of piles) clearPile(pl); piles.length = 0;
   $('feed').innerHTML = '';
   setMap(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
   teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod();
@@ -1855,13 +1901,12 @@ function updateDebug() {
 // ---------- main loop ----------
 let last = performance.now();
 function frame(t) {
-  initModels(renderer); // glTF loading (Meshopt + KTX2); nothing needs a model yet, and a missing one changes nothing
-requestAnimationFrame(frame);
+  requestAnimationFrame(frame);
   tick(t);
 }
 export function tick(t) {
   resize();
-  const dt = Math.min(0.05, (t - last) / 1000); last = t;
+  const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); // never backwards (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
   if (state === 'playing' || state === 'menu' || (state === 'paused' && mode === 'online')) {
     now += dt;
@@ -1878,7 +1923,7 @@ export function tick(t) {
     updateNades(dt); updateParts(dt);
     for (const tr of tracers) if (tr.visible) { tr.userData.life -= dt; tr.material.opacity = tr.userData.life / 0.08; if (tr.userData.life <= 0) tr.visible = false; }
     for (const b of blasts) if (b.m.visible) { b.t += dt / 0.35; b.m.scale.setScalar(0.5 + b.t * 5.5); b.m.material.opacity = Math.max(0, 0.85 * (1 - b.t)); if (b.t >= 1) b.m.visible = false; }
-    for (let i = piles.length - 1; i >= 0; i--) { const age = now - piles[i].born; if (age > 14) { piles[i].g.scale.setScalar(Math.max(0.01, 1 - (age - 14))); if (age > 15) { scene.remove(piles[i].g); piles.splice(i, 1); } } }
+    for (let i = piles.length - 1; i >= 0; i--) { const age = now - piles[i].born; if (age > 14) { piles[i].g.scale.setScalar(Math.max(0.01, 1 - (age - 14))); if (age > 15) { clearPile(piles[i]); piles.splice(i, 1); continue; } } updateFallen(piles[i], dt); }
     shake = Math.max(0, shake - dt * 1.5);
   }
   if (mode === 'online') readyOutFrame(); // also on the match-over card, where the world stands still

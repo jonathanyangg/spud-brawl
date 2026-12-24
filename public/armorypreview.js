@@ -3,6 +3,7 @@
 // The gun is the first-person model itself, borrowed from the view model while the Armory is open (hands hidden),
 // so it always matches what you'll hold. It has its own small renderer; it turns slowly, and you can drag it round.
 import * as THREE from 'three';
+import { hasModel, idleSoldier } from './soldier.js';
 import { LOOKS } from './progress.js';
 import { applyLook } from './skins.js';
 import { WEAPONS } from './config.js';
@@ -92,6 +93,8 @@ function frame() {
   // the soldier faces you, turning a little either way; holding a gun, they stand side-on so it shows
   P.soldier.rotation.y = Math.PI + (P.mode === 'loadout' ? 0.75 : 0) + Math.sin(P.t * 0.7) * 0.5 + P.yaw;
   P.stand.rotation.set(0.12, P.t + P.yaw, 0);
+  if (hasModel(P.soldier) !== P.real) { P.real = hasModel(P.soldier); if (P.last) showPreview(...P.last); } // the realistic soldier finished loading while we were open
+  if (P.real && P.mode !== 'gun') idleSoldier(P.soldier, 1 / 60, P.mode === 'loadout' ? P.want : null);
   if (P.gun) P.gun.visible = true; // the game's refreshVM may have hidden it meanwhile
   P.renderer.render(P.scene, P.cam);
 }
@@ -99,14 +102,15 @@ function frame() {
 // mode is 'soldier', 'gun' or 'loadout'; show it dressed as it is now, with weapon wi. Call again after every change
 export function showPreview(canvas, mode, wi) {
   if (!P) init(canvas);
-  const u = P.soldier.userData, man = mode !== 'gun', holds = mode === 'loadout';
-  P.mode = mode;
+  const u = P.soldier.userData, man = mode !== 'gun', holds = mode === 'loadout', real = P.real = hasModel(P.soldier);
+  P.mode = mode; P.want = wi; P.last = [canvas, mode, wi];
   applyLook(u.uniM, prog.uniform);
   P.soldier.visible = P.floor.visible = man;
   for (const m of P.ownGun) m.visible = false; // the real gun goes in their hands instead
-  for (const m of P.aimArms) m.visible = holds;
-  for (const m of P.restArms) m.visible = !holds;
-  if (mode === 'soldier') { if (P.gun) giveBack(); }
+  for (const m of P.aimArms) m.visible = holds && !real;
+  for (const m of P.restArms) m.visible = !holds && !real; // the realistic soldier has its own arms, and holds its own gun
+  if (real) applyLook(u.gunM, prog.camo[wi]);
+  if (mode === 'soldier' || (holds && real)) { if (P.gun) giveBack(); }
   else {
     if (wi !== P.wi) borrow(wi);
     if (P.gun) holds ? place(u.aim, 0.8, new THREE.Vector3(0.1, -0.06, -0.42)) : place(P.stand, 1.3, new THREE.Vector3());

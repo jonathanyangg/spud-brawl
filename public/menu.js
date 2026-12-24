@@ -9,6 +9,7 @@ import { loadoutChanged, setText } from './hud.js';
 import { setMusicOn } from './music.js';
 import { cleanRoom, net, netSend, sendLock } from './netsync.js';
 import * as P from './progress.js';
+import { idleSoldier } from './soldier.js';
 import { touchUI } from './touch.js';
 import { $, clamp } from './util.js';
 import { BR_ONLY, currentMap, mapFor, MAPS } from './world.js';
@@ -184,7 +185,7 @@ export function updateLobby(dt) {
     renderLobbyUI(groups);
   }
   let i = 0;
-  for (const m of LB.meshes.values()) { m.mesh.rotation.y = Math.sin(LB.t * 0.6 + i++ * 1.3) * 0.25; }
+  for (const m of LB.meshes.values()) { m.mesh.rotation.y = Math.PI + Math.sin(LB.t * 0.6 + i++ * 1.3) * 0.25; idleSoldier(m.mesh, dt); }
   const sway = Math.sin(LB.t * 0.15) * 0.6;
   LB.cam.position.set(sway, 1.5, LB.dist || 7); LB.cam.lookAt(0, 0.55, 0); // aimed low so the line-up sits above the bottom card
   if (performance.now() > LB.ui) { LB.ui = performance.now() + 500; renderLobbyUI(groups); }
