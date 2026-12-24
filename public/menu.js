@@ -415,6 +415,10 @@ export function initMenu() {
   $('setBtn').addEventListener('click', () => openSettings('menu'));
   $('pSetBtn').addEventListener('click', () => openSettings('pause'));
   $('setDone').addEventListener('click', closeSettings);
+  // credits: the licences of the models we use ask for them
+  const credits = on => { $('credits').hidden = !on; $(on ? 'credDone' : 'credBtn').focus(); };
+  $('credBtn').addEventListener('click', () => credits(true)); $('credDone').addEventListener('click', () => credits(false));
+  document.addEventListener('keydown', e => { if (e.code === 'Escape' && !$('credits').hidden) { e.preventDefault(); credits(false); } });
   document.addEventListener('keydown', e => { if (e.code === 'Escape' && !$('settings').hidden) { e.preventDefault(); closeSettings(); } });
   $('pArmBtn').addEventListener('click', () => openArmory(true));
   // browsers only start audio after a user gesture

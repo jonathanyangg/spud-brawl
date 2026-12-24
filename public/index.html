@@ -287,6 +287,7 @@
         <button class="btn" id="playBtn" type="button">Play</button>
         <button class="btn ghost" id="setBtn" type="button">Settings</button>
         <button class="btn ghost" id="ctrlBtn" type="button">Controls</button>
+        <button class="btn ghost" id="credBtn" type="button">Credits</button>
       </div>
       <p class="note" id="touchNote" hidden>Touch controls: the left thumb moves (push all the way up to sprint), drag on the right to look, and hold Fire (drag it to aim while you shoot). Turn your phone sideways.</p>
     </div>
@@ -305,6 +306,31 @@
         <button class="btn ghost" id="quitBtn" type="button">Quit to menu</button>
       </div>
       <input type="text" id="pInviteOut" readonly aria-label="Invite link" hidden>
+    </div>
+  </div>
+
+  <div class="overlay" id="credits" hidden>
+    <div class="card" role="dialog" aria-modal="true" aria-labelledby="credTitle">
+      <h2 id="credTitle">Credits</h2>
+      <div class="credBody">
+        <h3>Soldier model</h3>
+        <p>Based on <a href="https://sketchfab.com/3d-models/swat-operator-4k-followers-special-remaster-f6923917c8014578b1c1cb2b4c249268" target="_blank" rel="noopener">&ldquo;S.W.A.T. Operator- 4k Followers Special Remaster&rdquo;</a> by <a href="https://sketchfab.com/jeandiz" target="_blank" rel="noopener">SpatialNeglect</a>, licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="license noopener">CC BY 4.0</a>.</p>
+        <p>Its creator built it with parts by these artists, also under CC BY:</p>
+        <ul>
+          <li><span>Uniform</span> <a href="https://skfb.ly/6VM8q" target="_blank" rel="noopener">Bzovius</a></li>
+          <li><span>Helmet</span> <a href="https://skfb.ly/JEny" target="_blank" rel="noopener">Simon Coenen</a></li>
+          <li><span>Night-vision goggles</span> <a href="https://skfb.ly/6XssB" target="_blank" rel="noopener">VassKacsoHunor</a></li>
+          <li><span>Balaclava</span> <a href="https://skfb.ly/6R8CW" target="_blank" rel="noopener">Shedmon</a></li>
+          <li><span>Gloves</span> <a href="https://skfb.ly/6TICP" target="_blank" rel="noopener">bobeer</a></li>
+          <li><span>Boots</span> <a href="https://blendswap.com/blend/18191" target="_blank" rel="noopener">Albin</a></li>
+        </ul>
+        <p>We changed the model: the rifle and eyelashes were removed, the shapes simplified, the goggles partly rebuilt, labels painted out, the camouflage replaced with our own uniforms, team colours added, and the files compressed. The artists haven&rsquo;t endorsed Spud Brawl.</p>
+        <h3>Engine</h3>
+        <p><a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>, MIT licence.</p>
+      </div>
+      <div class="actions">
+        <button class="btn" id="credDone" type="button">Done</button>
+      </div>
     </div>
   </div>
 

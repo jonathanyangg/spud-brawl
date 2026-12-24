@@ -482,3 +482,12 @@ html.touch #touch .tStreak{background:rgba(200,120,20,.6)}
 .medal small{color:var(--butter)}
 #cross i{background:#f2f4f5;box-shadow:0 0 1px rgba(0,0,0,.9)}
 #minimap{border-radius:2px;border-color:rgba(255,255,255,.2)}
+
+/* credits */
+#credits .card{background:#13171a;width:min(560px,100%);text-align:left;align-items:stretch;max-height:calc(100dvh - 32px);overflow:auto}
+.credBody{display:flex;flex-direction:column;gap:10px;font-size:14px;line-height:1.5}
+.credBody h3{margin:6px 0 0;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:var(--butter)}
+.credBody ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:4px 18px}
+.credBody li{display:flex;justify-content:space-between;gap:10px;border-bottom:1px solid var(--line);padding:4px 0}
+.credBody li span{color:var(--muted)}
+.credBody a{color:var(--cream);text-underline-offset:3px}

@@ -18,6 +18,20 @@ Checked 2026-12-24 by opening each page (licence as each page shows it that day)
 | Balaclava | Shedmon | https://skfb.ly/6R8CW | CC BY | the page has no download button of its own (it ships inside the SWAT model) |
 | Vector gun ("KRSV VECTOR") | h1ggs | https://skfb.ly/6SEFK | CC BY | only credit it if the rifle is kept; the plan removes it |
 
-Modifications planned for the game (to be listed in the Credits screen once done): rifle and eyelashes removed, meshes
-simplified into detail levels, materials merged, team-colour and uniform areas added, police/agency markings removed,
-emissive glow reduced, rescaled and re-oriented to the game's soldier, compressed.
+Modifications made (tools/soldier/build.mjs, also summed up on the in-game Credits screen): rifle and eyelashes removed;
+parts nobody can see removed and the rest simplified into three detail levels; the goggles' four tubes rebuilt; the
+printed camouflage replaced with plain cloth for the game's own uniforms; three small maker/safety labels painted out;
+the green glow removed; masks added for team colour, uniform and skin; bones renamed, in T-pose, facing -z; compressed.
+
+## Result
+
+| | Triangles | Notes |
+|---|---|---|
+| LOD0 | 10,221 | |
+| LOD1 | 4,463 | |
+| LOD2 | 1,599 | |
+
+2 materials (body, head), 51 bones (Mixamo names), 6 textures at 1024 px (KTX2), Meshopt geometry, 3.01 MB in all.
+1.84 m tall; the head, body and leg hit spheres cover the same parts as on the box soldier.
+Rebuild: put the source at assets/source/swat_operator_source.glb (SHA-256 12ae775286e3cbd45ff572ae621c3ca489fbad6e44b1cd5cadbe38e3c6fa6567, not in git), then
+`node tools/soldier/build.mjs`.
