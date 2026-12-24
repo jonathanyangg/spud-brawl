@@ -19,6 +19,33 @@ export const BR_ONLY = ['island'];
 export const mapFor = (game, map) => (BR_ONLY.includes(map) && game !== 'br' ? 'depot' : map);
 const BUILD = { depot, yard, dunes, frost, stack, highrise, island };
 export let currentMap = null;
+// ---------- the realistic grade ----------
+// every map material once: colours desaturated and a touch darker (military drab, not toy-bright), and plain surfaces
+// get a faint weathering texture so nothing looks freshly painted. Glowing and see-through things keep their colour.
+const muted = (c, sat, light) => { const h = {}; c.getHSL(h); return c.setHSL(h.h, h.s * sat, h.l * light); };
+const graded = new WeakSet();
+let grime = null;
+function grimeTex() {
+  if (grime) return grime;
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 1400; i++) { const v = 205 + Math.random() * 50 | 0; g.fillStyle = `rgba(${v},${v},${v - 6},.55)`; g.fillRect(Math.random() * 128, Math.random() * 128, 1 + Math.random() * 3, 1 + Math.random() * 3); }
+  for (let i = 0; i < 26; i++) { const x = Math.random() * 128, y = Math.random() * 128, r = 6 + Math.random() * 20, gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(120,112,98,.22)'); gr.addColorStop(1, 'rgba(120,112,98,0)'); g.fillStyle = gr; g.fillRect(x - r, y - r, 2 * r, 2 * r); }
+  grime = new THREE.CanvasTexture(c); grime.wrapS = grime.wrapT = THREE.RepeatWrapping;
+  return grime;
+}
+function grade(root) {
+  root.traverse(o => {
+    if (!o.isMesh) return;
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      if (!m || graded.has(m) || !m.color) continue;
+      graded.add(m);
+      if (m.transparent || m.isMeshBasicMaterial) continue; // lamps, glass, water, beams
+      muted(m.color, 0.58, 0.86);
+      if (!m.map && m.isMeshLambertMaterial) { m.map = grimeTex(); m.needsUpdate = true; }
+    }
+  });
+}
 export let HALF = 29;
 
 // Clears the current map and builds `name` (falls back to the default map).
@@ -29,8 +56,11 @@ export function loadMap(scene, name) {
   separateFaces(); // no two surfaces in the same place (they flicker)
   HALF = m.half || 29;
   scene.add(world);
-  scene.background = new THREE.Color(m.sky);
-  scene.fog = new THREE.Fog(m.sky, m.fog[0], m.fog[1]);
+  grade(world);
+  // a muted, hazy sky: the map's own colour pulled toward overcast grey, and the fog closer in
+  const sky = muted(new THREE.Color(m.sky), 0.35, 0.92).lerp(new THREE.Color(0xa9b0b4), 0.35);
+  scene.background = sky;
+  scene.fog = new THREE.Fog(sky, m.fog[0] * 0.7, m.fog[1] * 0.85);
   for (const [x, z] of m.spawns) if (!boxes.some(b => b.min.y < 1 && x + R > b.min.x && x - R < b.max.x && z + R > b.min.z && z - R < b.max.z)) SPAWNS.push([x, z]);
   if (Array.isArray(m.chests)) CHESTS.push(...m.chests);
   if (Array.isArray(m.vehicles)) VEHICLES.push(...m.vehicles);

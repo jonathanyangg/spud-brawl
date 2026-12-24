@@ -80,6 +80,8 @@ export const host = $('game');
 // where the plain depth buffer ran out of precision and they flickered through each other
 const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+// filmic tone mapping: the realistic look's contrast and soft highlight roll-off
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.autoClear = false;
@@ -91,8 +93,8 @@ export const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
-scene.add(new THREE.HemisphereLight(0xfff4dc, 0x5d7a3a, 0.7));
-const sun = new THREE.DirectionalLight(0xfff6e6, 0.85);
+scene.add(new THREE.HemisphereLight(0xc4ced8, 0x3a3830, 0.55)); // cool sky fill, dark ground bounce
+const sun = new THREE.DirectionalLight(0xffeed8, 1.2); // a hard, warm sun
 sun.position.set(25, 42, 15);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);

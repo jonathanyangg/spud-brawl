@@ -457,3 +457,28 @@ html.touch #feed{top:62px}
 .ksInfo{cursor:default}
 html.touch #streakHud{bottom:auto;top:110px}
 html.touch #touch .tStreak{background:rgba(200,120,20,.6)}
+
+/* ---------- realistic military look: slate panels, sharp corners, condensed type ---------- */
+:root{
+  --ink:#0e1113;
+  --panel:rgba(14,17,19,.68);
+  --line:rgba(255,255,255,.13);
+  --cream:#eceff0;
+  --muted:#9aa4aa;
+  --butter:#e3cf6a;
+  --ketchup:#d4473a;
+  --herb:#8fbf62;
+  --display:'Oswald','Arial Narrow',Impact,sans-serif;
+}
+.panel,.chip,#streakHud .ks,#domMsg,#scanTag,#feed li,.medal{border-radius:2px}
+.chip,.panel{backdrop-filter:blur(2px)}
+.chip small,.lbl,#streakHud .ks b,#domMsg,#scanTag{letter-spacing:.14em}
+#hpnum,#ammo,#wname,.medal b,#killcamTag{font-family:var(--display);font-weight:600}
+#wname{letter-spacing:.08em;text-transform:uppercase}
+.bar{border-radius:0;height:5px}
+#hpbar{background:var(--cream)!important}
+#hpbar[style*="var(--ketchup)"]{background:var(--ketchup)!important}
+.medal b{color:var(--cream);letter-spacing:.12em}
+.medal small{color:var(--butter)}
+#cross i{background:#f2f4f5;box-shadow:0 0 1px rgba(0,0,0,.9)}
+#minimap{border-radius:2px;border-color:rgba(255,255,255,.2)}
