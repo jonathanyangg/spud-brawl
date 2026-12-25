@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { rand, boxGeo, world, T, lambert, addBox, crate, ground, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
+import { rand, boxGeo, world, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
+import { facade, plain, surface } from '../surfaces.js';
+import { as, bogie, cable, chrome, deco, dress, floor, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
 
 // ---------- Depot: a rail yard (north = -z) ----------
 // West: container yard. Double stacks along x = -19 are joined by catwalks into an upper lane (5.2 m) that runs
@@ -11,32 +13,37 @@ import { rand, boxGeo, world, T, lambert, addBox, crate, ground, perimeter, stai
 //   at 6.4 m leads onto the warehouse roof), the warehouse with a skylight you can be launched through, and an
 //   engine shed whose roof the south footbridge lands on.
 export default function depot() {
+  // photo surfaces (surfaces.js) and what they become (dress.js)
+  const steel = (k, tint, o = {}) => surface('dp_' + k, 'steel', { tile: 2.4, tint, rough: 0.9, rust: 0.35, ...o }), ribs = (k, tint, o = {}) => surface('dp_' + k, 'ribs', { tile: 2.1, tint, rough: 0.9, rust: 0.42, dirt: 0.5, ...o });
+  const conc = (k, tint, o = {}) => surface('dp_' + k, 'concrete', { tile: 3.4, tint, dirt: 0.8, ...o });
   const M = {
-    wall: lambert('dp_wall', () => ({ map: T.concrete(), color: 0xc9c4b8 })), shed: lambert('dp_shed', () => ({ map: T.ribs(), color: 0x9aa3ab })),
-    brick: lambert('dp_brick', { color: 0x9a5a44 }), office: lambert('dp_office', () => ({ map: T.concrete(), color: 0xd8d4c8 })),
-    cabin: lambert('dp_cabin', { color: 0x3f6b4f }), floor: lambert('dp_floor', () => ({ map: T.concrete(), color: 0x9d9a92 })),
-    step: lambert('dp_step', { color: 0x7d7a74 }), metal: lambert('dp_metal', { color: 0x5b6168 }), rail: lambert('dp_rail', { color: 0xd4a017 }),
-    trim: lambert('dp_trim', { color: 0x4a3f36 }), barrier: lambert('dp_barrier', { color: 0xbab5aa }), roof: lambert('dp_roof', { color: 0x4d5258 }),
-    far: lambert('dp_far', { color: 0x7d858c }), cab: lambert('dp_cab', { color: 0xe0b020 }), loco: lambert('dp_loco', { color: 0x2d4a6e }),
-    tank: lambert('dp_tank', { color: 0x30343a }), glow: new THREE.MeshBasicMaterial({ color: 0xfff3c4 }),
+    wall: conc('wall', 0xe9e4da), brick: surface('dp_brick', 'brick', { tile: 2.2, tint: 0xe8d2c6, dirt: 0.8 }), office: conc('office', 0xfff6e6, { tile: 4 }),
+    shed: surface('dp_shed', 'sheet', { tile: 1.6, tint: 0x8f979c, rough: 0.9, rust: 0.4, dirt: 0.7 }), cabin: surface('dp_cabin', 'logs', { tile: 2, tint: 0x86b494, lift: 2 }),
+    floor: surface('dp_floor', 'cfloor', { tile: 3, tint: 0xe6e2da }), step: conc('step', 0xcfcac0, { tile: 2, dirt: 0 }), metal: steel('metal', 0x565d63), rail: tag(steel('rail', 0xc08f18), 'rail'), buffer: steel('buffer', 0xc08f18),
+    trim: surface('dp_trim', 'planks', { tile: 1.5, tint: 0xa8937c, grain: true }), barrier: tag(conc('barrier', 0xf2ece0, { tile: 2 }), 'barrier'), roof: surface('dp_roof', 'asphalt', { tile: 3, tint: 0xa9adb2 }),
+    far: surface('dp_far', 'sheet', { tile: 3, tint: 0x8b9399, rust: 0.4 }), cab: steel('cab', 0xc7951a), loco: steel('loco', 0x274566, { rust: 0.2, rough: 0.7 }), tank: steel('tank', 0x3a4046), glow: lampOn, frame: steel('frame', 0x3c4247), white: steel('white', 0xd9d6cc, { rust: 0.15 }),
   };
-  const container = (x, z, alongX, color, y = 0) =>
-    addBox(x, z, alongX ? 6 : 2.5, alongX ? 2.5 : 6, 2.6, y, lambert('dp_box' + color, () => ({ map: T.ribs(), color })));
+  for (const [m, o] of [[M.wall, {}], [M.brick, { frame: M.frame, sill: M.step, foot: M.step }], [M.office, { frame: M.frame, sill: M.step, foot: M.step, cope: M.step }], [M.shed, { frame: M.frame, foot: M.step, footH: 0.5 }], [M.cabin, { frame: M.white }]]) tag(m, 'wall', o);
+  const crate = (x, z, y = 0, s = 2) => as(addBox(x, z, s, s, s, y, M.trim), 'crate');
+  const container = (x, z, alongX, color, y = 0) => as(addBox(x, z, alongX ? 6 : 2.5, alongX ? 2.5 : 6, 2.6, y, ribs('box' + color, color)), 'container', { end: (x * 3 + z + y) % 2 > 0 ? 1 : -1 });
   const stack = (x, z, c1, c2) => { container(x, z, false, c1); container(x, z, false, c2, 2.6); }; // top 5.2
   const light = (x, y, z, w, d) => { const m = new THREE.Mesh(boxGeo, M.glow); m.scale.set(w, 0.08, d); m.position.set(x, y, z); world.add(m); };
   const R32 = 3.2 / 6; // six steps per 3.2 m storey
-  ground(T.asphalt());
+  floor(260, 260, 0, surface('dp_ground', 'asphalt', { tile: 4, tint: 0xf2eee6 })); const ballast = surface('dp_gravel', 'gravel', { tile: 2.2, tint: 0xb3aca2 });
+  floor(5.4, 65, 0.008, ballast); floor(4.2, 36, 0.01, ballast, 7.5, -3); floor(16, 34, 0.009, M.floor, 22, 1); floor(13.6, 9.6, 0.009, M.floor, 22, -24); floor(5, 30, 0.009, M.floor, -6.5, 0); floor(19, 13, 0.009, M.floor, 22, 25);
   perimeter(M.wall, 8); // tall enough that nobody jumps out from the 6 m roofs
 
   // ===== the track and the train: four boxcars with doors on both sides, roofs at 3.3 =====
   for (const x of [-0.75, 0.75]) addBox(x, 0, 0.12, 63, 0.1, 0, M.metal, false);
   for (let z = -30; z <= 30; z += 1.5) addBox(0, z, 2.4, 0.3, 0.06, 0, M.trim, false);
-  for (const z of [-31, 31]) addBox(0, z, 3, 0.8, 1.2, 0, M.rail); // buffer stops
+  for (const z of [-31, 31]) addBox(0, z, 3, 0.8, 1.2, 0, M.buffer); // buffer stops
   [[-21, 0x8f3a2a], [-8.5, 0x2f5f8f], [8.5, 0x4c7a3a], [21, 0x8f3a2a]].forEach(([z, color]) => {
-    const m = lambert('dp_car' + color, () => ({ map: T.ribs(), color }));
+    const m = tag(ribs('car' + color, color), 'wall', { frame: M.frame });
     for (const x of [-1.6, 1.6]) wall('z', z - 5, z + 5, x, 0, 3, m, [[z, 2.2, 0, 2.4]], 0.3);
     addBox(0, z - 4.9, 2.9, 0.2, 3, 0, m); addBox(0, z + 4.9, 2.9, 0.2, 3, 0, m);
     addBox(0, z, 3.5, 10.2, 0.3, 3, m);
+    for (const s of [-1, 1]) { for (const k of [-3.3, 3.3]) bogie(s * 1.76, z + k, s); deco(s * 1.79, z, 0.05, 10, 0.14, 0.95, M.frame); deco(s * 1.8, z, 0.06, 7.4, 0.07, 2.52, M.frame); deco(s * 1.81, z + s * 1.75, 0.045, 1.2, 2.2, 0.2, m); for (const k of [-4.9, 4.9]) deco(s * 1.78, z + k, 0.05, 0.1, 2.9, 0.1, M.frame); deco(s * 1.79, z - 3.1, 0.02, 1.3, 0.5, 1.7, M.white); }
+    for (let k = -4.5; k <= 4.6; k += 1.5) deco(0, z + k, 3.44, 0.07, 0.03, 3.3, M.frame);
   });
   pad(4.5, -8.5, 0, -8.5, 3.3); pad(4.5, 21, 0, 21, 3.3);
 
@@ -52,6 +59,7 @@ export default function depot() {
   // waiting shelter on the platform
   addBox(-8.8, -5, 0.3, 4, 2.4, 3.2, M.brick); addBox(-7.6, -7, 2.4, 0.3, 2.4, 3.2, M.brick); addBox(-7.6, -3, 2.4, 0.3, 2.4, 3.2, M.brick);
   addBox(-7.4, -5, 3, 4.6, 0.2, 5.6, M.roof);
+  for (const z of [-15, 15]) for (const s of [-1, 1]) deco(-6.5 + s * 2.55, 0, 0.14, 30, 0.012, 3.2, M.cab); // platform edge lines
   pad(-6.5, 6, -6.5, 0, 6, 3.2); // up onto the gantry
 
   // ===== signal box over the platform's north end: tunnel room below, cabin (floor 5.2) above =====
@@ -62,6 +70,7 @@ export default function depot() {
   slab(-9.6, -3.4, -21.4, -15, 5.2, M.floor);
   wall('x', -9.6, -3.4, -15, 5.2, 2.8, M.cabin, [[-5, 2.2, 0, 2.3], [-8, 1.6, 1, 2.3]]);
   wall('x', -9.6, -3.4, -21.4, 5.2, 2.8, M.cabin, [[-6.5, 4.4, 1, 2.3]]);
+  deco(-6.5, -21.63, 3.6, 0.05, 0.55, 7.55, M.white); // name board
   wall('z', -21.2, -15.2, -9.6, 5.2, 2.8, M.cabin, [[-18.5, 2.2, 0, 2.3]]);
   wall('z', -21.2, -15.2, -3.4, 5.2, 2.8, M.cabin, [[-19.4, 2.2, 0, 2.3], [-16.6, 1.6, 1, 2.3]]); // door: drop onto the train
   slab(-9.9, -3.1, -21.7, -14.7, 8.3, M.roof);
@@ -99,6 +108,9 @@ export default function depot() {
   for (const x of [6.75, 8.25]) addBox(x, -3, 0.12, 34, 0.1, 0, M.metal, false);
   addBox(7.5, 8.5, 2.6, 9, 3, 0, M.tank).visible = false; // collider; the visible tank is a cylinder
   const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 9, 16), M.tank); tank.rotation.x = Math.PI / 2; tank.position.set(7.5, 1.7, 8.5); tank.castShadow = true; world.add(tank);
+  for (const s of [-1, 1]) { const e = put(new THREE.SphereGeometry(1.3, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.tank, 7.5, 1.7, 8.5 + s * 4.3, 1, 0.16, 1); e.rotation.x = s * Math.PI / 2; for (const k of [-1, 1]) bogie(7.5 + k * 1.02, 8.5 + s * 2.9, k); }
+  for (const z of [5.2, 8.5, 11.8]) { const h = put(new THREE.CylinderGeometry(1.33, 1.33, 0.1, 18), M.frame, 7.5, 1.7, z); h.rotation.x = Math.PI / 2; } deco(7.5, 8.5, 2.5, 8.9, 0.18, 0.62, M.frame); put(new THREE.CylinderGeometry(0.34, 0.34, 0.16, 14), M.frame, 7.5, 2.98, 8.5);
+  for (const s of [-1, 1]) { deco(6.17, 8.5 + s * 0.2, 0.03, 0.03, 2.3, 0.7, chrome()); } for (let y = 0.9; y < 2.9; y += 0.3) deco(6.17, 8.5, 0.03, 0.4, 0.03, y, chrome());
   for (const [x, z, w, d] of [[6, -14, 4, 0.6], [4.5, -4, 0.6, 2.5], [10, 4, 0.6, 3], [-12, -8, 0.6, 3], [-14, 16, 4, 0.6], [6, 15.5, 4, 0.6], [-13, -26, 4, 0.6], [5, -30, 0.6, 3]]) addBox(x, z, w, d, 1, 0, M.barrier);
   crate(10.5, -16, 0, 1.6); crate(4, 26, 0, 1.6); crate(-4, 24, 0, 1.4); crate(-10, 27, 0, 1.6);
 
@@ -108,6 +120,7 @@ export default function depot() {
   addBox(8, -27, 5.6, 4.6, 0.3, 2.8, M.roof);
   for (const dx of [-1.6, 1.6]) for (const dz of [-1.6, 1.6]) addBox(-12 + dx, -29 + dz, 0.3, 0.3, 6, 0, M.metal);
   const wt = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.4, 3.2, 16), M.tank); wt.position.set(-12, 7.6, -29); wt.castShadow = true; world.add(wt);
+  for (const y of [6.1, 7, 7.9, 8.8, 9.15]) put(new THREE.CylinderGeometry(2.44, 2.44, 0.09, 20), M.frame, -12, y, -29); put(new THREE.ConeGeometry(2.6, 0.9, 20), M.tank, -12, 9.62, -29); for (const s of [-1, 1]) for (const [w, d, dx, dz] of [[3.2, 0.1, 0, s * 1.6], [0.1, 3.2, s * 1.6, 0]]) deco(-12 + dx, -29 + dz, w, d, 0.12, 2.9, M.metal);
 
   // ===== office: three storeys (floors 0, 3.2, 6.4, roof 9.6), x 15..29, z -29..-19, stairwell in the SE corner =====
   wall('x', 15, 29, -19, 0, 3.2, M.office, [[21, 2.4, 0, 2.5], win(17)]);
@@ -158,6 +171,8 @@ export default function depot() {
   slab(11.8, 31.6, 17.8, 31.6, 5.2, M.roof);
   for (const z of [23.75, 25.25]) addBox(19, z, 14, 0.12, 0.1, 0, M.metal, false);
   addBox(23, 24.5, 10, 2.8, 3.2, 0, M.loco); addBox(20, 24.5, 3, 2.8, 1, 3.2, M.loco);
+  for (const s of [-1, 1]) { const z = 24.5 + s * 1.42; deco(20, z, 2.2, 0.04, 0.75, 3.3, glass()); deco(23, z, 10, 0.04, 0.22, 1.5, M.cab); deco(23, z, 10, 0.05, 0.3, 0.9, M.frame); for (const x of [19.6, 21, 25, 26.4]) { const w = put(new THREE.CylinderGeometry(0.45, 0.45, 0.06, 18), iron(), x, 0.47, z); w.rotation.x = Math.PI / 2; } for (let x = 22.4; x < 27.4; x += 0.85) deco(x, z, 0.6, 0.03, 0.85, 1.95, M.frame); deco(17.96, 24.5 + s * 0.85, 0.06, 0.3, 0.3, 1.2, lampOn); }
+  deco(17.97, 24.5, 0.05, 2, 0.7, 2.25, glass()); deco(17.95, 24.5, 0.06, 2.8, 0.35, 0.55, M.cab);
   crate(15, 21, 0, 1.4); crate(29, 29, 0, 1.6);
   addBox(20, 22, 2, 2, 1.2, 5.2, M.metal); addBox(24, 27, 2, 2, 1.2, 5.2, M.metal);
 
@@ -169,16 +184,19 @@ export default function depot() {
   slab(0, 3, 29.5, 31.4, 5.2, M.metal);
   stairs(10.4, 30.4, -1, 0, 10, 0, M.step, 0.52, 0.8, 2);
 
-  // lamp posts and far-off sheds (scenery)
-  for (const [x, z] of [[-11, -10], [11, 17], [-30, 0], [11, -18]]) {
-    addBox(x, z, 0.3, 0.3, 8, 0, M.metal, false);
-    const head = new THREE.Mesh(boxGeo, M.glow); head.scale.set(0.9, 0.25, 0.5); head.position.set(x, 8.1, z); world.add(head);
-  }
+  // lamps, signs, wires and far-off sheds (scenery)
+  for (const [x, z, dx] of [[-11, -10, 1], [11, 17, -1], [-30, 0, 1], [11, -18, -1]]) lampPost(x, z, 8, dx, 0, M.metal);
+  for (const [x, z, dx, dz] of [[12.8, -5.6, -1, 0], [12.8, 7.4, -1, 0], [20, 14.2, 0, 1], [11.8, 21.6, -1, 0], [-3.8, 4.2, 1, 0], [-3.8, -4.2, 1, 0], [23.4, -18.8, 0, 1]]) wallLamp(x, z, 2.9, dx, dz);
+  for (const [x, z] of [[12.76, -8], [12.76, 10]]) for (const k of [-1.8, 1.8]) for (let i = 0; i < 5; i++) deco(x, z + k, 0.05, 0.16, 0.3, i * 0.6, i % 2 ? M.cab : iron()); // hazard stripes by the big doors
+  for (const z of [-24, 24]) { for (const s of [-1, 1]) deco(s * 2.9, z, 0.16, 0.16, 7.6, 0, M.metal); deco(0, z, 6, 0.16, 0.2, 7.5, M.metal); }
+  cable(new THREE.Vector3(0, 7.45, -31.5), new THREE.Vector3(0, 7.45, -24), 0.12); cable(new THREE.Vector3(0, 7.45, 24), new THREE.Vector3(0, 7.45, 31.5), 0.12);
+  for (const z of [-20, 0, 20]) for (const s of [-1, 1]) deco(s * 31.96, z + 5, 0.14, 0.6, 8, 0, M.step); for (const x of [-20, 0, 20]) for (const s of [-1, 1]) deco(x, s * 31.96, 0.6, 0.14, 8, 0, M.step);
   for (let i = 0; i < 16; i++) {
     const a = i / 16 * Math.PI * 2 + rand(-0.1, 0.1), r = rand(48, 70), h = rand(9, 18);
     addBox(Math.cos(a) * r, Math.sin(a) * r, rand(10, 18), rand(10, 18), h, 0, M.far, false).rotation.y = a;
   }
-  return { sky: 0xb8c4cc, fog: [40, 115],
+  dress();
+  return { sky: 0xb8c4cc, fog: [40, 115], look: 'depot',
     spawns: [[-31, -25], [-22, -26], [-14, -29], [-6.5, -26], [5, -21], [12.5, -30], [22, -16], [30.5, -24], [26, 10], [8, -10],
       [5, 17], [20, 16], [-4, 30.5], [-14, 22], [-22.5, 25], [-30.8, 2], [-14, 8], [16, 25], [-6.5, -9]] };
 }

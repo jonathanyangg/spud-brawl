@@ -16,6 +16,8 @@ export const PADS = [], PAD_R = 1.2;
 export const ICE = [];
 // loot chests for battle royale: [x, z, floor height]. Maps that list none get some placed by the game.
 export const CHESTS = [];
+// every wall built with wall(), and its openings: dress.js frames them
+export const WALLS = [];
 export const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 export let LIMIT = 32; // inner face of the boundary wall
 
@@ -117,6 +119,7 @@ export function stairs(x, z, dx, dz, n, y0, mat, rise = 0.4, run = 0.75, w = 2, 
 // a wall along x (running a..b at z = c) or along z (running a..b at x = c), from y up h, with openings
 // [center, width, sill, top] measured up from y: a door has sill 0, a window doesn't
 export function wall(axis, a, b, c, y, h, mat, gaps = [], t = 0.4) {
+  WALLS.push({ axis, a, b, c, y, h, mat, gaps, t });
   const seg = (u0, u1, y0, y1) => {
     if (u1 - u0 < 0.01 || y1 - y0 < 0.01) return;
     if (axis === 'x') addBox((u0 + u1) / 2, c, u1 - u0, t, y1 - y0, y0, mat); else addBox(c, (u0 + u1) / 2, t, u1 - u0, y1 - y0, y0, mat);
@@ -137,7 +140,7 @@ export function slab(x0, x1, z0, z1, top, mat, hole) {
 }
 export const win = c => [c, 1.8, 1.0, 2.3];
 // a jump pad at (x, z) on a floor at y; it also counts as a (one-way) flight of stairs for bots and zombies
-const padTop = new THREE.MeshBasicMaterial({ color: 0x46e0ff }), padRing = new THREE.MeshLambertMaterial({ color: 0x2b2f36 });
+const padTop = new THREE.MeshBasicMaterial({ color: 0x1590b4 }), padRing = new THREE.MeshStandardMaterial({ color: 0x24272b, metalness: 0.6, roughness: 0.5 });
 export function pad(x, z, tx, tz, ty, y = 0, arc = 1.5) {
   PADS.push({ x, z, y, tx, tz, ty, arc });
   STAIRS.push({ foot: [x, z], top: [tx, tz], y0: y, y1: ty, via: null, pad: true });
@@ -204,6 +207,13 @@ const CHUNK = 36;
 // Photo surfaces (surfaces.js) are laid out by where they are in the world, `tile` metres to a repeat, so every wall has
 // bricks of the same size. v runs down walls and slopes, u along them. With `grain`, boxes run it along their length
 function worldUV(o, P, N, U, a, count, tile) {
+  const uv = o.geometry.attributes.uv;
+  if (o.geometry.userData.laid) { for (let i = 0; i < count; i++) { U[(a + i) * 2] = uv.getX(i) / tile; U[(a + i) * 2 + 1] = uv.getY(i) / tile; } return; } // laid out in metres already (dress.js rocks)
+  if (uv && /Cylinder|Cone|Lathe|Sphere/.test(o.geometry.type)) { // round things: once round and up, to the nearest whole repeat
+    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+    const q = o.geometry.boundingBox, r = Math.max(1, Math.round((q.max.x - q.min.x) * o.scale.x * 3.1416 / tile)), h = (q.max.y - q.min.y) * o.scale.y / tile;
+    for (let i = 0; i < count; i++) { U[(a + i) * 2] = uv.getX(i) * r; U[(a + i) * 2 + 1] = (1 - uv.getY(i)) * h; } return;
+  }
   const n = new V3(), t = new V3(), b = new V3(), p = new V3(), up = new V3(0, 1, 0), s = o.scale, box = o.geometry === boxGeo && o.material.userData.grain, off = o.material.userData.grain ? (o.position.x * 0.37 + o.position.z * 0.61 + o.position.y * 0.23) % 1 : 0;
   for (let i = 0; i < count; i++) {
     n.fromArray(N, (a + i) * 3); p.fromArray(P, (a + i) * 3); let u, v;
@@ -249,5 +259,5 @@ export function clearMap(scene) {
   grow = 0;
   scene.remove(world);
   world.traverse(o => { if (o.isMesh && o.geometry !== boxGeo) o.geometry.dispose(); });
-  world.clear(); boxes.length = 0; SPAWNS.length = 0; STAIRS.length = 0; PADS.length = 0; ICE.length = 0; CHESTS.length = 0; VEHICLES.length = 0;
+  world.clear(); boxes.length = 0; SPAWNS.length = 0; STAIRS.length = 0; PADS.length = 0; ICE.length = 0; CHESTS.length = 0; WALLS.length = 0; VEHICLES.length = 0;
 }

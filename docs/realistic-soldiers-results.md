@@ -7,7 +7,8 @@
 | Soldier | 24 box meshes | 10,221 / 4,463 / 1,599 triangles by distance, 2 materials |
 | Posing 12 soldiers | - | 0.19 ms a frame (measured in the test container) |
 | Download, first visit | - | about 5.9 MB uncompressed: three.js 2.1, soldier and arms 3.05, game 0.7 |
-| Old Town surfaces and sky | - | 5.4 MB on medium/high, 2.3 MB on low |
+| Surfaces and sky, the first time a map is played (medium/high, low) | - | Depot 4.0, 1.8 MB; Old Town 5.6, 2.4; Dunes 3.7, 1.5; Frostbite 5.1, 2.2; Stackyard 3.0, 1.4; Highrise 3.7, 1.7; Spud Island 6.9, 2.9 (many files are shared between maps, so later maps cost less) |
+| Draw calls and triangles, high, three soldiers in view | - | 195-397 calls, 100,000-185,000 triangles on every map |
 
 Quality (Settings, Graphics): Auto, Low, Medium, High; see public/quality.js.
 

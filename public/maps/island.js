@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { world, T, lambert, addBox as kAddBox, crate as kCrate, ground, perimeter, stairs as kStairs, wall as kWall, slab as kSlab, hut as kHut, tower as kTower, win } from '../kit.js';
+import { world, addBox as kAddBox, perimeter, stairs as kStairs, wall as kWall, slab as kSlab, hut as kHut, tower as kTower, win } from '../kit.js';
+import { crownGeo, firGeo, leaves, needles, plain, surface } from '../surfaces.js';
+import { as, dress, floor, frameWood, glass, iron, lampOn, tag } from '../dress.js';
 
 // The places below are laid out round the middle and then pushed out from it by SPREAD (1.5), so there's open
 // ground between them; buildings keep their size. Every builder call adds the offset of the place it's in.
@@ -7,7 +9,7 @@ const SPREAD = 1.5;
 let OX = 0, OZ = 0;
 const at = (cx, cz) => { OX = (SPREAD - 1) * cx; OZ = (SPREAD - 1) * cz; }; // the place centred on (cx, cz) moves out to SPREAD x that
 const addBox = (x, z, ...r) => kAddBox(x + OX, z + OZ, ...r);
-const crate = (x, z, ...r) => kCrate(x + OX, z + OZ, ...r);
+const crate = (x, z, y = 0, s = 2) => as(kAddBox(x + OX, z + OZ, s, s, s, y, frameWood()), 'crate');
 const hut = (x, z, ...r) => kHut(x + OX, z + OZ, ...r);
 const tower = (x, z, ...r) => kTower(x + OX, z + OZ, ...r);
 const stairs = (x, z, dx, dz, n, y0, mat, rise, run, w, via) => kStairs(x + OX, z + OZ, dx, dz, n, y0, mat, rise, run, w, via && via.map(([vx, vz]) => [vx + OX, vz + OZ]));
@@ -33,20 +35,19 @@ export default function island() {
   let seed = 7331;
   const sr = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
   const sb = (a, b) => a + sr() * (b - a);
+  const steel = (k, tint, o = {}) => surface('is_' + k, 'steel', { tile: 2.4, tint, rough: 0.9, rust: 0.35, ...o }), plaster = (k, tint) => tag(surface('is_' + k, 'plaster', { tile: 3.2, tint, dirt: 0.8 }), 'wall', W), box0 = (k, c) => tag(surface('is_' + k, 'ribs', { tile: 2.1, tint: c, rough: 0.9, rust: 0.42, dirt: 0.5 }), 'container');
+  const beam = surface('is_beam', 'planks', { tile: 1.4, tint: 0xc4a98c, grain: true, lift: 1.3 }), step = surface('is_step', 'blocks', { tile: 1.9, tint: 0xf0e8da }), W = { frame: beam, sill: step, foot: step, cope: step, shutter: surface('is_paint', 'planks', { tile: 1.1, tint: 0x7f9a8c, grain: true }) };
   const M = {
-    rock: lambert('is_rock', () => ({ map: T.dirt(), color: 0x9a948a })), cliff: lambert('is_cliff', () => ({ map: T.dirt(), color: 0x8a8378 })),
-    plaster: lambert('is_plaster', () => ({ map: T.concrete(), color: 0xf0e2c4 })), plaster2: lambert('is_plaster2', () => ({ map: T.concrete(), color: 0xd9b48a })),
-    plaster3: lambert('is_plaster3', () => ({ map: T.concrete(), color: 0xc9d6c0 })), brick: lambert('is_brick', { color: 0xa5523a }),
-    roof: lambert('is_roof', () => ({ map: T.concrete(), color: 0x8a8070 })), step: lambert('is_step', { color: 0x9a8f7e }),
-    stone: lambert('is_stone', () => ({ map: T.concrete(), color: 0xb3ab9a })), wood: lambert('is_wood', () => ({ map: T.planks(2, 1) })),
-    barn: lambert('is_barn', { color: 0xa8382c }), barnRoof: lambert('is_barnroof', { color: 0x4a3b34 }), hay: lambert('is_hay', { color: 0xd8b452 }),
-    metal: lambert('is_metal', { color: 0x9aa3a8 }), dark: lambert('is_dark', { color: 0x3a3d42 }), road: lambert('is_road', { color: 0x9d8a68 }),
-    water: lambert('is_water', { color: 0x2f7fb3 }), sand: lambert('is_sand', () => ({ map: T.sand(), color: 0xf0dcae })),
-    trunk: lambert('is_trunk', { color: 0x6b4a2b }), leaf: lambert('is_leaf', { color: 0x4f8f34 }), leaf2: lambert('is_leaf2', { color: 0x3f7a2b }),
-    pine: lambert('is_pine', { color: 0x2f6a3a }), red: lambert('is_red', { color: 0xc8432f }), white: lambert('is_white', { color: 0xeeeeee }),
-    c1: lambert('is_c1', { color: 0x2f6fb0 }), c2: lambert('is_c2', { color: 0xc8582f }), c3: lambert('is_c3', { color: 0x3f8f5a }), c4: lambert('is_c4', { color: 0xd2a63a }),
+    rock: tag(surface('is_rock', 'rock', { tile: 2.8, tint: 0xd8d3cc, bump: 1.4 }), 'lump', { p: 3.2, rough: 0.16 }), cliff: tag(surface('is_cliff', 'rock', { tile: 6, tint: 0xd2ccc4, bump: 1.4 }), 'crag', { amp: 0.17, cell: 2.6 }),
+    plaster: plaster('plaster', 0xf3e2bd), plaster2: plaster('plaster2', 0xf0c9a0), plaster3: plaster('plaster3', 0xd3d9bb), brick: tag(surface('is_brick', 'brick', { tile: 2.2, dirt: 0.6 }), 'wall', { frame: step }),
+    roof: surface('is_roof', 'blocks', { tile: 2.2, tint: 0xe2d9cc }), step, stone: tag(surface('is_stone', 'wall', { tile: 2.6, tint: 0xf2eadb, dirt: 0.6 }), 'wall', { frame: step, sill: step, cope: step }), wood: tag(surface('is_wood', 'planks', { tile: 1.7, tint: 0xe2c6a2, grain: true, lift: 1.5 }), 'wall', { cope: beam }),
+    barn: tag(surface('is_barn', 'planks', { tile: 2.2, tint: 0xd0604c, lift: 1.6 }), 'wall', { frame: steel('white', 0xdedbd2, { rust: 0.1 }), foot: step }), barnRoof: surface('is_barnroof', 'sheet', { tile: 1.8, tint: 0x6d655e, rough: 0.9, rust: 0.5 }), hay: tag(surface('is_hay', 'thatch', { tile: 1.6, tint: 0xffdc94, lift: 1.7 }), 'lump', { p: 7, rough: 0.05 }),
+    metal: surface('is_metal', 'sheet', { tile: 1.8, tint: 0x969da1, rough: 0.9, rust: 0.4, dirt: 0.5 }), silo: tag(surface('is_silo', 'sheet', { tile: 1.8, tint: 0xa6adb0, rough: 0.8, rust: 0.25 }), 'drum', { seg: 26 }), dark: tag(steel('dark', 0x34383d), 'rail'), road: surface('is_road', 'path', { tile: 3.4, tint: 0xf6ecd8 }), bags: tag(surface('is_bags', 'mud', { tile: 1.6, tint: 0xbfc0a6, lift: 1.2 }), 'sandbags'),
+    water: plain('is_water', { color: 0x1d4a5e, roughness: 0.08, metalness: 0.15 }), sand: surface('is_sand', 'sand', { tile: 4, tint: 0xffecc8 }), trunk: tag(surface('is_trunk', 'thatch', { tile: 1.3, tint: 0x9a8872 }), 'trunk'), log: surface('is_log', 'logs', { tile: 1.6, tint: 0xd9c2a8, lift: 1.6 }), logs: surface('is_logs', 'logs', { tile: 2, tint: 0xffe0bd, lift: 2 }),
+    leaf: leaves('is_leaf', 0xffffff), leaf2: leaves('is_leaf2', 0xc7d2a4), pine: needles('is_pine', 0xffffff), red: steel('red', 0x9c3426), white: steel('white', 0xdedbd2, { rust: 0.1 }),
+    c1: box0('c1', 0x2f5f8f), c2: box0('c2', 0xc8602a), c3: box0('c3', 0x3f7a50), c4: box0('c4', 0xc79a2e), yellow: steel('yellow', 0xc7951a),
   };
-  ground(T.grass());
+  floor(260, 260, 0, surface('is_grass', 'grass', { tile: 3.2, tint: 0xb2cc84 }));
   perimeter(M.cliff, 10, A);
   const chests = [], spawns = [], vehicles = [];
   const chest = (x, z, y = 0) => chests.push([x + OX, z + OZ, y]);
@@ -81,18 +82,18 @@ export default function island() {
   }
   // a log cabin: walls, one door, a roof
   function cabin(x, z, door) {
-    hut(x, z, 6, 5, 2.8, M.wood, door);
+    hut(x, z, 6, 5, 2.8, M.logs, door);
     addBox(x, z, 6.6, 5.6, 0.3, 2.8, M.barnRoof);
   }
   // a shipping container along x, at floor y
   const box = (x, z, y, m) => addBox(x, z, 6.1, 2.5, 2.6, y, m);
   // a tree: a solid trunk under a cloud of leaves; pines are a stack of cones
-  const coneG = new THREE.ConeGeometry(2.2, 3.4, 8), leafG = new THREE.IcosahedronGeometry(2.5, 1);
+  const firs = [3, 19, 47].map(k => firGeo(7.4, 2.4, k)), crowns = [11, 29, 47].map(k => crownGeo(2.5, 46, k)); let nth = 0;
   function tree(x, z, pine) {
     addBox(x, z, 0.7, 0.7, pine ? 3 : 3.6, 0, M.trunk);
     const s = sb(0.85, 1.35);
-    if (pine) for (let k = 0; k < 3; k++) { const c = new THREE.Mesh(coneG, M.pine); c.position.set(x + OX, 3 + k * 1.6 * s, z + OZ); c.scale.setScalar(s * (1 - k * 0.22)); c.castShadow = true; world.add(c); }
-    else { const l = new THREE.Mesh(leafG, sr() < 0.5 ? M.leaf : M.leaf2); l.position.set(x + OX, 4.6 * s, z + OZ); l.scale.set(s, s * sb(0.85, 1.15), s); l.castShadow = true; world.add(l); }
+    if (pine) { const c = new THREE.Mesh(firs[nth++ % 3], M.pine); c.position.set(x + OX, 1.3, z + OZ); c.scale.setScalar(s); c.rotation.y = nth; c.castShadow = c.receiveShadow = true; world.add(c); }
+    else { const l = new THREE.Mesh(crowns[nth++ % 3], sr() < 0.5 ? M.leaf : M.leaf2); l.rotation.y = nth; l.position.set(x + OX, 4.6 * s, z + OZ); l.scale.set(s, s * sb(0.85, 1.15), s); l.castShadow = true; world.add(l); }
   }
 
   // ---------- Spudville (north) ----------
@@ -119,7 +120,7 @@ export default function island() {
   // a water tower west of town and a market east of it
   tower(-38, -48, 1, M.wood, M.step, M.dark); chest(-38, -48, 3);
   deco(-38, -48, 3.2, 3.2, 2.4, 3.4, M.metal);
-  for (const [x, z] of [[34, -44], [38, -38]]) { addBox(x, z, 3.2, 1, 1.1, 0, M.wood); deco(x, z, 3.8, 2.6, 0.08, 2.7, M.red); }
+  for (const [x, z] of [[34, -44], [38, -38]]) { as(addBox(x, z, 3.2, 1, 1.1, 0, M.wood), 'crate'); deco(x, z, 3.8, 2.6, 0.08, 2.7, M.red); for (const a of [-1.8, 1.8]) for (const c of [-1.2, 1.2]) deco(x + a, z + c, 0.09, 0.09, 2.7, 0, beam); }
   chest(36, -41);
   spawn([-30, -42], [-6, -42], [6, -42], [30, -42], [0, -36], [-18, -47], [18, -37]);
 
@@ -138,7 +139,7 @@ export default function island() {
   chest(3, 6, 8.5); chest(-2, 10); chest(-3, 6, 4.25);
   // two bunkers
   for (const [x, z, door] of [[-14, 14, 'e'], [14, -2, 'w']]) { hut(x, z, 6, 5, 2.4, M.stone, door); addBox(x, z, 6.6, 5.6, 0.4, 2.4, M.stone); chest(x, z); }
-  for (const [x, z] of [[-9, 2], [9, 16], [-6, 18], [16, 10]]) addBox(x, z, 2.8, 0.8, 1.1, 0, M.stone); // sandbags
+  for (const [x, z] of [[-9, 2], [9, 16], [-6, 18], [16, 10]]) addBox(x, z, 2.8, 0.8, 1.1, 0, M.bags); // sandbags
   spawn([0, 20], [-12, 4], [10, 2], [20, 14], [-18, 22]);
 
   // ---------- Mash Farm (west) ----------
@@ -156,8 +157,8 @@ export default function island() {
   for (const [x, z, y] of [[-55, -7, 0], [-45.5, -6, 0], [-55.5, -4, 3.4], [-45, -8, 3.4], [-47, 7, 0]]) addBox(x, z, 1.6, 1.2, 1.2, y, M.hay);
   chest(-50, -6, 3.4); chest(-44.8, -4, 3.4); chest(-52, 4);
   // silo and farmhouse
-  addBox(-38, -8, 4.4, 4.4, 12, 0, M.metal);
-  { const c = new THREE.Mesh(new THREE.SphereGeometry(2.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.metal); c.position.set(-38 + OX, 12, -8 + OZ); world.add(c); }
+  addBox(-38, -8, 4.4, 4.4, 12, 0, M.silo);
+  { const c = new THREE.Mesh(new THREE.SphereGeometry(2.6, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.barnRoof); c.position.set(-38 + OX, 12, -8 + OZ); world.add(c); }
   chest(-38, -4.6);
   house(-64, 24, 8, 8, 'n', M.plaster2, 0, 1); chest(-66, 22); chest(-64, 24, 3.4);
   // the field: a fence with gaps and hay bales for cover
@@ -198,9 +199,9 @@ export default function island() {
   chest(37.5, 64); chest(46.5, 63.5);
   // docks, a crane and a lighthouse
   for (let x = 52; x <= 76; x += 6) { const p = deco(x, 75, 5.6, 9.6, 0.15, 0, M.wood); p.receiveShadow = true; }
-  tower(60, 64, -1, M.metal, M.step, M.dark); deco(60, 64, 0.5, 0.5, 9, 3, M.c4); deco(57, 64, 7, 0.5, 0.5, 11.5, M.c4);
+  tower(60, 64, -1, M.metal, M.step, M.dark); deco(60, 64, 0.5, 0.5, 9, 3, M.yellow); deco(57, 64, 7, 0.5, 0.5, 11.5, M.yellow);
   chest(60, 64, 3);
-  addBox(72, 72, 3.6, 3.6, 9, 0, M.white); deco(72, 72, 3.8, 3.8, 1.2, 4, M.red); deco(72, 72, 2.4, 2.4, 1.6, 9, M.c4);
+  addBox(72, 72, 3.6, 3.6, 9, 0, M.white); deco(72, 72, 3.8, 3.8, 1.2, 4, M.red); deco(72, 72, 2.4, 2.4, 1.6, 9, glass()); deco(72, 72, 0.8, 0.8, 1, 9.3, lampOn); deco(72, 72, 2.8, 2.8, 0.25, 10.6, M.red);
   for (const x of [54, 64]) addBox(x, 70.6, 0.6, 0.6, 0.8, 0, M.dark);
   spawn([48, 30], [30, 56], [58, 58], [70, 30], [24, 44]);
 
@@ -210,7 +211,7 @@ export default function island() {
   for (const [x, z, door] of [[-58, 40, 'e'], [-38, 40, 'w'], [-56, 62, 'n'], [-34, 60, 'n']]) { cabin(x, z, door); chest(x, z); }
   tower(-48, 50, 1, M.wood, M.step, M.dark); chest(-48, 50, 3);
   tower(-68, 68, 1, M.wood, M.step, M.dark); chest(-68, 68, 3);
-  for (const [x, z, w, d] of [[-44, 56, 3.2, 0.6], [-50, 45, 0.6, 3.2], [-62, 52, 3.4, 0.7]]) addBox(x, z, w, d, 0.7, 0, M.trunk); // logs
+  for (const [x, z, w, d] of [[-44, 56, 3.2, 0.6], [-50, 45, 0.6, 3.2], [-62, 52, 3.4, 0.7]]) addBox(x, z, w, d, 0.7, 0, M.log); // logs
   for (let i = 0; i < 6; i++) deco(-44 + Math.cos(i) * 0.9, 44 + Math.sin(i) * 0.9, 0.35, 0.35, 0.3, 0, M.stone);
   spawn([-46, 34], [-30, 50], [-62, 46], [-44, 66]);
 
@@ -255,5 +256,6 @@ export default function island() {
   // a beach strip along the cliff foot, for looks
   for (const [x, z, w, d] of [[0, -A + 1.2, 2 * A, 2.4], [0, A - 1.2, 2 * A, 2.4], [-A + 1.2, 0, 2.4, 2 * A], [A - 1.2, 0, 2.4, 2 * A]]) { const s = deco(x, z, w, d, 0.02, 0.01, M.sand); s.castShadow = false; }
 
-  return { sky: 0x9fd0ee, fog: [110, 320], spawns, chests, vehicles, half: A - 6 };
+  dress();
+  return { sky: 0x9fd0ee, fog: [110, 320], look: 'island', spawns, chests, vehicles, half: A - 6 };
 }

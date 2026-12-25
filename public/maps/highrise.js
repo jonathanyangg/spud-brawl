@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { rand, world, boxGeo, T, lambert, addBox, ground, perimeter, stairs, wall, slab, win, pad, canvasTex, crate } from '../kit.js';
+import { rand, world, boxGeo, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
+import { facade, plain, surface } from '../surfaces.js';
+import { as, cable, chrome, deco, dress, floor, frameWood, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
 
 // ---------- Highrise: a downtown block. North and south halves mirror each other across z = 0 ----------
 // West lane: a three-level parking garage over the middle, a brick walk-up on each side with a fire escape,
@@ -11,27 +13,25 @@ import { rand, world, boxGeo, T, lambert, addBox, ground, perimeter, stairs, wal
 // Levels: ground 0, 3 (plaza, garage deck, tower 1st floor, shop roofs), 6 (garage roof, train line,
 //   tower 2nd floor, walk-up roofs), 9 (tower roof).
 export default function highrise() {
-  const brick = () => canvasTex(128, (g, s) => {
-    g.fillStyle = '#b9aa98'; g.fillRect(0, 0, s, s);
-    for (let y = 0; y < s; y += 16) for (let x = (y / 16) % 2 ? -16 : 0; x < s; x += 32) { g.fillStyle = `hsl(${rand(8, 18)},${rand(35, 50)}%,${rand(32, 42)}%)`; g.fillRect(x + 1, y + 1, 30, 14); }
-  }, 3, 2);
+  const steel = (k, tint, o = {}) => surface('hr_' + k, 'steel', { tile: 2.4, tint, rough: 0.85, rust: 0.28, ...o }), conc = (k, tint, o = {}) => surface('hr_' + k, 'concrete', { tile: 3.4, tint, dirt: 0.7, ...o }), car0 = (k, c) => tag(plain('hr_car' + k, { color: c, metalness: 0.35, roughness: 0.32 }), 'car');
   const M = {
-    perim: lambert('hr_perim', () => ({ map: T.concrete(), color: 0x8c8a86 })), brick: lambert('hr_brick', () => ({ map: brick() })),
-    tower: lambert('hr_tower', () => ({ map: T.concrete(), color: 0xc4beb2 })), shop: lambert('hr_shop', () => ({ map: T.concrete(), color: 0x86a2b6 })),
-    garage: lambert('hr_garage', () => ({ map: T.concrete(), color: 0x9a968e })), floor: lambert('hr_floor', () => ({ map: T.concrete(), color: 0x8f8a80 })),
-    step: lambert('hr_step', { color: 0x9a948a }), band: lambert('hr_band', { color: 0x6c727a }), rail: lambert('hr_rail', { color: 0xd4a017 }),
-    iron: lambert('hr_iron', { color: 0x3a3d42 }), plank: lambert('hr_plank', () => ({ map: T.planks(1, 4) })),
-    tram: lambert('hr_tram', () => ({ map: T.ribs(), color: 0x3f8f72 })), bus: lambert('hr_bus', { color: 0xd9a21e }),
-    glass: lambert('hr_glass', { color: 0x2a3440 }), far: lambert('hr_far', { color: 0x6d7682 }), kiosk: lambert('hr_kiosk', { color: 0x2e6b4f }),
-    paint: lambert('hr_paint', { color: 0xe8e4d8 }), board: [0xd2452f, 0x2f7fd2].map(c => lambert('hr_board' + c, { color: c })),
-    car: [0x2f5f8f, 0xb33a2e, 0xd8d8d8, 0x3c3c40].map(c => lambert('hr_car' + c, { color: c })),
+    perim: conc('perim', 0xd9d5cc), brick: surface('hr_brick', 'brick', { tile: 2.2, tint: 0xf0d8ca, dirt: 0.7 }), tower: conc('tower', 0xfff7ea, { tile: 4 }), shop: surface('hr_shop', 'plaster', { tile: 3, tint: 0xa9c0cf, dirt: 0.9 }),
+    garage: conc('garage', 0xd6d0c6), floor: surface('hr_floor', 'cfloor', { tile: 3, tint: 0xe9e4da }), step: conc('step', 0xcac4ba, { tile: 2, dirt: 0 }), band: conc('band', 0xa7abb0, { tile: 2.6 }), rail: tag(steel('rail', 0xb98716), 'rail'),
+    iron: steel('iron', 0x393d42), plank: surface('hr_plank', 'planks', { tile: 1.6, tint: 0xe0c29c, grain: true, lift: 1.6 }), tram: steel('tram', 0x2f6e58, { rust: 0.1, rough: 0.7 }), bus: steel('bus', 0xc08d18, { rust: 0.08, rough: 0.7 }), cream: steel('cream', 0xd8d2c0, { rust: 0.08 }),
+    glass: glass(), kiosk: steel('kiosk', 0x28573f, { rust: 0.15 }), tub: conc('tub', 0xe0dace, { tile: 1.6 }), paint: plain('hr_paint', { color: 0xbdb9ad, roughness: 0.9 }), line: plain('hr_line', { color: 0xb08d34, roughness: 0.9 }), barrier: tag(conc('barrier', 0xeee8dc, { tile: 2 }), 'barrier'),
+    board: [steel('board0', 0xa83a28, { rust: 0.1 }), steel('board1', 0x2a628f, { rust: 0.1 })], car: [car0(0, 0x1f3d5c), car0(1, 0x5c1712), car0(2, 0xb9babb), car0(3, 0x25272a)], pave: surface('hr_pave', 'cfloor', { tile: 2.4, tint: 0xfff8ec }),
   };
-  const lamp = new THREE.MeshBasicMaterial({ color: 0xfff3c4 });
+  tag(M.brick, 'wall', { frame: M.step, sill: M.step, foot: M.step }); tag(M.tower, 'wall', { frame: M.iron, sill: M.step, foot: M.band, footH: 0.5 }); tag(M.shop, 'wall', { frame: M.iron, sill: M.step, foot: M.band }); tag(M.band, 'wall', { cope: M.step }); tag(M.tram, 'wall', { frame: M.cream });
+  const crate = (x, z, y = 0, s = 2) => as(addBox(x, z, s, s, s, y, M.plank), 'crate');
+  const lamp = lampOn;
   const door = (c, w = 2.4) => [c, w, 0, 2.5];
   const up = (x, z, dx, dz, y0, m = M.step, w = 2) => stairs(x, z, dx, dz, 6, y0, m, 0.5, 0.8, w); // one storey: 6 steps, 3 m up, 4.8 m long
-  const car = (x, z, alongX, m, y = 0) => { addBox(x, z, alongX ? 4.2 : 1.9, alongX ? 1.9 : 4.2, 1, y, m); addBox(x, z, alongX ? 2.2 : 1.7, alongX ? 1.7 : 2.2, 0.6, y + 1, M.glass); };
+  const car = (x, z, alongX, m, y = 0) => { addBox(x, z, alongX ? 4.2 : 1.9, alongX ? 1.9 : 4.2, 1, y, m); addBox(x, z, alongX ? 2.2 : 1.7, alongX ? 1.7 : 2.2, 0.6, y + 1, M.glass).visible = false; }; // drawn by dress.js
   const light = (x, z, w, d, y) => { const l = new THREE.Mesh(boxGeo, lamp); l.scale.set(w, 0.08, d); l.position.set(x, y, z); world.add(l); };
-  ground(T.asphalt());
+  floor(260, 260, 0, surface('hr_ground', 'asphalt', { tile: 4, tint: 0xe6e4e0 }));
+  // pavements round the buildings, kerbs and road lines (all flat on the ground)
+  for (const [w, d, x, z] of [[18.6, 24, -22.9, 0], [16, 22, 23.6, 0], [13.6, 16.4, 0, 0]]) floor(w, d, 0.008, M.pave, x, z);
+  for (const s of [-1, 1]) { floor(14.4, 14.6, 0.008, M.pave, -24.8, s * 24.7); floor(18, 14, 0.008, M.pave, 23, s * 25); for (let z = 15; z < 31; z += 2.6) deco(-0.9, s * z, 0.12, 1.4, 0.006, 0.003, M.line); for (const [x0, x1] of [[-13, -7.4], [7.4, 13]]) for (const x of [x0, x1]) deco(x, s * 6.4, 0.1, 11, 0.006, 0.003, M.paint); }
   perimeter(M.perim, 12);
 
   // ---- middle: the plaza (top 3) over a cross-shaped underpass (N-S 4 m wide, E-W 3 m wide)
@@ -77,7 +77,7 @@ export default function highrise() {
   addBox(20.5, 0, 1, 4, 1.1, 0, M.band); // lobby desk
   wall('x', 15.2, 21, 0, 3, 3, M.tower, [door(18.5, 2.2)]); crate(19, -4.5, 3, 1.2); crate(22.5, 5, 3, 1.4); // 1st floor: two offices
   addBox(21, -5.4, 0.3, 6.8, 3, 6, M.tower); crate(18, 4, 6, 1.4); // 2nd floor: a partition and a crate
-  addBox(18, 0, 2.4, 2.4, 2.4, 9, M.iron); for (const z of [-6.5, 6.5]) addBox(23, z, 2, 1.2, 1.2, 9, M.band); // water tank, vents on the roof
+  as(addBox(18, 0, 2.4, 2.4, 2.4, 9, M.iron), 'none'); for (const z of [-6.5, 6.5]) addBox(23, z, 2, 1.2, 1.2, 9, M.band); // water tank, vents on the roof
   // a billboard high over the tower roof (out of reach, scenery only)
   for (const z of [-3, 3]) addBox(27.6, z, 0.2, 0.2, 3, 10, M.iron, false);
   addBox(27.6, 0, 0.3, 9, 3.2, 12.6, M.board[1], false);
@@ -97,7 +97,7 @@ export default function highrise() {
     // plaza: stairs up from the cross street and the west street, a jump pad onto the train line, planters
     up(4, Z(13.8), 0, -s, 0); up(-10.8, Z(5.5), 1, 0, 0);
     pad(0, Z(6), 0, Z(1), 6, 3);
-    addBox(-3.6, Z(7.6), 1.6, 1.6, 0.9, 3, M.kiosk); addBox(3, Z(3.4), 1.6, 1.6, 0.9, 3, M.kiosk);
+    as(addBox(-3.6, Z(7.6), 1.6, 1.6, 0.9, 3, M.tub), 'planter'); as(addBox(3, Z(3.4), 1.6, 1.6, 0.9, 3, M.tub), 'planter');
     addBox(5.8, Z(5.2), 0.4, 4.4, 1, 3, M.band); // low wall facing the tower
     addBox(1.5, Z(5.5), 0.6, 2, 0.9, 0, M.band); // bench in the underpass
 
@@ -138,29 +138,37 @@ export default function highrise() {
     for (const x of [20.85, 23.15]) addBox(x, Z(13.5), 0.1, 8.6, 1, 3, M.rail);
     addBox(21, Z(23), 4, 0.8, 1.1, 0, M.band); // shop counter
     pad(24, Z(22.5), 21, Z(4), 9, 3, 2.5);
+    for (let i = 0; i < 9; i++) { const c = deco(15.55 + i * 1.36 + 0.02, Z(17.35), 1.36, 1.1, 0.03, 2.55, plain(i % 2 ? 'hr_awn1' : 'hr_awn0', { color: i % 2 ? 0xc9c2b2 : 0x33505e, roughness: 0.95 })); c.rotation.x = s * -0.3; if (i === 4 || i === 5) c.visible = false; } // awning, open under the skybridge
+    for (const [x, z, dx, dz] of [[17, 17.8, 0, -1], [-28.2, 16.8, 0, -1], [-19.8, 24.8, 1, 0], [14.8, 24, -1, 0], [16.8, 9.2, 0, 1]]) wallLamp(x, Z(z), 2.35, dx, dz * s);
+    for (const [x, z] of [[-31, 11.2], [-19.4, 16.3], [27.6, 17]]) put(new THREE.CylinderGeometry(0.06, 0.06, 6, 8), M.iron, x, 3, Z(z)); // drainpipes
 
     // the spawn street: a parked bus, a newsstand, a car, barriers in the cross street
-    addBox(-5.5, Z(21.5), 9, 2.4, 2.8, 0, M.bus); addBox(-5.5, Z(21.5), 8.6, 2.45, 0.8, 1.6, M.glass, false);
-    addBox(3, Z(26.5), 2.4, 1.6, 2.4, 0, M.kiosk);
+    addBox(-5.5, Z(21.5), 9, 2.4, 2.8, 0, M.bus).visible = false;
+    { // the bus, inside its box
+      const x = -5.5, z = Z(21.5); deco(x, z, 8.9, 2.3, 1.15, 0.35, M.bus); deco(x, z, 8.8, 2.2, 0.95, 1.5, M.glass); deco(x, z, 8.9, 2.3, 0.36, 2.43, M.cream); deco(x, z, 8, 1.9, 0.3, 0.12, rubber()); deco(x - 1, z, 2.2, 1.3, 0.1, 2.72, M.iron);
+      for (const k of [-4.35, -3.1, -1.65, -0.2, 1.25, 2.7, 4.35]) for (const e of [-1.12, 1.12]) deco(x + k, z + e, 0.14, 0.09, 0.98, 1.48, M.bus); for (const e of [-1.16, 1.16]) { deco(x, z + e, 8.9, 0.02, 0.1, 1.05, M.cream); for (const k of [-2.9, 2.7]) { for (const [r, w, m] of [[0.47, 0.05, rubber()], [0.25, 0.07, chrome()]]) { const c = put(new THREE.CylinderGeometry(r, r, w, 18), m, x + k, 0.48, z + e); c.rotation.x = Math.PI / 2; } } }
+      for (const [e, m] of [[-4.47, plain('hr_tail', { color: 0x7a120e, roughness: 0.25 })], [4.47, lampOn]]) for (const k of [-0.85, 0.85]) deco(x + e, z + k, 0.03, 0.34, 0.18, 0.72, m); deco(x + 4.46, z, 0.03, 1.5, 0.24, 2.47, iron());
+    }
+    addBox(3, Z(26.5), 2.4, 1.6, 2.4, 0, M.kiosk); deco(3, Z(26.5), 2.5, 1.7, 0.12, 2.36, M.iron); deco(3, Z(25.68), 1.9, 0.04, 0.9, 1.15, M.cream); for (let k = 0; k < 6; k++) deco(3 - 0.75 + k * 0.3, Z(25.66), 0.22, 0.03, 0.3, 1.25 + (k % 2) * 0.38, M.board[k % 2]);
     car(5, Z(20), false, M.car[s > 0 ? 2 : 3]); car(-3, Z(13), true, M.car[s > 0 ? 1 : 0]);
-    addBox(-9, Z(13.5), 3.5, 0.6, 1, 0, M.band); addBox(13.6, Z(12.5), 1.6, 1.2, 1.3, 0, M.kiosk);
-    addBox(-1.5, Z(15.8), 3.5, 0.6, 1, 0, M.band);
+    addBox(-9, Z(13.5), 3.5, 0.6, 1, 0, M.barrier); addBox(13.6, Z(12.5), 1.6, 1.2, 1.3, 0, M.kiosk);
+    addBox(-1.5, Z(15.8), 3.5, 0.6, 1, 0, M.barrier);
     for (let i = 0; i < 6; i++) addBox(-10.5, Z(11 + i * 1.1), 3, 0.5, 0.02, 0, M.paint, false); // crosswalk
 
     spawns.push([-27, Z(29.5)], [-14, Z(29)], [-4, Z(28.5)], [7, Z(29.5)], [21, Z(29.5)], [30, Z(22)], [-8, Z(18)], [-26, Z(13.5)], [12, Z(14.5)]);
   }
 
-  // office facades painted on the boundary wall above the rooftops (scenery)
-  for (const y of [7.6, 10]) for (const [x, z, w, d] of [[0, -31.95, 62, 0.1], [0, 31.95, 62, 0.1], [-31.95, 0, 0.1, 62], [31.95, 0, 0.1, 62]]) addBox(x, z, w, d, 1.2, y, M.glass, false);
-  // street lamps along the avenues (scenery)
-  for (const [x, z] of [[-15.6, -14], [-15.6, 14], [14.4, -14], [14.4, 14], [-6.5, -24], [8.5, 24]]) {
-    addBox(x, z, 0.2, 0.2, 5, 0, M.iron, false);
-    const head = new THREE.Mesh(boxGeo, lamp); head.scale.set(0.8, 0.2, 0.4); head.position.set(x, 5.1, z); world.add(head);
-  }
-  // skyline beyond the wall (scenery only)
+  // the block goes on beyond the boundary wall: the fronts of buildings, a hand's breadth proud of it
+  const fronts = [facade('hr_f0', 'brick'), facade('hr_f1', 'stone'), facade('hr_f2', 'office'), facade('hr_f3', 'brick', 0xc9b7a6), facade('hr_f4', 'dark')], shutter = surface('hr_shutter', 'sheet', { tile: 1.4, tint: 0x767d82, rough: 0.85, rust: 0.3 });
+  for (let k = 0; k < 4; k++) { const alongX = k < 2, s = k % 2 ? 1 : -1; let i = k * 2; for (let u = -32; u < 31; i++) { const w = Math.min([9, 12, 7.5, 10.5][i % 4], 32 - u), c = u + w / 2, P = (v, l, h, y, t, m) => deco(alongX ? v : s * (32 - t / 2), alongX ? s * (32 - t / 2) : v, alongX ? l : t, alongX ? t : l, h, y, m); P(c, w - 0.1, 8.7, 3.3, 0.05, fronts[i % 5]); P(c, w, 0.3, 3.05, 0.14, M.step); P(c, w, 0.35, 11.65, 0.16, M.step); P(u + 0.12, 0.24, 12, 0, 0.1, M.step); for (let v = u + 1.6; v < u + w - 1; v += 2.9) P(v, 2.2, 2.5, 0.05, 0.05, i % 2 ? shutter : M.iron); u += w; } }
+  // street lamps, and wires across the avenue (scenery)
+  for (const [x, z, dx] of [[-15.6, -14, 1], [-15.6, 14, 1], [14.4, -14, -1], [14.4, 14, -1], [-6.5, -24, 1], [8.5, 24, -1]]) lampPost(x, z, 5.6, dx, 0, M.iron);
+  for (const z of [-22, 22]) cable(new THREE.Vector3(-20, 8.4, z), new THREE.Vector3(15, 7.6, z + 1), 0.7);
+  // the skyline (scenery only)
   for (let i = 0; i < 20; i++) {
-    const a = i / 20 * Math.PI * 2 + rand(-0.08, 0.08), r = rand(46, 70);
-    addBox(Math.cos(a) * r, Math.sin(a) * r, rand(8, 16), rand(8, 16), rand(18, 45), 0, M.far, false).rotation.y = a;
+    const a = i / 20 * Math.PI * 2 + rand(-0.08, 0.08), r = rand(48, 72), w = rand(9, 16), d = rand(9, 16), h = rand(18, 45), x = Math.cos(a) * r, z = Math.sin(a) * r;
+    for (const [q, y, hh, m] of [[1, 0, h, fronts[i % 5]], [1.02, h, 0.7, M.step], [0.4, h + 0.7, 2.4, M.iron]]) deco(x, z, w * q, d * q, hh, y, m).rotation.y = a;
   }
-  return { sky: 0x9fb8d0, fog: [45, 130], spawns };
+  dress();
+  return { sky: 0x9fb8d0, fog: [45, 130], look: 'highrise', spawns };
 }

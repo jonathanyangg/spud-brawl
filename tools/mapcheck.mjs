@@ -5,7 +5,7 @@ import * as THREE from 'three'; // the game's modules import 'three' too; Node r
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
+const ctx = new Proxy({}, { get: () => () => ctx, set: () => true });
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
 
 // each map is loaded on its own (as world.js would), so a broken map file only fails its own check

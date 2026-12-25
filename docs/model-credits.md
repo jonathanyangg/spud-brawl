@@ -41,4 +41,9 @@ Rebuild: put the source at assets/source/swat_operator_source.glb (SHA-256 12ae7
 From [Poly Haven](https://polyhaven.com), all [CC0](https://polyhaven.com/license) (no credit required; given anyway).
 Fetched and packed by `node tools/textures/build.mjs`: white_rough_plaster, clay_roof_tiles_03, roof_slates_03,
 weathered_brown_planks, castle_wall_slates, medieval_blocks_03, brick_wall_006, cobblestone_floor_08, grass_path_2,
-leafy_grass, and the sky kloofendal_48d_partly_cloudy_puresky.
+leafy_grass, asphalt_02, concrete_layers_02, concrete_floor_02, container_side, corrugated_iron_02, blue_metal_plate,
+gravel_floor_02, coast_sand_01, clay_plaster, sandstone_blocks_05, rock_face_03, snow_02, weathered_plank_siding,
+thatch_roof_angled, and the skies kloofendal_48d_partly_cloudy, kloofendal_overcast, kloofendal_43d_clear,
+kloofendal_38d_partly_cloudy, kloppenheim_06 and table_mountain_1 (all "_puresky"). container_side, corrugated_iron_02
+and blue_metal_plate are turned grey so the game can paint them. Everything else (props, vehicles, windows, trees,
+palms, mountains) is made in code.

@@ -1,5 +1,7 @@
 import * as THREE from 'three';
-import { rand, boxGeo, world, T, lambert, addBox, crate, ground, perimeter, stairs, wall, slab, pad, hut, tower, win } from '../kit.js';
+import { rand, boxGeo, world, addBox, perimeter, stairs, wall, slab, pad, hut, tower, win } from '../kit.js';
+import { frond, palmGeo, plain, surface } from '../surfaces.js';
+import { as, deco, dress, floor, iron, put, tag, wallLamp } from '../dress.js';
 
 // ---------- Dunes: a canyon town split into three canyons by two rock ridges ----------
 // West canyon: a mud-brick kasbah (halls, a keep, a terrace and a keep roof at 7.2 m), a house, a lookout and a mine
@@ -10,28 +12,29 @@ import { rand, boxGeo, world, T, lambert, addBox, crate, ground, perimeter, stai
 // caravanserai, a water tower and a bazaar lane.
 // Levels: ground, plaza 2.5, roofs / ridge / bridges / terrace 4, water tower 6.5, keep roof 7.2, minaret 8.
 export default function dunes() {
+  const mud = (k, tint) => surface('du_' + k, 'mud', { tile: 3, tint, dirt: 0.35, bump: 1.3, lift: 1.65 }), cloth = (k, c) => plain('du_' + k, { color: c, side: THREE.DoubleSide, roughness: 0.95 });
   const M = {
-    mud: lambert('du_mud', () => ({ map: T.concrete(), color: 0xe6b77e })), mud2: lambert('du_mud2', () => ({ map: T.concrete(), color: 0xcf9460 })),
-    stone: lambert('du_stone', { color: 0xc49a62 }), step: lambert('du_step', { color: 0xb48a5a }), dark: lambert('du_dark', { color: 0x7a5a3a }),
-    floor: lambert('du_floor', () => ({ map: T.concrete(), color: 0xb89a74 })), beam: lambert('du_beam', { color: 0x5e4129 }),
-    rock: lambert('du_rock', () => ({ map: T.dirt(), color: 0xe0b483 })), rock2: lambert('du_rock2', () => ({ map: T.dirt(), color: 0xc9925f })),
-    wood: lambert('du_wood', () => ({ map: T.planks(2, 1) })), bed: lambert('du_bed', { color: 0xbf9866 }), tank: lambert('du_tank', { color: 0x7b8a8f }),
-    dome: lambert('du_dome', { color: 0x3f8f8a }), far: lambert('du_far', () => ({ map: T.dirt(), color: 0xd29a62 })),
-    cloth: lambert('du_cloth', { color: 0xb0412e, side: THREE.DoubleSide }), cloth2: lambert('du_cloth2', { color: 0x2f7f8f, side: THREE.DoubleSide }),
-    cloth3: lambert('du_cloth3', { color: 0xd9a13a, side: THREE.DoubleSide }),
+    mud: mud('mud', 0xffeed8), mud2: mud('mud2', 0xe6b48c), stone: surface('du_stone', 'sandblock', { tile: 2.4, tint: 0xf6dfba }), step: surface('du_step', 'sandblock', { tile: 2.4, tint: 0xe3c9a3 }), floor: surface('du_floor', 'mud', { tile: 3.4, tint: 0xf3dcbc, lift: 1.5 }),
+    dark: surface('du_dark', 'planks', { tile: 1.3, tint: 0xc9a27a, grain: true, lift: 1.3 }), beam: surface('du_beam', 'planks', { tile: 1.2, tint: 0xa8845f, grain: true }), wood: surface('du_wood', 'planks', { tile: 1.6, tint: 0xf0cfa4, grain: true, lift: 1.6 }),
+    rock: tag(surface('du_rock', 'rock', { tile: 4.2, tint: 0xffe2bf, bump: 1.4 }), 'crag', { amp: 0.14 }), rock2: tag(surface('du_rock2', 'rock', { tile: 5, tint: 0xf2c79c, bump: 1.4 }), 'crag', { amp: 0.17 }), pebble: tag(surface('du_pebble', 'rock', { tile: 1.5, tint: 0xf0dcc0 }), 'lump', { p: 2.6 }), boulder: tag(surface('du_boulder', 'rock', { tile: 2.6, tint: 0xffe2bf, bump: 1.3 }), 'lump', { p: 3.4, rough: 0.14 }),
+    far: tag(surface('du_far', 'rock', { tile: 9, tint: 0xf0c49a }), 'lump', { p: 3, rough: 0.35 }), bed: surface('du_bed', 'gravel', { tile: 2.4, tint: 0xe8c69a }), tank: tag(surface('du_tank', 'steel', { tile: 2, tint: 0x7d898c, rust: 0.55 }), 'none'),
+    dome: surface('du_dome', 'steel', { tile: 1.2, tint: 0x3f8580, rough: 0.6, rust: 0.12 }), cloth: cloth('cloth', 0x8f3626), cloth2: cloth('cloth2', 0x2d6a75), cloth3: cloth('cloth3', 0xb98a35),
   };
-  ground(T.sand());
+  tag(M.mud, 'wall', { frame: M.beam, sill: M.beam, shutter: M.dark, cope: M.mud }); tag(M.mud2, 'wall', { frame: M.beam, sill: M.beam, shutter: M.dark, cope: M.mud2 });
+  const crate = (x, z, y = 0, s = 2) => as(addBox(x, z, s, s, s, y, M.wood), 'crate');
+  const sand = surface('du_sand', 'sand', { tile: 4.5, tint: 0xffecc8 });
+  floor(260, 260, 0, sand);
   perimeter(M.rock2, 12); // tall enough that nothing climbable gets you over it
 
   const door = (c, w = 2.4, top = 2.8) => [c, w, 0, top];
   const open = (c, w = 2.6) => [c, w, 0, 9]; // full-height gap in a parapet
-  const deco = (x, z, w, d, h, y, m) => addBox(x, z, w, d, h, y, m, false);
   const sheet = (x, z, w, d, y, m, rx = 0, rz = 0) => {
-    const a = new THREE.Mesh(boxGeo, m); a.scale.set(w, 0.08, d); a.position.set(x, y, z); a.rotation.set(rx, 0, rz); a.castShadow = true; world.add(a);
+    const a = new THREE.Mesh(boxGeo, m); a.scale.set(w, 0.08, d); a.position.set(x, y, z); a.rotation.set(rx, 0, rz); a.castShadow = a.receiveShadow = true; world.add(a);
   };
   // a market stall: a counter (cover) under an awning on two posts
   const stall = (x, z, alongX, m) => {
-    addBox(x, z, alongX ? 3.2 : 1, alongX ? 1 : 3.2, 1.1, 0, M.wood);
+    as(addBox(x, z, alongX ? 3.2 : 1, alongX ? 1 : 3.2, 1.1, 0, M.wood), 'crate');
+    for (const [u, q] of [[-1.05, 0xb0702c], [-0.1, 0x7c3a22], [0.85, 0xa8963c]]) { const px = x + (alongX ? u : 0), pz = z + (alongX ? 0 : u); put(new THREE.CylinderGeometry(0.3, 0.22, 0.14, 12), M.dark, px, 1.17, pz); put(new THREE.SphereGeometry(0.27, 10, 6), plain('du_heap' + q, { color: q, roughness: 0.95 }), px, 1.2, pz, 1, 0.55, 1); } // baskets of spices
     for (const s of [-1, 1]) deco(x + (alongX ? s * 1.7 : 0), z + (alongX ? 0 : s * 1.7), 0.15, 0.15, 2.7, 0, M.dark);
     sheet(x, z, alongX ? 3.8 : 2.6, alongX ? 2.6 : 3.8, 2.7, m, alongX ? 0.12 : 0, alongX ? 0 : 0.12);
   };
@@ -69,7 +72,7 @@ export default function dunes() {
   for (const [z0, z1] of [[-32, -19], [-14, -2.5], [2.5, 14], [19, 32]]) addBox(14.5, (z0 + z1) / 2, 5, z1 - z0, 4, 0, M.rock);
   addBox(14.5, 0, 5, 5, 0.6, 3.4, M.rock);
   for (const z of [-16.5, 16.5]) addBox(14.5, z, 2.2, 5.4, 0.3, 3.7, M.wood);
-  for (const [x, z] of [[13.4, -25], [15.8, -9], [13.2, 6], [15.8, 23]]) addBox(x, z, 1.4, 2.4, 1.2, 4, M.rock); // boulders for cover
+  for (const [x, z] of [[13.4, -25], [15.8, -9], [13.2, 6], [15.8, 23]]) addBox(x, z, 1.4, 2.4, 1.2, 4, M.boulder); // boulders for cover
   stairs(23.4, -25, -1, 0, 8, 0, M.step, 0.5, 0.8, 2); stairs(23.4, 25, -1, 0, 8, 0, M.step, 0.5, 0.8, 2);
   pad(8.5, -10, 14.5, -10, 4); pad(8.5, 10, 14.5, 10, 4);
 
@@ -145,7 +148,7 @@ export default function dunes() {
   addBox(0, 0, 12, 12, 0.4, 2.1, M.floor);
   stairs(-3.2, -10, 0, 1, 5, 0, M.step, 0.5, 0.8, 2.4); stairs(3.2, 10, 0, -1, 5, 0, M.step, 0.5, 0.8, 2.4);
   stairs(10, -3.2, -1, 0, 5, 0, M.step, 0.5, 0.8, 2.4); stairs(-10, 3.2, 1, 0, 5, 0, M.step, 0.5, 0.8, 2.4);
-  for (const [x, z, h] of [[-5.3, -5.3, 3.6], [5.3, -5.3, 1.8], [5.3, 5.3, 3], [-5.3, 5.3, 2.2]]) addBox(x, z, 1, 1, h, 2.5, M.dark); // broken columns
+  for (const [x, z, h] of [[-5.3, -5.3, 3.6], [5.3, -5.3, 1.8], [5.3, 5.3, 3], [-5.3, 5.3, 2.2]]) addBox(x, z, 1, 1, h, 2.5, M.stone); // broken columns
   addBox(3.4, -3.4, 1.6, 0.5, 1.1, 2.5, M.mud); addBox(-3.4, 3.4, 0.5, 1.6, 1.1, 2.5, M.mud);
   addBox(0, 0, 2.2, 2.2, 5.1, 2.5, M.mud); // minaret shaft
   addBox(0, 0, 4.6, 4.6, 0.4, 7.6, M.stone); // balcony, top 8
@@ -172,8 +175,8 @@ export default function dunes() {
   crate(-4.5, 30.5, 0, 1.4); crate(9.5, 30, 0, 1.6); crate(6.5, 23, 0, 1.2);
   // the riverbed: a darker winding strip with pebbles, boulders to hide behind
   for (const [x, z, w, d] of [[0, 12.5, 4, 3], [0.8, 16.5, 4.6, 5], [1.6, 22, 5, 6.2], [0.6, 28.6, 5.6, 6.2]]) deco(x, z, w, d, 0.02, 0, M.bed);
-  for (let i = 0; i < 26; i++) deco(rand(-1.8, 3.4), rand(11.5, 31.4), rand(0.2, 0.5), rand(0.2, 0.5), rand(0.08, 0.2), 0, M.stone);
-  for (const [x, z, w, d, h] of [[-0.6, 18, 1.6, 1.2, 0.9], [2.6, 22.8, 1.2, 1.6, 1.1], [0.2, 30.4, 2, 1.2, 0.8]]) addBox(x, z, w, d, h, 0, M.rock);
+  for (let i = 0; i < 26; i++) deco(rand(-1.8, 3.4), rand(11.5, 31.4), rand(0.2, 0.5), rand(0.2, 0.5), rand(0.08, 0.2), 0, M.pebble);
+  for (const [x, z, w, d, h] of [[-0.6, 18, 1.6, 1.2, 0.9], [2.6, 22.8, 1.2, 1.6, 1.1], [0.2, 30.4, 2, 1.2, 0.8]]) addBox(x, z, w, d, h, 0, M.boulder);
   for (const [x, z, w, d, h] of [[-6, 13.5, 0.6, 3.2, 1.6], [7.5, 15.5, 3.2, 0.6, 1.6]]) addBox(x, z, w, d, h, 0, M.mud2);
   crate(-8, 18.5, 0, 1.4);
 
@@ -218,16 +221,17 @@ export default function dunes() {
     const a = i / 12 * Math.PI * 2 + rand(-0.15, 0.15), r = rand(55, 75), h = rand(10, 22);
     deco(Math.cos(a) * r, Math.sin(a) * r, rand(14, 26), rand(14, 26), h, 0, M.far).rotation.y = a;
   }
-  const trunkM = lambert('du_palmT', { color: 0x8a6a3e }), leafM = lambert('du_palmL', { color: 0x5d8a3a, side: THREE.DoubleSide });
+  // palms outside the walls, and jars and lamps in the streets
+  const trunkM = surface('du_palmT', 'thatch', { tile: 1.4, tint: 0xd9bf9a }), leafM = frond('du_palmL', 0xffffff), heads = [3, 17, 41].map(k => palmGeo(3.6, k));
   for (let i = 0; i < 18; i++) {
-    const a = i / 18 * Math.PI * 2 + rand(-0.1, 0.1), r = rand(38, 50), x = Math.cos(a) * r, z = Math.sin(a) * r, h = rand(9, 13);
-    const t = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.4, h, 6), trunkM); t.position.set(x, h / 2, z); t.castShadow = true; world.add(t);
-    for (let k = 0; k < 5; k++) {
-      const l = new THREE.Mesh(new THREE.PlaneGeometry(4, 1), leafM), ang = k / 5 * Math.PI * 2;
-      l.position.set(x + Math.cos(ang) * 1.8, h - 0.3, z + Math.sin(ang) * 1.8); l.rotation.set(-Math.PI / 2 + 0.4, 0, -ang); world.add(l);
-    }
+    const a = i / 18 * Math.PI * 2 + rand(-0.1, 0.1), r = rand(38, 50), x = Math.cos(a) * r, z = Math.sin(a) * r, h = rand(12.5, 16.5);
+    put(new THREE.CylinderGeometry(0.2, 0.36, h, 9), trunkM, x, h / 2, z); put(heads[i % 3], leafM, x, h - 0.1, z).rotation.y = rand(0, 6);
   }
-  return { sky: 0xf2d6a2, fog: [45, 125],
+  const jarG = new THREE.LatheGeometry([[0, 0], [0.2, 0], [0.33, 0.25], [0.34, 0.45], [0.2, 0.72], [0.15, 0.8], [0.21, 0.88], [0.15, 0.88]].map(p => new THREE.Vector2(...p)), 14), jar = surface('du_jar', 'mud', { tile: 1.2, tint: 0xd98f66 });
+  for (const [x, z, s] of [[-4.45, -26.2, 1], [4.45, -25.4, 0.9], [-20.55, -20.3, 1], [23.5, -2.6, 1], [23.5, 2.4, 0.85], [-3.6, 20.5, 1], [5, 19.5, 0.9], [-24.5, 0.3, 1]]) put(jarG, jar, x, 0, z, s);
+  for (const [x, z, dx, dz] of [[-4.8, -22.6, 1, 0], [4.8, -28.9, -1, 0], [-20.8, -24, 1, 0], [23.8, -1.6, -1, 0], [23.8, 1.6, -1, 0], [-9, 20.8, 0, -1], [6.8, 19.8, 0, -1]]) wallLamp(x, z, 2.95, dx, dz);
+  dress();
+  return { sky: 0xf2d6a2, fog: [45, 125], look: 'dunes',
     spawns: [[-30.5, -16], [-19, -24], [-27, -22.5], [-20, -9], [-28.5, -4], [-22, 6], [-29, 15], [-24, 29], [-27, 21.5],
       [0, -30], [-8, -27], [8.5, -26], [-4, -16], [0, 0], [-8.5, -5], [9, 4], [-7.5, 23.5], [8, 26], [0, 14],
       [23, -30], [29.5, -28], [21, -8], [27, 0], [23.5, 14], [28, 22], [21, 28.5]] };

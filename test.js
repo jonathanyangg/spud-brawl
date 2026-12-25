@@ -708,6 +708,7 @@ if (chromium) {
   const browser = await chromium.launch();
   const page = async (port, opts = {}) => {
     const ctx = await browser.newContext({ reducedMotion: 'reduce', locale: 'en-US', ...opts }), pg = await ctx.newPage();
+    await ctx.addInitScript(() => { if (location.protocol === 'http:' && !localStorage.getItem('spudbrawl')) localStorage.setItem('spudbrawl', JSON.stringify({ quality: 'low' })); }); // these check behaviour; the full graphics are slow to draw without a graphics card
     pg.errors = []; pg.on('pageerror', e => pg.errors.push(e.message));
     pg.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) pg.errors.push(m.text()); });
     return pg;
@@ -735,6 +736,7 @@ if (chromium) {
     await pg.click('#playBtn'); await pg.waitForFunction(() => window.__spud.state !== 'menu');
     assert.deepEqual(pg.errors, [], 'no page errors');
     console.log('browser (accounts off) ok');
+    await pg.context().close(); // don't leave its match running behind the checks below
 
     // accounts on (mock Supabase): magic link, balance, spin, buy, sign out
     const b = await page(AP);

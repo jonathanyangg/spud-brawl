@@ -46,6 +46,7 @@ import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
+import { LOOKS } from './looks.js';
 import { detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
@@ -1630,20 +1631,26 @@ function updateSnow(dt) {
   }
   _snowAt.copy(c); snow.position.copy(c); snowGeo.attributes.position.needsUpdate = true;
 }
-// How the world is lit. 'day' is the realistic light of the upgraded maps: a photographed sky that also lights things from
-// all round, a warmer, stronger sun, and filmic (ACES) tones. The other maps keep the older look until they're upgraded
-const hemi = scene.children.find(o => o.isHemisphereLight), skies = new Map();
-export function setLook(look) {
-  const day = look === 'day'; scene.userData.look = look;
-  renderer.toneMapping = day ? THREE.ACESFilmicToneMapping : R128_TONE; renderer.toneMappingExposure = day ? 1.0 : 1.1;
-  hemi.intensity = day ? 1.35 : FILL; sun.intensity = day ? 3.7 : SUN; sun.color.setHex(day ? 0xfff0d9 : 0xffeed8); sun.shadow.normalBias = day ? 0.03 : 0; sun.shadow.radius = day ? 1.6 : 1;
-  scene.environment = null; if (!day) return;
-  scene.background = new THREE.Color(0xb4c4d2); scene.fog = new THREE.Fog(0xb9c6d0, 40, 190);
-  const use = s => { if (scene.userData.look === 'day') { scene.background = s.bg; scene.backgroundRotation.y = 0.12; scene.environment = Q.maps ? s.env : null; hemi.intensity = Q.maps ? 1.35 : 3.1; scene.environmentRotation.y = 0.12; scene.environmentIntensity = 1.15; scene.backgroundIntensity = 0.92; } };
-  if (skies.has('day')) return use(skies.get('day'));
-  new THREE.TextureLoader().load('/textures/sky.v1.webp', t => {
+// How the world is lit: each realistic map names one of looks.js. A map without one keeps the older look
+const hemi = scene.children.find(o => o.isHemisphereLight), skies = new Map(), SUN_AT = new V3(25, 42, 15);
+export function setLook(name) {
+  const L = LOOKS[name]; scene.userData.look = name;
+  renderer.toneMapping = L ? THREE.ACESFilmicToneMapping : R128_TONE; renderer.toneMappingExposure = L ? L.exposure : 1.1;
+  hemi.intensity = L ? L.hemi : FILL; sun.intensity = L ? L.sun : SUN; sun.color.setHex(L ? L.color : 0xffeed8); sun.shadow.normalBias = L ? 0.03 : 0; sun.shadow.radius = L ? 1.6 : 1;
+  if (L) { const [a, e] = L.light; SUN_AT.set(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(51); } else SUN_AT.set(25, 42, 15);
+  scene.environment = null; if (!L) return;
+  scene.background = new THREE.Color(L.haze); scene.fog = new THREE.Fog(L.haze, ...L.fog);
+  const use = s => {
+    if (scene.userData.look !== name) return;
+    scene.background = s.bg; scene.environment = Q.maps ? s.env : null; scene.environmentIntensity = L.env; scene.backgroundIntensity = 0.92; if (!Q.maps) hemi.intensity = L.hemi * 2.3;
+    scene.backgroundRotation.y = scene.environmentRotation.y = (L.at - 0.5) * Math.PI * 2 - L.light[0]; // the sky's sun where the light comes from
+  };
+  if (skies.has(L.sky)) return use(skies.get(L.sky));
+  new THREE.TextureLoader().load(`/textures/${L.sky}.v1.webp`, t => {
+    if (skies.has(L.sky)) return use(skies.get(L.sky));
+    for (const [k, o] of skies) { o.bg.dispose(); o.rt.dispose(); skies.delete(k); } // one sky at a time: they're big
     t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
-    const pm = new THREE.PMREMGenerator(renderer), s = { bg: t, env: pm.fromEquirectangular(t).texture }; pm.dispose(); skies.set('day', s); use(s);
+    const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t), s = { bg: t, rt, env: rt.texture }; pm.dispose(); skies.set(L.sky, s); use(s);
   });
 }
 export function setMap(name) {
@@ -1841,8 +1848,8 @@ export function tick(t) {
   if (mode === 'online') netSend(false);
 
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)
-  if (LIMIT > 40) { const sx = Math.round(camera.position.x / 4) * 4, sz = Math.round(camera.position.z / 4) * 4; sun.position.set(sx + 25, 42, sz + 15); sun.target.position.set(sx, 0, sz); }
-  else { sun.position.set(25, 42, 15); sun.target.position.set(0, 0, 0); }
+  if (LIMIT > 40) { const sx = Math.round(camera.position.x / 4) * 4, sz = Math.round(camera.position.z / 4) * 4; sun.position.copy(SUN_AT); sun.position.x += sx; sun.position.z += sz; sun.target.position.set(sx, 0, sz); }
+  else { sun.position.copy(SUN_AT); sun.target.position.set(0, 0, 0); }
   if (Q.every > 1 && frameNo++ % Q.every === 0) renderer.shadowMap.needsUpdate = true;
   renderer.info.reset(); renderer.clear();
   if (state === 'lobby') { LB.cam.aspect = camera.aspect; LB.cam.updateProjectionMatrix(); renderer.render(LB.scene, LB.cam); }
