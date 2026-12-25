@@ -1,4 +1,4 @@
-// Spud Brawl: a free-for-all arena shooter. three.js is loaded as a global by index.html.
+// Spud Brawl: an arena shooter. The game itself: rendering, physics, combat, loot, matches and the main loop.
 import * as THREE from 'three';
 import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
 import {
