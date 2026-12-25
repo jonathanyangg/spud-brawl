@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥔</text></svg>">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bungee&family=Oswald:wght@500;600;700&family=Rubik:wght@400;500;700;800&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&family=Rubik:wght@800&display=swap">
 <link rel="stylesheet" href="style.css">
 <!-- three.js as ES modules, served by our own server from node_modules (server.js fills in the pinned version) -->
 <script type="importmap">{ "imports": { "three": "/vendor/three@VERSION/build/three.module.js", "three/addons/": "/vendor/three@VERSION/examples/jsm/" } }</script>
@@ -45,6 +45,7 @@
     <div id="useBar" hidden><b id="useName">Bandage</b><span><i id="useFill"></i></span></div>
     <div id="pings"></div>
     <canvas id="minimap" width="360" height="360" hidden aria-label="Map"></canvas>
+    <div id="mmRing" aria-hidden="true"><i></i><b class="n">N</b><b class="e">E</b><b class="s">S</b><b class="w">W</b></div>
     <div id="toast"></div>
     <div id="xpPop" aria-hidden="true"></div>
     <div id="medals" aria-live="polite"></div>
@@ -324,9 +325,9 @@
           <li><span>Gloves</span> <a href="https://skfb.ly/6TICP" target="_blank" rel="noopener">bobeer</a></li>
           <li><span>Boots</span> <a href="https://blendswap.com/blend/18191" target="_blank" rel="noopener">Albin</a></li>
         </ul>
+        <p>We changed the model: the rifle and eyelashes were removed, the shapes simplified, the goggles partly rebuilt, labels painted out, the camouflage replaced with our own uniforms, team colours added, and the files compressed. The artists haven&rsquo;t endorsed Spud Brawl.</p>
         <h3>Surfaces and sky</h3>
         <p>Photo-scanned surfaces and the skies are from <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0).</p>
-        <p>We changed the model: the rifle and eyelashes were removed, the shapes simplified, the goggles partly rebuilt, labels painted out, the camouflage replaced with our own uniforms, team colours added, and the files compressed. The artists haven&rsquo;t endorsed Spud Brawl.</p>
         <h3>Engine</h3>
         <p><a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>, MIT licence.</p>
       </div>
