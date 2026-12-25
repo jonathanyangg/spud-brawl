@@ -12,7 +12,7 @@ const span = (k, a, b) => smooth(clamp((k - a) / (b - a), 0, 1)); // 0 before a,
 const eul = new THREE.Euler(), quat = (x, y, z) => new THREE.Quaternion().setFromEuler(eul.set(x, y, z, 'YXZ'));
 export const SMG = 0, SHOTGUN = 1, SNIPER = 2, AR = 3, RPG = 4, KNIFE = 5;
 
-export const vm = { root: new THREE.Group(), kick: 0, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, bob: 0, ads: 0, spr: 0, id: SMG };
+export const vm = { root: new THREE.Group(), kick: 0, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, bob: 0, ads: 0, spr: 0, id: -1 };
 // where the firing hand is when not aiming, and how far the eye is behind the sight when aiming
 const HIP = [[0.105, -0.165, -0.3], [0.11, -0.15, -0.3], [0.115, -0.165, -0.31], [0.11, -0.17, -0.31], [0.17, -0.17, -0.3], [0.15, -0.16, -0.36]], RELIEF = [0.17, 0.13, 0.1, 0.17, 0.15, 0];
 
@@ -111,12 +111,12 @@ export function poseVM(s) {
   p.x += (vm.swayX * 0.8 + Math.sin(vm.bob) * 0.0085 * sp) * hip - spr * 0.05; p.y += (vm.swayY * 0.8 - Math.abs(Math.cos(vm.bob)) * 0.0085 * sp) * hip - sw - spr * 0.03 + breath; p.z += kick * 0.045;
   const slash = knife ? Math.sin(Math.PI * Math.sqrt(1 - clamp(vm.kick, 0, 1))) * (vm.kick > 0 ? 1 : 0) : 0;
   const r = knife ? quat(0.75 - slash * 0.95 - spr * 0.3, 0.42 + slash * 0.75, 0.12 + slash * 0.5) : quat(kick * 0.11 + sw * 1.2 + breath * 2 - vm.swayY * 0.6 * hip, -vm.swayX * 0.9 * hip + 0.02 * hip, -vm.swayX * 0.8 * hip);
-  if (knife) p.add(V(-slash * 0.16, slash * 0.07, -slash * 0.2));
-  else { r.multiply(quat(-0.24 * spr, 0.72 * spr, 0.32 * spr)); if (rl) { r.multiply(quat(...RELOAD_TILT[s.id].map(v => v * rl))); p.add(V(-0.035, 0.035, -0.02).multiplyScalar(rl)); } }
+  if (knife) p.add(V(-slash * 0.15, slash * 0.05, -slash * 0.08));
+  else { r.multiply(quat(-0.24 * spr, 0.72 * spr, 0.32 * spr)); if (rl) { r.multiply(quat(...RELOAD_TILT[s.id].map(v => v * rl))); p.add((s.id === RPG ? V(0.02, -0.01, 0.2) : V(-0.035, 0.035, -0.02)).multiplyScalar(rl)); } }
   vm.root.quaternion.copy(r); vm.root.updateMatrix();
 
   // the hands and the moving parts
-  let R = knife ? hand(V(0, 0, 0), V(0.05, -1, -0.12), V(-1, -0.05, 0), 'fist') : TRIGGER, L = knife ? null : hand(G.left.clone().add(V(0, -0.012, 0)), V(0.62, 0.3, -0.75), V(0.1, 1, 0.1), 'guard');
+  let R = knife ? hand(V(0, 0, 0), V(0.05, -1, -0.12), V(-1, -0.05, 0), 'fist') : TRIGGER, L = knife ? null : hand(G.left.clone().add(V(-0.012, -0.006, 0)), V(0.72, 0.12, -0.68), V(0.3, 1, 0.1), 'guard');
   u.mag.position.set(0, 0, 0); u.mag.visible = s.id !== RPG || s.ammo > 0 || k > 0.3; u.pump.position.set(0, 0, 0); u.pump.rotation.set(0, 0, 0); shell.visible = false;
   const t = s.shot;
   if (s.id === SHOTGUN) { const c = k ? (k > 0.84 ? Math.sin(Math.PI * clamp((k - 0.86) / 0.13, 0, 1)) : 0) : t > 0.16 && t < 0.62 ? Math.sin(Math.PI * (t - 0.16) / 0.46) : 0; u.pump.position.z = c * 0.085; L.p.z += c * 0.085; }
@@ -130,14 +130,14 @@ export function poseVM(s) {
       if (k > 0.84) L.p.z += u.pump.position.z;
       shell.visible = k > 0.1 && k < 0.82 && f < 0.6; shell.position.copy(L.p).add(V(0.02, 0.03, -0.045));
     } else if (s.id === RPG) { // the next rocket, up from the left and back into the tube
-      const at = G.mag ? u.magAt : V(), hold = hand(at.clone().add(V(-0.01, -0.05, 0.02)), V(0.7, 0.2, -0.6), V(0.15, 1, 0), 'mag'), d = k < 0.34 ? null : V(0, -0.02, -0.3).lerp(V(-0.12, -0.42, -0.05), 1 - span(k, 0.34, 0.56)).multiplyScalar(1 - span(k, 0.6, 0.76));
+      const at = G.mag ? u.magAt : V(), hold = hand(V(at.x - 0.01, at.y - 0.05, at.z + 0.12), V(0.7, 0.2, -0.6), V(0.15, 1, 0), 'mag'), d = k < 0.34 ? null : V(0, -0.01, -0.13).lerp(V(-0.12, -0.42, -0.05), 1 - span(k, 0.34, 0.56)).multiplyScalar(1 - span(k, 0.6, 0.76));
       L = along([[0, rest], [0.3, shift(hold, -0.12, -0.42, -0.05)], [0.34, shift(hold, -0.12, -0.42, -0.05)]], k); if (d) { u.mag.position.copy(d); L = shift(hold, d.x, d.y, d.z); } if (k > 0.78) L = along([[0.78, hold], [0.96, rest]], k);
     } else { // out with the magazine, in with a new one, then the bolt
       const m = u.magAt, grab = hand(V(m.x - 0.03, m.y - 0.035, m.z + 0.004), V(0.12, 0.12, -1), V(1, 0.05, 0.12), 'mag'), down = V(-0.09, -0.34, 0.12), low = V(0.004, -0.13, 0.012);
       const off = k < 0.17 ? V() : k < 0.32 ? low.clone().multiplyScalar(span(k, 0.17, 0.24)).lerp(down, span(k, 0.23, 0.32)) : k < 0.56 ? down.clone().lerp(low, span(k, 0.38, 0.5)) : low.clone().multiplyScalar(1 - span(k, 0.56, 0.62));
       u.mag.position.copy(off); L = k < 0.17 ? along([[0, rest], [0.12, grab]], k) : shift(grab, off.x, off.y + 0.012 * Math.sin(Math.PI * clamp((k - 0.62) / 0.05, 0, 1)), off.z);
       if (s.id === SNIPER) { if (k > 0.66) L = along([[0.66, grab], [0.8, rest]], k); }
-      else if (k > 0.66) { const ch = s.id === AR ? hand(V(-0.035, 0.108, 0.075), V(0.85, -0.1, -0.5), V(0.15, -0.9, -0.3), 'pinch') : hand(V(-0.058, 0.066, -0.02), V(0.2, 0.25, -1), V(0.9, 0, -0.3), 'pinch'), z = 0.055 * span(k, 0.77, 0.82) * (1 - span(k, 0.835, 0.85)); u.pump.position.z = z; L = along([[0.66, grab], [0.77, ch], [0.82, shift(ch, 0, 0, 0.055)], [0.85, shift(ch, -0.02, 0.01, 0.07)], [1, rest]], k); }
+      else if (k > 0.66) { const ch = s.id === AR ? hand(V(-0.052, 0.045, -0.05), V(0.25, 0.3, -0.95), V(1, 0.1, 0.2), 'guard') /* a slap on the bolt catch, on the left of the receiver */ : hand(V(-0.058, 0.066, -0.02), V(0.2, 0.25, -1), V(0.9, 0, -0.3), 'pinch'), z = (s.id === AR ? 0 : 0.055) * span(k, 0.77, 0.82) * (1 - span(k, 0.835, 0.85)); u.pump.position.z = z; L = along([[0.66, grab], [0.77, ch], [0.82, s.id === AR ? shift(ch, 0.014, 0, 0) : shift(ch, 0, 0, 0.055)], [0.85, s.id === AR ? shift(ch, -0.03, 0, 0) : shift(ch, -0.02, 0.01, 0.07)], [1, rest]], k); }
     }
   }
   if (s.id === SNIPER) { // the bolt: up, back, forward, down, with the right hand
@@ -156,7 +156,7 @@ export function poseVM(s) {
   }
   // the flash
   const on = s.now < vm.flashUntil; flash.root.visible = on; flash.light.intensity = on ? 2.2 : 0;
-  if (on) { flash.root.position.copy(u.muzzle).applyMatrix4(vm.root.matrix); flash.root.quaternion.copy(r); const z = s.id === SMG ? 0.13 : s.id === AR ? 0.16 : 0.26, w = Math.random(); flash.root.scale.setScalar(z * (0.8 + w * 0.5)); flash.root.children[0].rotation.z = w * 6.28; }
+  if (on) { flash.root.position.copy(u.muzzle).applyMatrix4(vm.root.matrix); flash.root.quaternion.copy(r); const z = s.id === SMG ? 0.22 : s.id === AR ? 0.28 : 0.42, w = Math.random(); flash.root.scale.setScalar(z * (0.8 + w * 0.5)); flash.root.children[0].rotation.z = w * 6.28; }
 }
 // healing: u { type, start, end }
 const UP = V(0, 1, 0);
@@ -167,7 +167,7 @@ export function poseHeal(u, now, dt) {
   if (med) {
     healVM.medkit.position.set(0, -0.19 + y, -0.42); healVM.medkit.rotation.set(0.42, 0, Math.sin(now * 2.2) * 0.02); healVM.lid.rotation.x = -span(t, 0.2, 0.6) * 1.95;
     const w = Math.max(0, Math.sin(now * 5)) * (k > 0.12 ? 1 : 0); // the right hand goes in and out of it
-    L = { p: V(-0.128, -0.215 + y, -0.4), f: V(0.35, 0.25, -0.9), n: V(1, 0.25, 0), fingers: 'mag' }; R = { p: V(mix(0.135, 0.045, w), -0.2 + 0.055 * w + y, -0.4), f: V(-0.45, mix(0.1, -0.6, w), -0.8), n: V(-1, mix(0.15, -0.6, w), 0), fingers: w > 0.3 ? 'pinch' : 'mag' };
+    L = { p: V(-0.15, -0.222 + y, -0.4), f: V(0.35, 0.25, -0.9), n: V(1, 0.25, 0), fingers: 'mag' }; R = { p: V(mix(0.135, 0.045, w), -0.19 + 0.09 * w + y, -0.4), f: V(-0.45, mix(0.1, -0.6, w), -0.8), n: V(-1, mix(0.15, -0.6, w), 0), fingers: w > 0.3 ? 'pinch' : 'mag' };
   } else {
     const a = now * 7.5, wrist = V(0.075, -0.1 + y, -0.36), dir = V(0.9, 0.3, -0.22).normalize(), c = wrist.clone().addScaledVector(dir, -0.17 + k * 0.08), e1 = V(0, 1, 0).addScaledVector(dir, -dir.y).normalize(), e2 = dir.clone().cross(e1);
     L = { p: wrist, f: dir, n: V(-0.1, -0.35, -1), fingers: 'fist' }; const o = c.clone().addScaledVector(e1, Math.cos(a) * 0.088).addScaledVector(e2, Math.sin(a) * 0.088); // the roll goes round the forearm
@@ -176,7 +176,7 @@ export function poseHeal(u, now, dt) {
     const len = 0.03 + k * 0.1; healVM.wrap.scale.set(1, len, 1); healVM.wrap.position.copy(wrist).addScaledVector(dir, -0.2 + len / 2);
     const on = c.clone().addScaledVector(o.clone().sub(c).normalize(), 0.048); healVM.strip.position.copy(o).add(on).multiplyScalar(0.5); healVM.strip.scale.y = o.distanceTo(on); healVM.strip.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(dir, o.clone().sub(c).normalize(), dir.clone().cross(o.clone().sub(c).normalize())));
   }
-  if (A) { A.root.visible = true; A.pose({ R, L, Rpole: V(0.75, -0.8, 0.3), Lpole: med ? V(-0.7, -0.9, 0.2) : V(-0.9, -0.5, 0.35), dt }); }
+  if (A) { A.root.visible = true; A.pose({ R, L, Rpole: med ? V(0.75, -0.8, 0.3) : V(1, -0.25, 0.1), Lpole: med ? V(-0.7, -0.9, 0.2) : V(-0.9, -0.5, 0.35), dt }); }
 }
 // how the gun leans over while you reload it: [nose up, turned in, rolled], so you see what your hand is doing
 const RELOAD_TILT = [[0.2, 0.28, -0.42], [0.18, 0.3, -0.75], [0.16, 0.24, -0.4], [0.2, 0.28, -0.42], [-0.05, 0.2, -0.1], [0, 0, 0]];

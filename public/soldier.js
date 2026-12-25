@@ -37,7 +37,7 @@ function readRest(gltf) {
     for (const f of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb']) for (const n of [1, 2, 3]) {
       const name = `${side}Hand${f}${n}`, b = bones[name]; if (!b) continue;
       const a = f === 'Thumb' ? how.thumb * [0.5, 0.6, 0.5][n - 1] : (f === 'Index' && how.trigger !== undefined ? how.trigger : how.curl) * [0.85, 1.25, 0.8][n - 1];
-      const axis = f === 'Thumb' ? V(0, -s, 0.5 * s).normalize() : Z.clone().multiplyScalar(s), d = new THREE.Quaternion().setFromAxisAngle(axis, a);
+      const axis = f === 'Thumb' ? (n === 1 ? V(-0.75, 0.65 * s, 0) : V(-0.25, 0.95 * s, 0)).normalize() /* across the palm, then along the fingers */ : Z.clone().multiplyScalar(s), d = new THREE.Quaternion().setFromAxisAngle(axis, a);
       out.push([name, b.lq.clone().multiply(b.q.clone().invert().multiply(d).multiply(b.q))]);
     }
     return out;
@@ -296,11 +296,11 @@ export function fallenCopy(g, make) {
 }
 
 // ---------- first person: just the arms, in the camera's space (see viewmodel.js) ----------
-const FP_FINGERS = { trigger: { curl: 1.15, trigger: 0.5, thumb: 0.9 }, guard: { curl: 0.85, thumb: 0.35 }, mag: { curl: 0.8, thumb: 0.6 }, pinch: { curl: 0.75, thumb: 0.8 }, fist: { curl: 1.35, thumb: 1.1 } };
+const FP_FINGERS = { trigger: { curl: 1.15, trigger: 0.5, thumb: 0.9 }, guard: { curl: 1.0, thumb: 0.45 }, mag: { curl: 0.8, thumb: 0.6 }, pinch: { curl: 0.75, thumb: 0.8 }, fist: { curl: 1.35, thumb: 1.1 } };
 export function makeArms() {
   if (!R?.arms) return null;
   const root = R.arms, bones = {}, look = { team: new THREE.Color(), skinTone: new THREE.Color(1, 1, 1) }, fingers = {}; let mat = null;
-  root.traverse(o => { if (o.isBone) bones[boneName(o.name)] = o; if (o.isSkinnedMesh) { o.material = mat ||= skinMaterial(o.material, look); o.frustumCulled = false; } });
+  root.traverse(o => { if (o.isBone) bones[boneName(o.name)] = o; if (o.isSkinnedMesh) { if (!mat) { mat = skinMaterial(o.material, look); mat.color.setScalar(0.48); } o.material = mat; o.frustumCulled = false; } });
   for (const k in FP_FINGERS) fingers[k] = { Right: R.curl('Right', FP_FINGERS[k]), Left: R.curl('Left', FP_FINGERS[k]) };
   const reach = (R.upper + R.fore) * 0.93, I = new THREE.Quaternion();
   return {

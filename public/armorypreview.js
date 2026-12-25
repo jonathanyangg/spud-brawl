@@ -1,6 +1,6 @@
 // The Armory's preview shows only what the open tab changes: the soldier alone on the Soldier tab, the gun alone on a
 // weapon tab, and on the Loadout tab the soldier holding your first weapon, so you see each change as you make it.
-// The gun is the first-person model itself, borrowed from the view model while the Armory is open (hands hidden),
+// The gun is the first-person model itself, borrowed from the view model while the Armory is open,
 // so it always matches what you'll hold. It has its own small renderer; it turns slowly, and you can drag it round.
 import * as THREE from 'three';
 import { r128Lights } from './look.js';
@@ -54,12 +54,7 @@ function borrow(wi) {
   giveBack();
   const g = vmGun(wi); if (!g) return;
   P.home = { parent: g.parent, pos: g.position.clone(), rot: g.rotation.clone(), scale: g.scale.clone(), visible: g.visible };
-  g.traverse(m => {
-    if (!m.isMesh || !m.visible) return;
-    const hand = g.userData.sleeves.includes(m.material) || m.material.color.getHex() === GLOVE;
-    const beam = m.material.transparent && m.scale.z > 1; // the laser's beam: 3 m long
-    if (hand || beam) { m.visible = false; P.hidden.push(m); }
-  });
+  g.traverse(m => { if (m.userData.worn) { m.visible = false; P.hidden.push(m); } }); // the laser's beam and the sight's dot are only for looking down
   P.gun = g; P.wi = wi;
 }
 // put the gun on parent, its longest side `size` long, centred on `at`. Only the parts that show count (not the

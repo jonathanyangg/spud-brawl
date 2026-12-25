@@ -1,5 +1,6 @@
 // Spud Brawl: an arena shooter. The game itself: rendering, physics, combat, loot, matches and the main loop.
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
 import {
   ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
@@ -42,6 +43,7 @@ import {
 import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
+import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
@@ -114,9 +116,11 @@ scene.add(sun); scene.add(sun.target);
 // view-model scene (rendered on top so the gun never clips into walls)
 const vmScene = new THREE.Scene();
 const vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
-const [VM_FILL, VM_KEY] = r128Lights(0.95, 0.55);
+const VM_FILL = 0.75, VM_KEY = 2.5;
 vmScene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a40, VM_FILL));
 const vmLight = new THREE.DirectionalLight(0xffffff, VM_KEY); vmLight.position.set(1, 2, 1); vmScene.add(vmLight);
+{ const pm = new THREE.PMREMGenerator(renderer); vmScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; vmScene.environmentIntensity = 0.3; pm.dispose(); } // something for the metal to reflect
+initVM(vmScene);
 
 let sizeKey = '';
 function resize() {
@@ -998,160 +1002,14 @@ function flashBlast(pos, owner) {
 
 // ---------- first-person heal ----------
 // a bandage you wind round your arm, or a medkit you open and use, in place of the gun
-const healVM = { root: new THREE.Group(), bandage: new THREE.Group(), medkit: new THREE.Group() };
-{
-  const M = c => new THREE.MeshLambertMaterial({ color: c }), white = M(0xf4f1e8), red = M(0xd9452f), skin = M(0xe0b48a), sleeve = M(0x5d6b3a);
-  const bx = (g, m, w, h, d, x, y, z) => { const b = new THREE.Mesh(boxGeo, m); b.scale.set(w, h, d); b.position.set(x, y, z); g.add(b); return b; };
-  // bandage: the left forearm held across, a roll in the right hand going round it
-  const arm = new THREE.Group(); arm.rotation.set(0.15, 0, 1.25); healVM.bandage.add(arm);
-  bx(arm, sleeve, 0.11, 0.42, 0.11, 0, -0.08, 0); bx(arm, skin, 0.1, 0.24, 0.1, 0, 0.24, 0);
-  healVM.wrap = bx(arm, white, 0.115, 0.02, 0.115, 0, 0.18, 0); // the wound wrap grows as you go
-  healVM.roll = new THREE.Group(); healVM.bandage.add(healVM.roll);
-  const rl = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.07, 12), white); rl.rotation.z = Math.PI / 2; healVM.roll.add(rl);
-  bx(healVM.roll, skin, 0.07, 0.07, 0.1, 0.06, -0.05, 0.02);
-  // medkit: an open case held low in both hands
-  bx(healVM.medkit, white, 0.34, 0.16, 0.22, 0, 0, 0);
-  bx(healVM.medkit, red, 0.16, 0.012, 0.05, 0, 0.086, 0); bx(healVM.medkit, red, 0.05, 0.012, 0.16, 0, 0.086, 0);
-  healVM.lid = new THREE.Group(); healVM.lid.position.set(0, 0.08, -0.11); healVM.medkit.add(healVM.lid);
-  bx(healVM.lid, white, 0.34, 0.03, 0.22, 0, 0.015, 0.11);
-  for (const s of [-1, 1]) { bx(healVM.medkit, sleeve, 0.1, 0.1, 0.36, s * 0.2, -0.04, 0.2); bx(healVM.medkit, skin, 0.08, 0.08, 0.1, s * 0.19, -0.02, 0.02); }
-  healVM.root.add(healVM.bandage, healVM.medkit); healVM.root.scale.setScalar(0.6); healVM.root.visible = false; vmScene.add(healVM.root);
-}
-function poseHealVM(u) {
-  const t = now - u.start, k = clamp(t / (u.end - u.start), 0, 1);
-  const up = Math.min(1, t / 0.25) * Math.min(1, (u.end - now) / 0.2 + 0.3); // comes up, dips at the end
-  const med = u.type === 'medkit';
-  healVM.bandage.visible = !med; healVM.medkit.visible = med;
-  healVM.root.position.set(0.04, -0.5 + 0.24 * up + Math.sin(now * 3) * 0.006, -0.7);
-  if (med) {
-    healVM.root.rotation.set(0.5, 0, Math.sin(now * 2.2) * 0.05);
-    healVM.lid.rotation.x = -Math.min(1, t / 0.5) * 1.9; // open the case
-    healVM.medkit.position.y = Math.max(0, Math.sin(now * 9)) * 0.02 * (k > 0.15 ? 1 : 0); // working on it
-  } else {
-    healVM.root.rotation.set(0.25, 0, 0);
-    const a = now * 9; // the roll circles the forearm while the wrap grows along it
-    healVM.roll.position.set(-0.05 + k * 0.1 + Math.cos(a) * 0.09, 0.02 + Math.sin(a) * 0.07, -0.02 + Math.sin(a) * 0.05);
-    healVM.roll.rotation.x = a;
-    healVM.wrap.scale.y = 0.02 + k * 0.2; healVM.wrap.position.y = 0.17 - k * 0.1;
-  }
-}
-// ---------- first-person view model ----------
-export const vm = { root: new THREE.Group(), guns: [], kick: 0, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, bob: 0, ads: 0, spr: 0 };
-vmScene.add(vm.root);
-function part(g, w, h, d, x, y, z, color, rx = 0) {
-  const m = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color })); m.scale.set(w, h, d); m.position.set(x, y, z); m.rotation.x = rx; g.add(m); return m;
-}
-function cyl(g, r, l, x, y, z, color) {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, l, 12), new THREE.MeshLambertMaterial({ color })); m.rotation.x = Math.PI / 2; m.position.set(x, y, z); g.add(m); return m;
-}
-const SLEEVE = 0x4d5240;
-(function buildVM() {
-  const DARK = 0x2b2e33, BLACK = 0x1b1d20, TAN = 0x8b6a45, TAPE = 0xe5b02d;
-  const BLADE = 0xc9ced4;
-  const CAMO_ON = [DARK, 0x24272b, TAN, 0x3a3f36, 0x6b5a3e, BLADE]; // body colors that take the gun camo
-  // attachment meshes, toggled per loadout: ext (longer mag), sup (suppressor), laser (box + beam), fast (taped mag)
-  const beamM = new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.45, depthWrite: false });
-  const attach = (g, o) => {
-    const grp = {};
-    for (const k of ['ext', 'sup', 'laser', 'fast']) { grp[k] = new THREE.Group(); g.add(grp[k]); }
-    part(grp.ext, ...o.ext, BLACK, o.extR || 0);
-    cyl(grp.sup, 0.042, 0.22, 0, o.supY, o.supZ, 0x3a3e44); cyl(grp.sup, 0.045, 0.02, 0, o.supY, o.supZ + 0.1, 0x5c6168);
-    const [lx, ly, lz] = o.laser;
-    part(grp.laser, 0.03, 0.035, 0.08, lx, ly, lz, BLACK); part(grp.laser, 0.012, 0.012, 0.004, lx, ly, lz - 0.041, 0xff4040);
-    const beam = new THREE.Mesh(boxGeo, beamM); beam.scale.set(0.004, 0.004, 3); beam.position.set(lx, ly, lz - 1.54); grp.laser.add(beam);
-    part(grp.fast, ...o.fast, TAPE, o.extR || 0);
-    g.userData.att = grp; g.userData.supMuzzle = new V3(0, o.supY, o.supZ - 0.12);
-  };
-  const finish = (g, muzzle, sightY, o) => {
-    const camoMats = [], sleeves = [];
-    g.traverse(m => { if (!m.isMesh) return; const c = m.material.color.getHex(); if (CAMO_ON.includes(c)) camoMats.push(m.material); else if (c === SLEEVE) sleeves.push(m.material); });
-    Object.assign(g.userData, { camoMats, sleeves, baseMuzzle: muzzle, muzzle, sightY, att: {} });
-    if (o) attach(g, o); // RPG and knife take no attachments
-    vm.guns.push(g);
-  };
-  // gloved hands and sleeves; leftZ is where the support hand holds the gun
-  const hands = (g, leftZ) => {
-    part(g, 0.1, 0.1, 0.34, 0.02, -0.14, 0.2, SLEEVE, -0.25); part(g, 0.08, 0.09, 0.1, 0, -0.1, 0.06, 0x2f2b25);
-    part(g, 0.1, 0.1, 0.3, -0.09, -0.1, leftZ + 0.15, SLEEVE, -0.2); part(g, 0.09, 0.08, 0.1, -0.02, -0.06, leftZ, 0x2f2b25);
-  };
-  // SMG with a red-dot sight
-  let g = new THREE.Group();
-  part(g, 0.08, 0.1, 0.38, 0, 0, -0.12, DARK); part(g, 0.06, 0.07, 0.16, 0, -0.005, -0.38, 0x24272b); cyl(g, 0.018, 0.12, 0, 0.01, -0.5, BLACK);
-  part(g, 0.05, 0.2, 0.07, 0, -0.14, -0.16, BLACK, 0.12); part(g, 0.05, 0.13, 0.06, 0, -0.1, 0, BLACK, -0.3); part(g, 0.05, 0.07, 0.2, 0, -0.01, 0.14, DARK);
-  // red-dot: an open frame you look through, with the dot floating in the middle
-  part(g, 0.05, 0.02, 0.09, 0, 0.06, -0.12, BLACK);
-  for (const x of [-0.024, 0.024]) part(g, 0.008, 0.05, 0.012, x, 0.09, -0.15, BLACK);
-  part(g, 0.056, 0.008, 0.012, 0, 0.115, -0.15, BLACK);
-  const dot = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0xff2a2a })); dot.scale.setScalar(0.005); dot.position.set(0, 0.09, -0.15); g.add(dot);
-  hands(g, -0.36);
-  finish(g, new V3(0, 0.01, -0.57), 0.09, { ext: [0.05, 0.12, 0.07, 0, -0.29, -0.18], extR: 0.12, supY: 0.01, supZ: -0.67,
-    laser: [0.05, -0.03, -0.36], fast: [0.058, 0.035, 0.078, 0, -0.17, -0.163] });
-  // pump shotgun
-  g = new THREE.Group();
-  part(g, 0.09, 0.11, 0.34, 0, 0, -0.02, DARK); cyl(g, 0.025, 0.6, 0, 0.03, -0.45, BLACK); cyl(g, 0.022, 0.5, 0, -0.025, -0.4, 0x22252a);
-  part(g, 0.08, 0.07, 0.18, 0, -0.025, -0.36, TAN); part(g, 0.07, 0.12, 0.26, 0, -0.05, 0.27, TAN, 0.15); part(g, 0.05, 0.12, 0.06, 0, -0.1, 0.08, TAN, -0.3);
-  part(g, 0.015, 0.02, 0.015, 0, 0.06, -0.73, 0xdddddd);
-  hands(g, -0.36);
-  finish(g, new V3(0, 0.03, -0.76), 0.07, { ext: [0.044, 0.044, 0.1, 0, -0.025, -0.7], supY: 0.03, supZ: -0.86,
-    laser: [0.055, 0.0, -0.5], fast: [0.054, 0.054, 0.03, 0, -0.025, -0.56] });
-  // bolt-action sniper with a long scope
-  g = new THREE.Group();
-  part(g, 0.08, 0.1, 0.4, 0, 0, -0.05, 0x3a3f36); cyl(g, 0.02, 0.6, 0, 0.015, -0.55, BLACK); part(g, 0.08, 0.14, 0.34, 0, -0.04, 0.28, 0x6b5a3e);
-  part(g, 0.05, 0.12, 0.06, 0, -0.1, 0.06, 0x6b5a3e, -0.3); part(g, 0.05, 0.1, 0.08, 0, -0.09, -0.12, BLACK);
-  cyl(g, 0.035, 0.32, 0, 0.1, -0.08, BLACK); cyl(g, 0.045, 0.04, 0, 0.1, -0.25, BLACK); cyl(g, 0.042, 0.04, 0, 0.1, 0.07, BLACK);
-  part(g, 0.02, 0.02, 0.07, 0.06, 0.02, 0.02, 0x888888);
-  hands(g, -0.3);
-  finish(g, new V3(0, 0.015, -0.86), 0.1, { ext: [0.05, 0.08, 0.08, 0, -0.18, -0.12], supY: 0.015, supZ: -0.96,
-    laser: [0.05, -0.01, -0.4], fast: [0.056, 0.03, 0.086, 0, -0.1, -0.12] });
-  // assault rifle with a holo sight
-  g = new THREE.Group();
-  part(g, 0.075, 0.1, 0.46, 0, 0, -0.14, DARK); part(g, 0.065, 0.075, 0.22, 0, -0.005, -0.46, 0x3a3f36); cyl(g, 0.016, 0.16, 0, 0.01, -0.64, BLACK);
-  part(g, 0.05, 0.2, 0.08, 0, -0.15, -0.2, BLACK, 0.22); part(g, 0.05, 0.13, 0.06, 0, -0.1, -0.02, BLACK, -0.3); part(g, 0.06, 0.1, 0.24, 0, -0.02, 0.18, 0x3a3f36);
-  part(g, 0.05, 0.02, 0.09, 0, 0.06, -0.16, BLACK);
-  for (const x of [-0.024, 0.024]) part(g, 0.008, 0.05, 0.012, x, 0.09, -0.19, BLACK);
-  part(g, 0.056, 0.008, 0.012, 0, 0.115, -0.19, BLACK);
-  const dot2 = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0x2aff6a })); dot2.scale.setScalar(0.005); dot2.position.set(0, 0.09, -0.19); g.add(dot2);
-  hands(g, -0.44);
-  finish(g, new V3(0, 0.01, -0.73), 0.09, { ext: [0.05, 0.12, 0.08, 0, -0.3, -0.22], extR: 0.22, supY: 0.01, supZ: -0.83,
-    laser: [0.05, -0.02, -0.46], fast: [0.058, 0.035, 0.088, 0, -0.19, -0.205] });
-  // RPG: launch tube with the warhead loaded
-  g = new THREE.Group();
-  cyl(g, 0.055, 1.0, 0, 0.02, -0.2, 0x3a3f36); cyl(g, 0.064, 0.08, 0, 0.02, 0.28, BLACK); cyl(g, 0.045, 0.12, 0, 0.02, -0.74, 0x6b5a3e);
-  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 10), new THREE.MeshLambertMaterial({ color: 0x6b5a3e })); tip.rotation.x = -Math.PI / 2; tip.position.set(0, 0.02, -0.9); g.add(tip);
-  part(g, 0.05, 0.13, 0.06, 0, -0.08, -0.05, BLACK, -0.2); part(g, 0.05, 0.12, 0.06, 0, -0.08, -0.35, BLACK, -0.2); part(g, 0.03, 0.05, 0.05, 0, 0.1, -0.3, BLACK);
-  hands(g, -0.36);
-  finish(g, new V3(0, 0.02, -1.0), 0.1, null);
-  // combat knife in the right hand
-  g = new THREE.Group();
-  part(g, 0.035, 0.05, 0.14, 0, 0, 0, BLACK); part(g, 0.06, 0.07, 0.015, 0, 0, -0.075, 0x555a60); part(g, 0.012, 0.05, 0.26, 0, 0.005, -0.21, BLADE);
-  part(g, 0.1, 0.1, 0.34, 0.02, -0.06, 0.22, SLEEVE, -0.25); part(g, 0.08, 0.09, 0.1, 0, -0.02, 0.04, 0x2f2b25);
-  g.rotation.set(0.25, 0.3, 0);
-  finish(g, new V3(0, 0, -0.34), 0, null);
-  vm.guns.forEach(gg => { gg.visible = false; vm.root.add(gg); });
-})();
-const flashMesh = new THREE.Mesh(new THREE.OctahedronGeometry(0.07), new THREE.MeshBasicMaterial({ color: 0xffd36b }));
-vm.root.add(flashMesh);
-const VM_BASE = new V3(0.2, -0.2, -0.5), VM_ADS = new V3(0, 0, -0.38); // ADS height comes from each gun's sightY
-vm.root.scale.setScalar(0.72);
+// ---------- first-person view model (viewmodel.js) ----------
 const curW = () => player.guns[player.weapon];
-const curVM = () => vm.guns[curW().id];
-export const vmGun = i => vm.guns[i]; // the Armory's preview borrows these
-export function refreshVM() { vm.guns.forEach((g, i) => g.visible = i === curW().id); }
-// dress the first-person guns: camo, uniform sleeves, attachment meshes
-export function dressVM() {
-  vm.guns.forEach((g, i) => {
-    const u = g.userData, w = player.guns.find(x => x.id === i);
-    u.camoMats.forEach(m => applyLook(m, prog.camo[i]));
-    u.sleeves.forEach(m => applyLook(m, prog.uniform));
-    for (const k in u.att) u.att[k].visible = prog.att[i].includes(k) && P.attachUnlocked(prog, k);
-    u.muzzle = w && w.sup && u.supMuzzle ? u.supMuzzle : u.baseMuzzle;
-  });
-}
+export { vm, vmGun };
+export function refreshVM() { showGun(curW().id); }
+// dress the first-person guns and sleeves: camo, uniform, attachments
+export function dressVM() { dressGuns(prog.camo, prog.uniform, (i, k) => prog.att[i].includes(k) && P.attachUnlocked(prog, k)); }
 function muzzlePos(e) {
-  if (e.isPlayer) {
-    const local = curVM().userData.muzzle.clone().multiplyScalar(0.72).add(vm.root.position);
-    camera.updateMatrixWorld(); return local.applyMatrix4(camera.matrixWorld);
-  }
+  if (e.isPlayer) { camera.updateMatrixWorld(); return muzzleLocal(camera.fov, vmCam.fov).applyMatrix4(camera.matrixWorld); }
   return muzzleOf(e);
 }
 
@@ -1938,27 +1796,9 @@ export function tick(t) {
   // view model
   const healing = state !== 'menu' && player.alive && !player.drop && !!player.useT;
   const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !(zoomed && camera.fov < 40));
-  vm.root.visible = !healing; healVM.root.visible = healing;
-  if (healing) poseHealVM(player.useT);
-  if (showVM && !healing) {
-    vm.kick = Math.max(0, vm.kick - dt * 7); vm.switchT = Math.max(0, vm.switchT - dt);
-    vm.swayX *= Math.pow(0.002, dt); vm.swayY *= Math.pow(0.002, dt);
-    const sp = Math.hypot(player.vel.x, player.vel.z) / 7.4;
-    vm.ads += ((zoomed ? 1 : 0) - vm.ads) * Math.min(1, dt * 14);
-    vm.spr += ((player.sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
-    VM_ADS.y = -curVM().userData.sightY * 0.72; // puts the sight on the screen center
-    const swing = curW().kind === 'melee' ? vm.kick : 0; // knife slash
-    const hip = 1 - vm.ads, base = _f.copy(VM_BASE).lerp(VM_ADS, vm.ads);
-    const rk = player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0, 1) : 0;
-    const rl = rk > 0 ? Math.sin(Math.PI * Math.min(1, rk * 1.15)) : 0; // down, hold, back up
-    const tap = rk > 0.45 && rk < 0.62 ? Math.sin((rk - 0.45) / 0.17 * Math.PI) : 0; // the mag slapping home
-    vm.root.position.set(base.x + (vm.swayX + Math.sin(vm.bob) * 0.012 * sp) * hip - vm.spr * 0.06,
-      base.y + (vm.swayY - Math.abs(Math.cos(vm.bob)) * 0.012 * sp) * hip - vm.switchT * 0.8 - vm.spr * 0.05 - rl * 0.13 + tap * 0.03,
-      base.z + vm.kick * 0.07 * (1 - 0.6 * vm.ads) - swing * 0.25);
-    vm.root.rotation.set(vm.kick * 0.18 * (1 - 0.6 * vm.ads) - vm.spr * 0.2 - swing * 1.1 + rl * 0.35 + tap * 0.08, vm.spr * 0.75 + swing * 0.7 + rl * 0.25, vm.spr * 0.3 + rl * 0.7);
-    flashMesh.visible = now < vm.flashUntil;
-    if (flashMesh.visible) { flashMesh.position.copy(curVM().userData.muzzle); flashMesh.rotation.set(rand(0, 3), rand(0, 3), rand(0, 3)); flashMesh.scale.setScalar(curW().id === 0 || curW().id === 3 ? 1 : 1.8); }
-  }
+  if (showVM && healing) poseHeal(player.useT, now, dt);
+  else if (showVM) poseVM({ dt, now, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
+    reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
   if (state !== 'menu' && state !== 'lobby') { updateHUD(dt); updateCodHud(); }
   updateSnow(dt);
   updatePings();
