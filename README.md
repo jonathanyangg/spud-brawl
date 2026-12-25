@@ -88,8 +88,9 @@ npm test         # progression + economy logic, pathfinding, relay, /api, headle
 node tools/mapcheck.mjs   # every map: spawns, stairs, jump pads, connected ground
 ```
 
-`npm test` runs the game in headless Chromium if Playwright is installed (skipped otherwise). three.js comes from
-cdnjs; where that host is blocked, point `THREE_JS` at a local r128 `three.min.js`.
+`npm test` runs the game in headless Chromium if Playwright is installed (skipped otherwise). three.js is an npm
+dependency (pinned in `package.json`): the server serves it from `node_modules` at `/vendor/three@<version>/` and fills
+that version into the import map in `index.html`, so no CDN is needed. Run `npm install` after changing its version.
 
 ## Layout
 
