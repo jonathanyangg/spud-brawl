@@ -140,6 +140,13 @@ function cullHidden({ size, half, centre, eps, dirs = 160, least = 4 }, target) 
   const keep = {}; all.forEach(([m, k, part, i], t) => { if (!target.includes(k)) return; const l = ((keep[k] ||= {})[part] ||= []); if (part === 'helmet' || seen[t] >= least) { const T = m.out[part]; l.push(T[i], T[i + 1], T[i + 2]); } });
   for (const k in keep) for (const part in keep[k]) M[k].out[part] = keep[k][part];
 }
+// first person: both arms from the upper sleeve to the fingertips, at the source's full detail (you see them up close).
+// Taken before the hidden parts are dropped, because the cuffs show from the inside
+const ARM_BONE = /Arm|Hand/, armTris = {};
+for (const part of ['uniform', 'glove']) {
+  const m = M.body, T = m.out[part], onArm = i => { let w = 0; for (let c = 0; c < 4; c++) if (ARM_BONE.test(names[m.J[4 * i + c]])) w += m.W[4 * i + c]; return w > 0.6; };
+  armTris[part] = []; for (let t = 0; t < T.length; t += 3) if (onArm(T[t]) && onArm(T[t + 1]) && onArm(T[t + 2])) armTris[part].push(T[t], T[t + 1], T[t + 2]);
+}
 cullHidden({ size: 700, half: 1.05, centre: [0, 0.92, 0], eps: 0.006 }, ['body']);
 cullHidden({ size: 900, half: 0.24, centre: [-0.02, 1.68, 0.05], eps: 0.0012 }, ['head']);
 for (const k in M) console.log('visible', k, Object.entries(M[k].out).filter(e => e[1].length).map(([p, t]) => `${p} ${t.length / 3}`).join(', '));
@@ -267,12 +274,12 @@ function tubes(sides) {
 }
 const goggles = LODS.map(l => tubes(l.tubes));
 const report = [];
-for (const [L, want] of LODS.entries()) {
-  const lod = doc.createNode('LOD' + L); arm.addChild(lod); let total = 0;
-  for (const k of ['body', 'head']) {
-    const m = L && k === 'body' ? { ...M.body, P: tucked } : M[k], pos = [], nor = [], uv = [], jnt = [], wgt = [], msk = [], idx = [];
+for (const [L, want] of [...LODS.entries(), ['ARMS', {}]]) {
+  const fp = L === 'ARMS', nm = fp ? 'ARMS' : 'LOD' + L, lod = doc.createNode(nm); arm.addChild(lod); let total = 0;
+  for (const k of fp ? ['body'] : ['body', 'head']) {
+    const m = L && !fp && k === 'body' ? { ...M.body, P: tucked } : M[k], pos = [], nor = [], uv = [], jnt = [], wgt = [], msk = [], idx = [];
     for (const part of PARTS) {
-      const T = part === 'goggles' ? (k === 'head' ? goggles[L] : []) : simplify(m, partTris(m, part, L, want), want[part]), at = new Map(); // each part gets its own vertices, so its mask is exact
+      const T = fp ? armTris[part] || [] : part === 'goggles' ? (k === 'head' ? goggles[L] : []) : simplify(m, partTris(m, part, L, want), want[part]), at = new Map(); // each part gets its own vertices, so its mask is exact
       for (const i of T) {
         if (!at.has(i)) {
           at.set(i, pos.length / 3);
@@ -289,7 +296,7 @@ for (const [L, want] of LODS.entries()) {
     const pr = doc.createPrimitive().setMaterial(mats[k]).setIndices(acc('SCALAR', pos.length / 3 > 65535 ? new Uint32Array(idx) : new Uint16Array(idx)))
       .setAttribute('POSITION', acc('VEC3', new Float32Array(pos))).setAttribute('NORMAL', acc('VEC3', new Float32Array(nor))).setAttribute('TEXCOORD_0', acc('VEC2', new Float32Array(uv)))
       .setAttribute('JOINTS_0', acc('VEC4', new Uint8Array(jnt))).setAttribute('WEIGHTS_0', acc('VEC4', new Float32Array(wgt))).setAttribute('_MASK', acc('VEC4', new Uint8Array(msk), true));
-    lod.addChild(doc.createNode(`LOD${L}_${k}`).setMesh(doc.createMesh(`LOD${L}_${k}`).addPrimitive(pr)).setSkin(outSkin));
+    lod.addChild(doc.createNode(`${nm}_${k}`).setMesh(doc.createMesh(`${nm}_${k}`).addPrimitive(pr)).setSkin(outSkin));
     total += idx.length / 3;
   }
   report.push(total);

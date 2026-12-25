@@ -23,6 +23,8 @@ let R = null; // { gltf, bones: name -> { p, q, parent, local }, order }
 const boneName = n => n.replace(/^mixamorig:?/, '');
 function readRest(gltf) {
   const root = gltf.scene; root.updateMatrixWorld(true);
+  const pull = re => { const l = []; root.traverse(o => { if (re.test(o.name) && !o.isMesh) l.push(o); }); for (const o of l) o.removeFromParent(); return l; }; // the first-person arms are a mesh of their own in the same file
+  const [fp] = pull(/^ARMS$/);
   const bones = {}; let arm = null;
   root.traverse(o => { if (o.name === 'Armature') arm = o; if (o.isBone) bones[boneName(o.name)] = { p: o.getWorldPosition(V()), q: o.getWorldQuaternion(new THREE.Quaternion()), parent: o.parent.isBone ? boneName(o.parent.name) : null, lq: o.quaternion.clone() }; });
   R = { gltf, bones, armQ: arm.getWorldQuaternion(new THREE.Quaternion()).invert(), hipY: bones.Hips.p.y };
@@ -40,6 +42,7 @@ function readRest(gltf) {
     }
     return out;
   };
+  if (fp) { const host = root.getObjectByName('Armature'), lods = pull(/^LOD\d$/); host.add(fp); R.arms = SkeletonUtils.clone(root); fp.removeFromParent(); host.add(...lods); }
   R.fingers = { grip: { Right: R.curl('Right', { curl: 1.15, trigger: 0.55, thumb: 1 }), Left: R.curl('Left', { curl: 0.95, thumb: 0.5 }) }, open: { Right: R.curl('Right', { curl: 0.3, thumb: 0.2 }), Left: R.curl('Left', { curl: 0.3, thumb: 0.2 }) } };
 }
 
@@ -125,8 +128,9 @@ class Rig { // forward kinematics over the bones we drive: d = how far each has 
   constructor(bones) { this.b = bones; this.d = {}; this.p = {}; }
   put(name, d, pos) {
     const r = R.bones[name], bone = this.b[name], par = r.parent;
-    const p = pos ? pos.clone() : r.p.clone().sub(R.bones[par].p).applyQuaternion(this.d[par]).add(this.p[par]);
+    const fixed = this.at?.[name], p = pos ? pos.clone() : fixed ? fixed.clone() : r.p.clone().sub(R.bones[par].p).applyQuaternion(this.d[par]).add(this.p[par]);
     this.d[name] = d.clone(); this.p[name] = p;
+    if (fixed) bone.position.copy(p).sub(this.p[par]).applyQuaternion(q1.copy(this.d[par]).multiply(R.bones[par].q).invert());
     q1.copy(d).multiply(r.q);
     if (par) bone.quaternion.copy(q2.copy(this.d[par]).multiply(R.bones[par].q).invert()).multiply(q1);
     else { bone.quaternion.copy(R.armQ).multiply(q1); bone.position.copy(p).applyQuaternion(R.armQ); }
@@ -142,6 +146,13 @@ class Rig { // forward kinematics over the bones we drive: d = how far each has 
     this.put(mid, frame(reach.clone().sub(joint), side, new THREE.Quaternion()).multiply(rest(mid, end)));
     return reach;
   }
+}
+// one arm (x: -1 left, 1 right) reaching so its palm is at H.p, fingers toward H.f, palm facing H.n
+const wristOf = (H, F, N) => H.p.clone().addScaledVector(F, -0.082).addScaledVector(N, -0.028);
+function reachHand(rig, x, H) {
+  const name = x > 0 ? 'Right' : 'Left', F = H.f.normalize(), N = H.n.addScaledVector(F, -H.n.dot(F)).normalize();
+  rig.limb(name + 'Arm', name + 'ForeArm', name + 'Hand', wristOf(H, F, N), H.pole, Z);
+  rig.put(name + 'Hand', frame(F, N, new THREE.Quaternion()).multiply(frame(V(x, 0, 0), V(0, -1, 0), new THREE.Quaternion()).invert()));
 }
 // where a stride puts one foot: k 0..1 through its cycle. On the ground it moves back under the body, then swings
 // forward in an arc. Returns [along the direction of travel (-1..1), height (0..1), foot pitch]
@@ -253,9 +264,7 @@ export function poseModel(g, e, dt, ctx) {
     go(H, fall, V(x * 0.62, 1.28 + Math.sin(s.t * 8 + x) * 0.015, -0.62), V(x * 0.5, 0.15, -0.8), V(0, -1, 0), V(x * 0.7, 0.2, 0.8));
     if (prone > 0.01) { const k = drag * x; go(H, prone, V(x * (0.24 - 0.03 * k), 0.045, -0.62 - 0.2 * k), V(-x * 0.15, 0, -1), V(0, -1, 0), V(x * 1, 0.35, 0.5)); }
     if (dead) { const D = ctx.dead, t = smooth(clamp(dead * 1.25, 0, 1)), b = D.dir, sh0 = rig.p[x > 0 ? 'RightArm' : 'LeftArm']; go(H, t, x === D.side ? V(sh0.x + x * 0.42, 0.06, sh0.z + b * 0.12) : V(sh0.x + x * 0.2, b > 0 ? 0.2 : 0.06, sh0.z - b * 0.33), V(x * 0.6, 0, -b * 0.6), V(0, b > 0 && x === D.side ? 1 : -1, 0), V(x, b > 0 ? 0.4 : 0.6, 0.1)); }
-    const name = x > 0 ? 'Right' : 'Left', F = H.f.normalize(), N = H.n.addScaledVector(F, -H.n.dot(F)).normalize(), wrist = H.p.clone().addScaledVector(F, -0.082).addScaledVector(N, -0.028);
-    const got = rig.limb(name + 'Arm', name + 'ForeArm', name + 'Hand', wrist, H.pole, Z);
-    rig.put(name + 'Hand', frame(F, N, new THREE.Quaternion()).multiply(frame(V(x, 0, 0), V(0, -1, 0), new THREE.Quaternion()).invert())); void got;
+    reachHand(rig, x, H);
   }
   const fing = holds || heal > 0.5 || seat > 0.5 || glide > 0.5 ? 'grip' : 'open'; // hands closed on something, or open
   if (m.fingers !== fing) { m.fingers = fing; for (const side of ['Right', 'Left']) for (const [n, q] of R.fingers[knife ? 'grip' : fing][side]) m.bones[n].quaternion.copy(q); }
@@ -284,4 +293,28 @@ export function fallenCopy(g, make) {
   const c = make(); if (!c.userData.model) return null;
   if (g) { Object.assign(c.userData.model.s, g.userData.model.s); c.userData.bob = g.userData.bob; } // (your own body has no model to copy the pose from)
   return c;
+}
+
+// ---------- first person: just the arms, in the camera's space (see viewmodel.js) ----------
+const FP_FINGERS = { trigger: { curl: 1.15, trigger: 0.5, thumb: 0.9 }, guard: { curl: 0.85, thumb: 0.35 }, mag: { curl: 0.8, thumb: 0.6 }, pinch: { curl: 0.75, thumb: 0.8 }, fist: { curl: 1.35, thumb: 1.1 } };
+export function makeArms() {
+  if (!R?.arms) return null;
+  const root = R.arms, bones = {}, look = { team: new THREE.Color(), skinTone: new THREE.Color(1, 1, 1) }, fingers = {}; let mat = null;
+  root.traverse(o => { if (o.isBone) bones[boneName(o.name)] = o; if (o.isSkinnedMesh) { o.material = mat ||= skinMaterial(o.material, look); o.frustumCulled = false; } });
+  for (const k in FP_FINGERS) fingers[k] = { Right: R.curl('Right', FP_FINGERS[k]), Left: R.curl('Left', FP_FINGERS[k]) };
+  const reach = (R.upper + R.fore) * 0.93, I = new THREE.Quaternion();
+  return {
+    root,
+    look(m) { const un = mat.userData.un; un.uUni.value = m.map || white; un.uUniC.value.copy(m.color); }, // the uniform you wear
+    pose({ R: r, L: l, Rpole, Lpole, dt }) {
+      const rig = new Rig(bones); rig.at = {}; rig.put('Hips', I, V(0, R.hipY - 1.66, 0.1));
+      for (const b of ['Spine', 'Spine1', 'LeftShoulder', 'RightShoulder']) rig.put(b, I);
+      for (const [H, x, side, pole] of [[r, 1, 'Right', Rpole], [l, -1, 'Left', Lpole]]) {
+        const F = H.f.normalize(), N = H.n.addScaledVector(F, -H.n.dot(F)).normalize(), w = wristOf(H, F, N), sh = V(x * 0.19, -0.27, 0.06), d = w.distanceTo(sh);
+        if (d > reach) sh.lerp(w, 1 - reach / d); // lean the shoulder in rather than let the hand fall short
+        rig.at[side + 'Arm'] = sh; H.pole = pole; reachHand(rig, x, H);
+        for (const [n, q] of fingers[H.fingers][side]) { const b = bones[n]; if (dt) b.quaternion.slerp(q, 1 - Math.exp(-18 * dt)); else b.quaternion.copy(q); }
+      }
+    },
+  };
 }
