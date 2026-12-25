@@ -133,7 +133,7 @@ const GAME_HELP = {
   ffa: 'Everyone for themselves. First to 20 eliminations wins.',
   tdm: 'Blue against Red. Every elimination scores for your team; first team to the target wins. No friendly fire.',
   dom: 'Blue against Red over three flags, A, B and C. Stand in a flag\'s ring to take it; every flag your team holds scores a point every 2 seconds. First to 150 wins.',
-  br: 'One life each. Ride the potato blimp, jump out over the island and glide down. You land with a knife: open chests for guns, ammo and heals. The storm closes in, so keep moving. Last one standing wins. Pick Duos, Trios or Squads to team up; online, friends in the same room join your squad.',
+  br: 'One life each. Ride the blimp, jump out over the island and glide down. You land with a knife: open chests for guns, ammo and heals. The storm closes in, so keep moving. Last one standing wins. Pick Duos, Trios or Squads to team up; online, friends in the same room join your squad.',
   zombies: 'Team up against waves of zombies. Downed players come back each wave. Online, everyone in the room plays together.',
   gungame: 'Every two kills hands you the next weapon: AR, SMG, Shotgun, Sniper, RPG, then the knife. One knife kill wins.',
   moon: 'Knives only, in low gravity. Jump high, stab fast. First to 20.',

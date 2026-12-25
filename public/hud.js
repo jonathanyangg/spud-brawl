@@ -367,7 +367,7 @@ function updateBRHud() {
       if (it) s = knifeFull(p) ? `Slots full · hold a gun to swap for ${lootName(it)}` : `${ku} · ${p.guns.length < MAX_SLOTS ? 'Pick up' : 'Swap for'} ${lootName(it)}`;
     }
   }
-  setText('prompt', s); $('prompt').hidden = !s;
+  setText('prompt', s); $('prompt').hidden = !s; $('prompt').classList.toggle('low', !!(br && p.drop)); // clear of the blimp
   // the gun under your crosshair, up to 15 m away: its rarity, name and what it does
   const lk = br && !p.drop ? lookedAtGun() : null, tag = $('lookTag');
   tag.hidden = !lk;

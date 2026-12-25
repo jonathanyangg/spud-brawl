@@ -746,7 +746,9 @@ html.touch #scanTag{top:calc(max(14px,env(safe-area-inset-top,0px)) + var(--mm) 
   html.touch .chip small{font-size:9px;letter-spacing:.08em}
   html.touch .chip.lv{display:none}
 }
+#prompt.low{top:auto;bottom:calc(max(16px,env(safe-area-inset-bottom,0px)) + 24px)}
 html.touch #prompt{top:auto;bottom:calc(max(8px,env(safe-area-inset-bottom,0px)) + 124px)}
+html.touch #prompt.low{top:calc(max(10px,env(safe-area-inset-top,0px)) + 40px);bottom:auto}
 @media (max-width:760px){
   html.touch #hpbox{width:128px;padding:6px 8px}
   html.touch #wbox{min-width:120px;max-width:128px;padding:6px 8px}

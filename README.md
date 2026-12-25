@@ -17,7 +17,7 @@ straight in.
 - **Domination:** Blue against Red over three flags, A, B and C. Stand in a flag's ring to take it (twice as long if
   the other team holds it; it pauses while both teams are in it). Every 2 seconds each flag your team holds scores a
   point; first to 150 wins. Team size and how players split work like Team Deathmatch, and bots play the flags.
-- **Battle Royale:** one life. Everyone starts on a potato blimp that crosses the map: jump out over land, fall, open
+- **Battle Royale:** one life. Everyone starts on a blimp that crosses the map: jump out over land, fall, open
   your glider and steer down. You land with only a knife. Chests (E) hold a gun, ammo for it and sometimes a bandage
   or medkit (B or N; it takes a few seconds standing still; moving cancels it), and sometimes frags (G to throw). X drops
   the gun in your hands. Pick Solo, Duos, Trios or Squads, and for team play how many squads are in the match (up to 12 soldiers): online, players in the same room fill squads in the order they

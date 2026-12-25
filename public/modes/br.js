@@ -1,6 +1,7 @@
 // Battle royale: the closing storm, the drop, loot chests and the supply drop (game.js runs the match; this is the mode's own rules)
 import * as THREE from 'three';
 import { sfx } from '../audio.js';
+import { blimpMesh, flyBlimp } from '../blimp.js';
 import { AMMO, AMMO_OF, CHEST_GUNS, G, KNIFE, WEAPONS } from '../config.js';
 import { fx, MM, toast } from '../hud.js';
 import { botHost, net, num, r2 } from '../netsync.js';
@@ -101,27 +102,10 @@ export const DROP_ST = ['', 'ride', 'fall', 'glide']; // sent over the network b
 export const FLIGHT = { on: false, ax: 0, az: 0, bx: 0, bz: 0, t0: 0, dur: 1, inStart: 0, inEnd: 1, y: 60, mesh: null };
 export const flightT = () => (now - FLIGHT.t0) / FLIGHT.dur;
 const flightPos = (t, out = new V3()) => out.set(FLIGHT.ax + (FLIGHT.bx - FLIGHT.ax) * t, FLIGHT.y, FLIGHT.az + (FLIGHT.bz - FLIGHT.az) * t);
-function blimpMesh() {
-  const g = new THREE.Group(), RX = 4.2, RZ = 10;
-  const body = new THREE.Mesh(new THREE.SphereGeometry(1, 22, 16), new THREE.MeshLambertMaterial({ color: 0xc8955a }));
-  body.scale.set(RX, RX, RZ); g.add(body);
-  const spotM = new THREE.MeshLambertMaterial({ color: 0x8a6036 }); // potato eyes, on the skin
-  for (const [x, y, z, s] of [[2.6, 1.8, 3, 0.7], [-3, 1, -2, 0.9], [1.2, 3.2, -5, 0.6], [-2, 2.8, 5, 0.5], [3.4, -0.5, -4, 0.6], [-1.5, -2, -6, 0.5]]) {
-    const f = 0.97 / Math.sqrt((x / RX) ** 2 + (y / RX) ** 2 + (z / RZ) ** 2);
-    const m = new THREE.Mesh(body.geometry, spotM); m.scale.setScalar(s); m.position.set(x * f, y * f, z * f); g.add(m);
-  }
-  const finM = new THREE.MeshLambertMaterial({ color: 0xd9452f });
-  for (const rz of [0, Math.PI / 2]) { const f = new THREE.Mesh(boxGeo, finM); f.scale.set(0.25, 5, 3.2); f.position.z = 9.2; f.rotation.z = rz; g.add(f); }
-  const gond = new THREE.Mesh(boxGeo, new THREE.MeshLambertMaterial({ color: 0x3b3f2e })); gond.scale.set(2.2, 1.3, 5.5); gond.position.y = -4.7; g.add(gond);
-  const win = new THREE.Mesh(boxGeo, new THREE.MeshBasicMaterial({ color: 0xffe9a8 })); win.scale.set(2.25, 0.4, 4.6); win.position.y = -4.6; g.add(win);
-  for (const s of [-1, 1]) { const r = new THREE.Mesh(boxGeo, SM.gear); r.scale.set(0.12, 1.6, 0.12); r.position.set(s * 0.8, -3.6, 0); g.add(r); }
-  g.visible = false; scene.add(g);
-  return g;
-}
 export function resetFlight() {
   FLIGHT.on = oneLife();
-  if (!FLIGHT.mesh) FLIGHT.mesh = blimpMesh();
-  FLIGHT.mesh.visible = FLIGHT.on;
+  if (FLIGHT.on && !FLIGHT.mesh) { FLIGHT.mesh = blimpMesh(); scene.add(FLIGHT.mesh); }
+  if (FLIGHT.mesh) FLIGHT.mesh.visible = FLIGHT.on;
   if (!FLIGHT.on) return;
   const r = rng(hashStr(brKey() + ':flight')), a = r() * Math.PI * 2, L = LIMIT * 1.35, off = (r() - 0.5) * HALF * 0.7;
   const dx = Math.cos(a), dz = Math.sin(a);
@@ -136,7 +120,7 @@ export function updateFlight() {
   if (!FLIGHT.on) return;
   const t = flightT();
   flightPos(t, FLIGHT.mesh.position);
-  FLIGHT.mesh.rotation.set(Math.sin(now * 0.7) * 0.03, Math.atan2(-(FLIGHT.bx - FLIGHT.ax), -(FLIGHT.bz - FLIGHT.az)), Math.sin(now * 0.5) * 0.04);
+  flyBlimp(FLIGHT.mesh, now, FLIGHT.bx - FLIGHT.ax, FLIGHT.bz - FLIGHT.az);
   if (t > 1.25) { FLIGHT.on = false; FLIGHT.mesh.visible = false; }
 }
 
@@ -203,7 +187,7 @@ export function updateSupply(dt) {
     if (m && !FLIGHT.on) {
       m.visible = t <= 1.1;
       m.position.set(S.ax + (S.bx - S.ax) * t, FLIGHT.y, S.az + (S.bz - S.az) * t);
-      m.rotation.set(Math.sin(now * 0.7) * 0.03, Math.atan2(-(S.bx - S.ax), -(S.bz - S.az)), Math.sin(now * 0.5) * 0.04);
+      flyBlimp(m, now, S.bx - S.ax, S.bz - S.az);
     }
     if (t >= 0.5 && !S.crate) spawnCrate();
     if (t > 1.1) { S.state = 'done'; if (m && !FLIGHT.on) m.visible = false; }
