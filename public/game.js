@@ -44,6 +44,8 @@ import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlay
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
+import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
+import { surfaceDetail } from './surfaces.js';
 import { detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
@@ -56,9 +58,10 @@ const srgbTex = t => { t.colorSpace = THREE.SRGBColorSpace; return t; };
 export const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 // ---------- settings ----------
-export const settings = { name: 'Soldier', diff: 'normal', bots: 5, sens: 1, adsSens: 1, fov: 75, vol: 1, mode: 'bots', game: 'ffa', room: 'brawl', map: 'depot', music: true,
+export const settings = { name: 'Soldier', diff: 'normal', bots: 5, sens: 1, adsSens: 1, fov: 75, vol: 1, mode: 'bots', game: 'ffa', room: 'brawl', map: 'depot', music: true, quality: 'auto',
   ts: 4, lim: 25, side: 'together', pub: true, sq: 1, hok: 0, fill: 1 }; // fill: bots fill your squad (battle royale) // hok: battle royale, health back for each elimination (0, 25 or 50) // sq: battle royale squad size (1 solo, 2 duos, 3 trios, 4 squads) // ts: players a side and lim: score to win (team deathmatch); pub: list my room
 try { Object.assign(settings, JSON.parse(localStorage.getItem('spudbrawl') || '{}')); } catch (e) {}
+setQuality(settings.quality); surfaceDetail(Q.maps); // before the first map is built, so it only fetches what this device will draw
 export function saveSettings() { try { localStorage.setItem('spudbrawl', JSON.stringify(settings)); } catch (e) {} }
 // progression (XP, unlocks, loadout) is saved per browser, separately from settings
 const PROGRESS_KEY = 'spudbrawl-progress';
@@ -122,9 +125,9 @@ const vmLight = new THREE.DirectionalLight(0xffffff, VM_KEY); vmLight.position.s
 { const pm = new THREE.PMREMGenerator(renderer); vmScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; vmScene.environmentIntensity = 0.3; pm.dispose(); } // something for the metal to reflect
 initVM(vmScene);
 
-let sizeKey = '';
+let sizeKey = '', frameNo = 0;
 function resize() {
-  const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, 2);
+  const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, Q.px);
   const key = w + 'x' + h + '@' + dpr; if (key === sizeKey) return; sizeKey = key;
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
@@ -132,6 +135,14 @@ function resize() {
   camera.updateProjectionMatrix(); vmCam.updateProjectionMatrix();
 }
 addEventListener('resize', resize);
+// quality.js says how much to draw; this puts it into effect (step: Auto has stepped down, so keep its choice)
+export function applyQuality(step = false) {
+  if (!step) setQuality(settings.quality);
+  settleFrames(); sizeKey = ''; resize();
+  if (sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  renderer.shadowMap.autoUpdate = Q.every === 1; renderer.shadowMap.needsUpdate = true;
+  surfaceDetail(Q.maps); setLook(scene.userData.look || null);
+}
 
 // ---------- geometry helpers ----------
 function rayBox(o, d, b) {
@@ -383,8 +394,15 @@ export function poseSoldier(e, dt) {
   m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0);
   e.flash = Math.max(0, e.flash - dt);
   u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0, THREE.SRGBColorSpace);
-  if (u.model) { detailFor(m, camera); poseModel(m, e, dt, doing(e, u, dt)); }
+  if (!u.model) return;
+  // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
+  const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * 2 ? 3 : d > Q.slow ? 2 : 1;
+  detailFor(m, camera); u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
+  if (u.poseN >= every) { poseModel(m, e, u.poseDt, doing(e, u, u.poseDt)); u.poseDt = u.poseN = 0; }
 }
+const _fr = new THREE.Frustum(), _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(new V3(), 1.6);
+function updateView() { camera.updateMatrixWorld(); _fr.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }
+const inView = p => { _sph.center.set(p.x, p.y + 0.9, p.z); return _fr.intersectsSphere(_sph); };
 // what the realistic soldier needs to know about what they're doing
 const _ctx = {};
 function doing(e, u, dt) {
@@ -454,7 +472,6 @@ function clearPile(p) {
   scene.remove(p.g);
   if (p.e) p.g.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.dispose(); o.material.dispose(); } });
 }
-export const MAX_BODIES = 10;
 // the realistic soldier drops where they stood, from the pose they were in, and lies still
 function fallenBody(t, by) {
   const from = t.mesh?.userData, u0 = from || t.corpseSrc?.userData;
@@ -466,7 +483,7 @@ function fallenBody(t, by) {
   g.position.copy(t.pos); g.rotation.set(0, t.yaw + rand(-0.25, 0.25), 0);
   const e = { vel: new V3(), pos: t.pos.clone(), yaw: t.yaw, pitch: 0, crouch: t.crouch || 0, slideK: t.slideK || 0, onGround: true };
   piles.push({ g, born: now, e, y: t.pos.y, vy: 0, dead: { k: 0, dir, side: Math.random() < 0.5 ? 1 : -1 }, gun: t.guns?.[t.weapon]?.id ?? 3 });
-  if (piles.length > MAX_BODIES) clearPile(piles.shift());
+  while (piles.length > Q.bodies) clearPile(piles.shift());
   return true;
 }
 function updateFallen(p, dt) {
@@ -1622,7 +1639,7 @@ export function setLook(look) {
   hemi.intensity = day ? 1.35 : FILL; sun.intensity = day ? 3.7 : SUN; sun.color.setHex(day ? 0xfff0d9 : 0xffeed8); sun.shadow.normalBias = day ? 0.03 : 0; sun.shadow.radius = day ? 1.6 : 1;
   scene.environment = null; if (!day) return;
   scene.background = new THREE.Color(0xb4c4d2); scene.fog = new THREE.Fog(0xb9c6d0, 40, 190);
-  const use = s => { if (scene.userData.look === 'day') { scene.background = s.bg; scene.backgroundRotation.y = 0.12; scene.environment = s.env; scene.environmentRotation.y = 0.12; scene.environmentIntensity = 1.15; scene.backgroundIntensity = 0.92; } };
+  const use = s => { if (scene.userData.look === 'day') { scene.background = s.bg; scene.backgroundRotation.y = 0.12; scene.environment = Q.maps ? s.env : null; hemi.intensity = Q.maps ? 1.35 : 3.1; scene.environmentRotation.y = 0.12; scene.environmentIntensity = 1.15; scene.backgroundIntensity = 0.92; } };
   if (skies.has('day')) return use(skies.get('day'));
   new THREE.TextureLoader().load('/textures/sky.v1.webp', t => {
     t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
@@ -1783,7 +1800,8 @@ function frame(t) {
 }
 export function tick(t) {
   resize();
-  const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); // never backwards (the test hook's step() runs ahead of the real clock)
+  if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
+  const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
   if (state === 'playing' || state === 'menu' || (state === 'paused' && mode === 'online')) {
     now += dt;
@@ -1825,18 +1843,19 @@ export function tick(t) {
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)
   if (LIMIT > 40) { const sx = Math.round(camera.position.x / 4) * 4, sz = Math.round(camera.position.z / 4) * 4; sun.position.set(sx + 25, 42, sz + 15); sun.target.position.set(sx, 0, sz); }
   else { sun.position.set(25, 42, 15); sun.target.position.set(0, 0, 0); }
+  if (Q.every > 1 && frameNo++ % Q.every === 0) renderer.shadowMap.needsUpdate = true;
   renderer.info.reset(); renderer.clear();
   if (state === 'lobby') { LB.cam.aspect = camera.aspect; LB.cam.updateProjectionMatrix(); renderer.render(LB.scene, LB.cam); }
   else renderer.render(scene, camera);
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }
 
-if (location.hostname === 'localhost') window.__spud = { info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
+if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(lobbyGroups()), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
   kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow() };
-resize();
+applyQuality();
 dressVM(); updateProfile();
 setMap(settings.map);
 setupBots(5, 'normal');

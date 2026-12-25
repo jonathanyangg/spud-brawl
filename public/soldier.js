@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { gunModel } from './guns.js';
 import { loadModel, modelReady } from './models.js';
+import { Q } from './quality.js';
 
 export const SOLDIER_URL = '/models/soldier.v1.glb';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k;
@@ -283,7 +284,7 @@ function syncLook(u) {
 export function detailFor(g, camera) {
   const m = g.userData.model; if (!m) return;
   const d = camera.position.distanceTo(g.position) * (camera.fov / 75); // a scope brings them closer
-  setLod(m, d < 11 ? 0 : d < 30 ? 1 : 2);
+  setLod(m, d < Q.near ? 0 : d < Q.far ? 1 : 2);
 }
 // standing about: the lobby line-up and the Armory. gun: what they hold (null: arms at their sides)
 export function idleSoldier(g, dt, gun = 3) { if (g.userData.model) poseModel(g, IDLE, dt, { ...NOCTX, gunId: gun ?? 3, gun: gun !== null }); }

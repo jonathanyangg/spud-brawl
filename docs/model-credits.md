@@ -35,3 +35,10 @@ the green glow removed; masks added for team colour, uniform and skin; bones ren
 1.84 m tall; the head, body and leg hit spheres cover the same parts as on the box soldier.
 Rebuild: put the source at assets/source/swat_operator_source.glb (SHA-256 12ae775286e3cbd45ff572ae621c3ca489fbad6e44b1cd5cadbe38e3c6fa6567, not in git), then
 `node tools/soldier/build.mjs`.
+
+# Map surfaces and sky
+
+From [Poly Haven](https://polyhaven.com), all [CC0](https://polyhaven.com/license) (no credit required; given anyway).
+Fetched and packed by `node tools/textures/build.mjs`: white_rough_plaster, clay_roof_tiles_03, roof_slates_03,
+weathered_brown_planks, castle_wall_slates, medieval_blocks_03, brick_wall_006, cobblestone_floor_08, grass_path_2,
+leafy_grass, and the sky kloofendal_48d_partly_cloudy_puresky.

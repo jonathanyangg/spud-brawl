@@ -5,7 +5,15 @@ import * as THREE from 'three';
 import { loadTexture } from './models.js';
 
 const PLAIN = { plaster: 0xb5b0a6, tiles: 0x8a4a34, slate: 0x4c5054, planks: 0x6b5a4a, wall: 0x8d8676, blocks: 0x7d7466, brick: 0x8f4f38, cobble: 0x7e7a72, path: 0x6f6a55, grass: 0x5d6b38 };
-const made = new Map();
+const made = new Map(), scans = new Map(); // material -> its bump and gloss maps
+let detail = true;
+// low quality leaves out the bumps and gloss (about half the work per pixel)
+export function surfaceDetail(on) { if (on === detail) return; detail = on; for (const m of scans.keys()) dressSurface(m); }
+const scan = (set, k) => loadTexture(`/textures/${set}_${k}.v1.ktx2`).then(t => { if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; } return t; });
+async function dressSurface(m) { // the bumps and gloss are only fetched if this device draws them
+  const s = scans.get(m); if (detail && !s.n) [s.n, s.r] = await Promise.all([scan(s.set, 'n'), scan(s.set, 'r')]);
+  m.normalMap = detail ? s.n : null; m.roughnessMap = m.aoMap = detail ? s.r : null; m.needsUpdate = true;
+}
 export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain = false, dirt = 0, bump = 1 } = {}) {
   if (made.has(key)) return made.get(key);
   const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(PLAIN[set]).multiply(new THREE.Color(tint)), roughness: rough, metalness: 0 });
@@ -22,13 +30,7 @@ export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain 
   };
   m.customProgramCacheKey = () => 'surface' + dirt.toFixed(2);
   made.set(key, m);
-  if (typeof document !== 'undefined' && document.createElement) Promise.all(['c', 'n', 'r'].map(k => loadTexture(`/textures/${set}_${k}.v1.ktx2`))).then(([c, n, r]) => {
-    for (const t of [c, n, r]) if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; }
-    if (c) { m.map = c; m.color.set(tint); }
-    if (n) m.normalMap = n;
-    if (r) { m.roughnessMap = m.aoMap = r; m.aoMapIntensity = 1; }
-    m.needsUpdate = true;
-  });
+  scans.set(m, { set, n: null, r: null }); dressSurface(m); scan(set, 'c').then(c => { if (c) { m.map = c; m.color.set(tint); m.needsUpdate = true; } });
   return m;
 }
 // plain materials that sit beside them

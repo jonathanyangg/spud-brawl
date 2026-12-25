@@ -11,6 +11,7 @@ import { setMusicOn } from './music.js';
 import { cleanRoom, net, netSend, sendLock } from './netsync.js';
 import * as P from './progress.js';
 import { idleSoldier } from './soldier.js';
+import { applyQuality } from './game.js';
 import { touchUI } from './touch.js';
 import { $, clamp } from './util.js';
 import { BR_ONLY, currentMap, mapFor, MAPS } from './world.js';
@@ -407,6 +408,8 @@ export function initMenu() {
   segment('gameSeg', 'game', v => v, updateModeUI);
   segment('botSeg', 'bots', v => +v);
   updateModeUI();
+  if (!['auto', 'low', 'medium', 'high'].includes(settings.quality)) settings.quality = 'auto';
+  segment('qualSeg', 'quality', v => v, () => applyQuality());
   if (typeof settings.music !== 'boolean') settings.music = true;
   segment('musicSeg', 'music', v => v === 'true', () => setMusicOn(settings.music));
   setMusicOn(settings.music);
