@@ -201,6 +201,17 @@ export function separateFaces() {
 // the map becomes one. Nothing in a map moves once it's built. CHUNK: how big a part is, so what's off screen is still
 // skipped. See-through things stay on their own, because they're drawn in order of distance.
 const CHUNK = 36;
+// Photo surfaces (surfaces.js) are laid out by where they are in the world, `tile` metres to a repeat, so every wall has
+// bricks of the same size. v runs down walls and slopes, u along them. With `grain`, boxes run it along their length
+function worldUV(o, P, N, U, a, count, tile) {
+  const n = new V3(), t = new V3(), b = new V3(), p = new V3(), up = new V3(0, 1, 0), s = o.scale, box = o.geometry === boxGeo && o.material.userData.grain, off = o.material.userData.grain ? (o.position.x * 0.37 + o.position.z * 0.61 + o.position.y * 0.23) % 1 : 0;
+  for (let i = 0; i < count; i++) {
+    n.fromArray(N, (a + i) * 3); p.fromArray(P, (a + i) * 3); let u, v;
+    if (Math.abs(n.y) > 0.95) { u = p.x; v = p.z; if (box && s.z > s.x) [u, v] = [v, u]; }
+    else { t.crossVectors(up, n).normalize(); b.crossVectors(n, t); u = p.dot(t); v = -p.dot(b); if (box && s.y > (Math.abs(n.x) > 0.7 ? s.z : s.x)) [u, v] = [v, u]; }
+    U[(a + i) * 2] = u / tile + off; U[(a + i) * 2 + 1] = v / tile + off;
+  }
+}
 export function mergeWorld() {
   world.updateMatrixWorld(true);
   const groups = new Map(), gone = [], c = new V3(), n3 = new THREE.Matrix3(), v = new V3();
@@ -213,7 +224,7 @@ export function mergeWorld() {
     if (!groups.has(key)) groups.set(key, []); groups.get(key).push(o);
   });
   for (const list of groups.values()) {
-    if (list.length < 2) continue;
+    const tile = list[0].material.userData.tile; if (list.length < 2 && !tile) continue;
     let nv = 0, ni = 0; for (const o of list) { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
     const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
     let a = 0, b = 0;
@@ -222,8 +233,9 @@ export function mergeWorld() {
       for (let i = 0; i < p.count; i++) {
         v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).toArray(P, (a + i) * 3);
         v.fromBufferAttribute(n, i).applyMatrix3(n3).normalize().toArray(N, (a + i) * 3);
-        if (u) { U[(a + i) * 2] = u.getX(i); U[(a + i) * 2 + 1] = u.getY(i); }
+        if (u && !tile) { U[(a + i) * 2] = u.getX(i); U[(a + i) * 2 + 1] = u.getY(i); }
       }
+      if (tile) worldUV(o, P, N, U, a, p.count, tile);
       if (g.index) for (let i = 0; i < g.index.count; i++) I[b++] = a + g.index.getX(i); else for (let i = 0; i < p.count; i++) I[b++] = a + i;
       a += p.count; gone.push(o);
     }

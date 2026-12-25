@@ -6,7 +6,7 @@ import {
   ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
 } from './config.js';
-import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor } from './world.js';
+import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
 import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
@@ -1613,9 +1613,25 @@ function updateSnow(dt) {
   }
   _snowAt.copy(c); snow.position.copy(c); snowGeo.attributes.position.needsUpdate = true;
 }
+// How the world is lit. 'day' is the realistic light of the upgraded maps: a photographed sky that also lights things from
+// all round, a warmer, stronger sun, and filmic (ACES) tones. The other maps keep the older look until they're upgraded
+const hemi = scene.children.find(o => o.isHemisphereLight), skies = new Map();
+export function setLook(look) {
+  const day = look === 'day'; scene.userData.look = look;
+  renderer.toneMapping = day ? THREE.ACESFilmicToneMapping : R128_TONE; renderer.toneMappingExposure = day ? 1.0 : 1.1;
+  hemi.intensity = day ? 1.35 : FILL; sun.intensity = day ? 3.7 : SUN; sun.color.setHex(day ? 0xfff0d9 : 0xffeed8); sun.shadow.normalBias = day ? 0.03 : 0; sun.shadow.radius = day ? 1.6 : 1;
+  scene.environment = null; if (!day) return;
+  scene.background = new THREE.Color(0xb4c4d2); scene.fog = new THREE.Fog(0xb9c6d0, 40, 190);
+  const use = s => { if (scene.userData.look === 'day') { scene.background = s.bg; scene.backgroundRotation.y = 0.12; scene.environment = s.env; scene.environmentRotation.y = 0.12; scene.environmentIntensity = 1.15; scene.backgroundIntensity = 0.92; } };
+  if (skies.has('day')) return use(skies.get('day'));
+  new THREE.TextureLoader().load('/textures/sky.v1.webp', t => {
+    t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
+    const pm = new THREE.PMREMGenerator(renderer), s = { bg: t, env: pm.fromEquirectangular(t).texture }; pm.dispose(); skies.set('day', s); use(s);
+  });
+}
 export function setMap(name) {
   if (name === currentMap) return;
-  loadMap(scene, name); resetVehicles();
+  loadMap(scene, name); setLook(mapLook); resetVehicles();
   for (const n of nades) scene.remove(n.m); nades.length = 0;
   for (const pl of piles) clearPile(pl); piles.length = 0;
 }

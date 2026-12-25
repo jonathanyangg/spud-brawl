@@ -42,7 +42,7 @@ function grade(root) {
     for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
       if (!m || graded.has(m) || !m.color) continue;
       graded.add(m);
-      if (m.transparent || m.isMeshBasicMaterial) continue; // lamps, glass, water, beams
+      if (m.transparent || m.isMeshBasicMaterial || m.isMeshStandardMaterial) continue; // lamps, glass, water, beams
       muted(m.color, 0.5, 0.86); // (r128: 0.58; the linear pipeline adds a little saturation in the shade, this takes it back)
       if (!m.map && m.isMeshLambertMaterial) { m.map = grimeTex(); m.needsUpdate = true; }
     }
@@ -51,12 +51,13 @@ function grade(root) {
 export let HALF = 29;
 
 // Clears the current map and builds `name` (falls back to the default map).
+export let mapLook = null; // 'day': the realistic lighting (game.js setLook); null: the older look
 export function loadMap(scene, name) {
   if (!MAPS[name]) name = 'depot';
   clearMap(scene);
   const m = BUILD[name]();
   separateFaces(); // no two surfaces in the same place (they flicker)
-  HALF = m.half || 29;
+  HALF = m.half || 29; mapLook = m.look || null;
   scene.add(world);
   grade(world);
   mergeWorld();

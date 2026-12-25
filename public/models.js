@@ -48,6 +48,12 @@ export function loadModel(url) {
   cache.set(url, p);
   return p;
 }
+// a KTX2 texture on its own (map surfaces). Null when it can't be had: the surface keeps its plain colour
+const textures = new Map();
+export function loadTexture(url) {
+  if (!textures.has(url)) textures.set(url, ktx2 ? ktx2.loadAsync(url).catch(e => { console.warn(`Texture ${url} didn't load`, e?.message || ''); return null; }) : Promise.resolve(null));
+  return textures.get(url);
+}
 export function modelReady(url) {
   if (ready.has(url)) return ready.get(url);
   loadModel(url); // starts it the first time; later calls just find it still loading (or failed)

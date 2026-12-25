@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { world, T, lambert, addBox, crate, ground, perimeter, trees, stairs, wall, slab, win, pad } from '../kit.js';
+import { world, addBox, perimeter, rand, stairs, wall, slab, win, pad } from '../kit.js';
+import { crownGeo, leaves, plain, surface } from '../surfaces.js';
 
 // ---------- Old Town: a walled town round a fountain square ----------
 // Middle: the square, where two tall houses stare at each other across the fountain; each has a balcony and an outside stair.
@@ -15,21 +16,75 @@ const FLIGHT = [UP / 6, 1, 2]; // 6 tall steps up one storey: rise, run, width
 const sort = (a, b) => [Math.min(a, b), Math.max(a, b)];
 
 export default function yard() {
+  // photo surfaces (surfaces.js): the same scans, tinted differently from house to house
+  const plaster = (k, tint) => surface('ot_' + k, 'plaster', { tile: 3.2, tint, dirt: 0.8 });
   const M = {
-    plaster: lambert('ot_plaster', { color: 0xe2d2b4 }), plaster2: lambert('ot_plaster2', { color: 0xc9a98a }), plaster3: lambert('ot_plaster3', { color: 0xb8c4a8 }),
-    plaster4: lambert('ot_plaster4', { color: 0xd9b9a0 }),
-    timber: lambert('ot_timber', () => ({ map: T.planks(2, 2), color: 0x9c7552 })), roof: lambert('ot_roof', { color: 0x9b4a35 }),
-    tile: lambert('ot_tile', { color: 0x8a3f2c }), slate: lambert('ot_slate', { color: 0x4d5560 }),
-    stone: lambert('ot_stone', () => ({ map: T.concrete(), color: 0xb8ae9c })), step: lambert('ot_step', { color: 0x8f8576 }),
-    hall: lambert('ot_hall', { color: 0xa36b47 }), hedge: lambert('ot_hedge', { color: 0x4f7f3a }),
-    water: lambert('ot_water', { color: 0x4f9cc4, transparent: true, opacity: 0.8 }),
+    plaster: plaster('plaster', 0xf3e2bd), plaster2: plaster('plaster2', 0xf0c9a0), plaster3: plaster('plaster3', 0xd3d9bb), plaster4: plaster('plaster4', 0xf0cdb4),
+    timber: surface('ot_timber', 'planks', { tile: 1.8, tint: 0xd8c2a4, grain: true }), beam: surface('ot_beam', 'planks', { tile: 1.5, tint: 0xd0b699, grain: true, bump: 1.3 }),
+    paint: surface('ot_paint', 'planks', { tile: 1.1, tint: 0x7f9a8c, grain: true }), roof: surface('ot_roof', 'tiles', { tile: 2.6, tint: 0xcdc3bb }), tile: surface('ot_roof', 'tiles'),
+    slate: surface('ot_slate', 'slate', { tile: 2.4 }), stone: surface('ot_stone', 'wall', { tile: 2.6, tint: 0xf2eadb, dirt: 0.6 }), step: surface('ot_step', 'blocks', { tile: 1.9, tint: 0xf0e8da }),
+    block: surface('ot_block', 'blocks', { tile: 1.6, tint: 0xfff6e6 }), hall: surface('ot_hall', 'brick', { tile: 2.2, tint: 0xffffff, dirt: 0.5 }), hedge: leaves('ot_hedge', 0xb9cc9a),
+    water: new THREE.MeshStandardMaterial({ color: 0x2c4a4a, roughness: 0.06, metalness: 0.1, transparent: true, opacity: 0.82 }),
     face: new THREE.MeshBasicMaterial({ color: 0xf4efe0 }), hands: new THREE.MeshBasicMaterial({ color: 0x222222 }),
-    bell: lambert('ot_bell', { color: 0xb08d3c }),
+    bell: plain('ot_bell', { color: 0x8a6a2a, metalness: 0.9, roughness: 0.4 }), iron: plain('ot_iron', { color: 0x1d1e20, metalness: 0.7, roughness: 0.55 }),
+    glow: new THREE.MeshBasicMaterial({ color: 0xffd793 }),
   };
-  ground(T.grass());
-  const sq = new THREE.Mesh(new THREE.PlaneGeometry(24, 40), new THREE.MeshLambertMaterial({ map: T.concrete() }));
-  sq.rotation.x = -Math.PI / 2; sq.position.y = 0.01; sq.receiveShadow = true; world.add(sq);
+  const floor = (w, d, y, m) => { const f = new THREE.Mesh(new THREE.PlaneGeometry(w, d), m); f.rotation.x = -Math.PI / 2; f.position.y = y; f.receiveShadow = true; world.add(f); };
+  floor(260, 260, 0, surface('ot_grass', 'grass', { tile: 3 })); floor(65, 65, 0.006, surface('ot_path', 'path', { tile: 3.4, tint: 0xf6ecd8 }));
+  floor(24, 40, 0.012, surface('ot_cobble', 'cobble', { tile: 3, tint: 0xf4ecdf, bump: 1.4 }));
   perimeter(M.stone, 7); // the town wall: tall enough that no roof or wall walk can jump over it
+
+  // ---------- decoration: never solid. It lies within a few cm of the walls or above head height ----------
+  const deco = (x, z, w, d, h, y, m) => addBox(x, z, w, d, h, y, m, false);
+  // boards round a wall's openings, on the side `out` faces (-1/1 along the wall's normal), a stone foot and shutters
+  const trim = (axis, a, b, c, y, h, gaps, out, foot = true) => {
+    const put = (u, len, y0, hh, thick, m) => { const o = c + out * (0.2 + thick / 2); if (axis === 'x') deco(u, o, len, thick, hh, y0, m); else deco(o, u, thick, len, hh, y0, m); };
+    const cuts = [];
+    for (const [g, w, sill, top] of gaps) {
+      const y0 = y + sill, y1 = Math.min(y + top, y + h);
+      put(g - w / 2 - 0.06, 0.12, y0, y1 - y0, 0.05, M.beam); put(g + w / 2 + 0.06, 0.12, y0, y1 - y0, 0.05, M.beam);
+      if (y1 < y + h - 0.12) put(g, w + 0.36, y1, 0.14, 0.07, M.beam);
+      if (sill > 0.3) { put(g, w + 0.3, y0 - 0.1, 0.1, 0.12, M.step); if (w < 2.4) for (const k of [-1, 1]) { const hw = w * 0.36; put(g + k * (w / 2 + 0.14 + hw / 2), hw, y0, y1 - y0, 0.045, M.paint); for (const q of [0.18, 0.72]) put(g + k * (w / 2 + 0.14 + hw / 2), hw, y0 + (y1 - y0) * q, 0.07, 0.065, M.beam); } }
+      else cuts.push([g - w / 2, g + w / 2]);
+    }
+    if (!foot || y > 0) return;
+    let u = a; for (const [g0, g1] of [...cuts.sort((p, q) => p[0] - q[0]), [b, b]]) { if (g0 - u > 0.05) put((u + g0) / 2, g0 - u, 0, 0.55, 0.045, M.block); u = g1; }
+  };
+  // half-timbering: posts at the corners, a rail at the upper floor, and rafter ends under the eaves
+  const frame = (x0, x1, z0, z1, eaves) => {
+    for (const [axis, a, b, c, out] of [['x', x0, x1, z0, -1], ['x', x0, x1, z1, 1], ['z', z0, z1, x0, -1], ['z', z0, z1, x1, 1]]) {
+      const put = (u, len, y, h, deep) => { const o = c + out * (0.2 + deep / 2); if (axis === 'x') deco(u, o, len, deep, h, y, M.beam); else deco(o, u, deep, len, h, y, M.beam); };
+      put((a + b) / 2, b - a + 0.4, UP - 0.26, 0.24, 0.06); for (const u of [a - 0.08, b + 0.08]) put(u, 0.24, 0.55, eaves - 0.55, 0.055);
+      for (let u = a + 0.45; u < b; u += 0.95) put(u, 0.11, eaves - 0.13, 0.13, 0.34);
+    }
+  };
+  // a solid box drawn as something better: the box itself is only for collision
+  const solid = (x, z, w, d, h, y = 0) => { addBox(x, z, w, d, h, y, M.beam).visible = false; };
+  // a wooden case: boards inside a frame, exactly the size of its box
+  const box = (x, z, w, d, h, y = 0) => {
+    solid(x, z, w, d, h, y); const t = 0.11, i = 0.035; deco(x, z, w - 2 * i, d - 2 * i, h - i, y, M.timber);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) deco(x + sx * (w - t) / 2, z + sz * (d - t) / 2, t, t, h, y, M.beam);
+    for (const y0 of [y, y + h - t]) { for (const sz of [-1, 1]) deco(x, z + sz * (d - t * 0.9) / 2, w - 2 * t, t * 0.9, t, y0, M.beam); for (const sx of [-1, 1]) deco(x + sx * (w - t * 0.9) / 2, z, t * 0.9, d - 2 * t, t, y0, M.beam); }
+    if (w > 2 || d > 2) for (const k of [-0.28, 0.28]) w > d ? deco(x + k * w, z, 0.07, d - 0.01, h - 0.02, y, M.iron) : deco(x, z + k * d, w - 0.01, 0.07, h - 0.02, y, M.iron);
+  };
+  const crate = (x, z, y, s) => box(x, z, s, s, s, y);
+  // four barrels filling a square box
+  const stave = new THREE.LatheGeometry([[0, 0], [0.86, 0], [0.9, 0.03], [0.98, 0.3], [1, 0.5], [0.98, 0.7], [0.9, 0.97], [0.86, 1], [0.8, 0.95], [0, 0.95]].map(([r, y]) => new THREE.Vector2(r, y)), 16), hoop = new THREE.CylinderGeometry(1, 1, 1, 16, 1, true);
+  const barrels = (x, z, w, h) => {
+    solid(x, z, w, w, h); const r = w / 4;
+    for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      const put = (g, m, sx, sy, y) => { const b = new THREE.Mesh(g, m); b.scale.set(sx, sy, sx); b.position.set(x + i * r, y, z + j * r); b.castShadow = b.receiveShadow = true; world.add(b); };
+      put(stave, M.barrel, r * 0.98, h, 0); for (const q of [0.1, 0.32, 0.68, 0.9]) put(hoop, M.iron, r * (q > 0.2 && q < 0.8 ? 0.985 : 0.945), 0.05, h * q);
+    }
+  };
+  M.barrel = surface('ot_barrel', 'planks', { tile: 0.9, tint: 0xb98f63, grain: false });
+  // a lantern on a bracket, out from the wall along (dx, dz), well above head height
+  const lantern = (x, z, y, dx, dz) => {
+    deco(x + dx * 0.25, z + dz * 0.25, dx ? 0.5 : 0.04, dz ? 0.5 : 0.04, 0.04, y + 0.42, M.iron); deco(x + dx * 0.45, z + dz * 0.45, 0.22, 0.22, 0.04, y + 0.33, M.iron); deco(x + dx * 0.45, z + dz * 0.45, 0.13, 0.13, 0.26, y + 0.06, M.glow); deco(x + dx * 0.45, z + dz * 0.45, 0.2, 0.2, 0.04, y + 0.02, M.iron);
+    for (const i of [-1, 1]) for (const j of [-1, 1]) deco(x + dx * 0.45 + i * 0.08, z + dz * 0.45 + j * 0.08, 0.02, 0.02, 0.3, y + 0.04, M.iron);
+  };
+  // leaves over a box: hedges and planters
+  const bush = (x, z, w, d, h, y) => { const n = Math.ceil(Math.max(w, d) / 0.55); for (let i = 0; i < n; i++) { const c = new THREE.Mesh(crownGeo(0.5, 26, 3 + i), M.hedge), k = (i + 0.5) / n - 0.5; c.position.set(x + (w > d ? k * w : 0), y + h * 0.55, z + (w > d ? 0 : k * d)); c.scale.set(Math.min(1, w * 1.05), h * 1.05, Math.min(1, d * 1.05)); c.castShadow = c.receiveShadow = true; world.add(c); } };
 
   // a tiled gable (decoration only) sitting on a flat roof whose top is at y: a triangular prism with 45 degree slopes.
   // It sits wholly above the roof: nothing of it pokes down into the rooms below (a box turned 45 degrees used to,
@@ -51,7 +106,9 @@ export default function yard() {
     for (const [y, h, o] of [[0, UP, g], [UP, ROOF - UP, u]]) {
       wall('x', x0 - 0.2, x1 + 0.2, z0, y, h, m, o.n || []); wall('x', x0 - 0.2, x1 + 0.2, z1, y, h, m, o.s || []);
       wall('z', z0 + 0.2, z1 - 0.2, x0, y, h, m, o.w || []); wall('z', z0 + 0.2, z1 - 0.2, x1, y, h, m, o.e || []);
+      trim('x', x0, x1, z0, y, h, o.n || [], -1); trim('x', x0, x1, z1, y, h, o.s || [], 1); trim('z', z0, z1, x0, y, h, o.w || [], -1); trim('z', z0, z1, x1, y, h, o.e || [], 1);
     }
+    frame(x0, x1, z0, z1, ROOF);
     slab(x0, x1, z0, z1, UP, M.timber, hole);
     addBox((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0 + 0.8, z1 - z0 + 0.8, 0.3, ROOF, M.roof);
     gable((x0 + x1) / 2, (z0 + z1) / 2, x1 - x0 + 0.8, z1 - z0 + 0.8, ROOF + 0.3);
@@ -59,12 +116,12 @@ export default function yard() {
 
   // ---------- the square ----------
   // fountain: a low basin round a tall column
-  addBox(0, -3, 6.4, 0.6, 0.8, 0, M.stone); addBox(0, 3, 6.4, 0.6, 0.8, 0, M.stone);
-  addBox(-3, 0, 0.6, 5.4, 0.8, 0, M.stone); addBox(3, 0, 0.6, 5.4, 0.8, 0, M.stone);
-  addBox(0, 0, 1.2, 1.2, 2.6, 0, M.stone); addBox(0, 0, 2, 2, 0.3, 2.6, M.stone);
+  addBox(0, -3, 6.4, 0.6, 0.8, 0, M.block); addBox(0, 3, 6.4, 0.6, 0.8, 0, M.block);
+  addBox(-3, 0, 0.6, 5.4, 0.8, 0, M.block); addBox(3, 0, 0.6, 5.4, 0.8, 0, M.block);
+  addBox(0, 0, 1.2, 1.2, 2.6, 0, M.block); addBox(0, 0, 2, 2, 0.3, 2.6, M.block);
   const water = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 5.4), M.water); water.rotation.x = -Math.PI / 2; water.position.y = 0.55; world.add(water);
-  for (const [x, z, w, d] of [[-7, -11, 3, 1.4], [7, 11, 3, 1.4], [8, -6, 1.4, 3], [-8, 6, 1.4, 3]]) addBox(x, z, w, d, 1.1, 0, M.timber);
-  for (const [x, z] of [[-9, -16], [9, 16], [9, -16], [-4.5, 13]]) addBox(x, z, 1.6, 1.6, 0.9, 0, M.stone);
+  for (const [x, z, w, d] of [[-7, -11, 3, 1.4], [7, 11, 3, 1.4], [8, -6, 1.4, 3], [-8, 6, 1.4, 3]]) box(x, z, w, d, 1.1);
+  for (const [x, z] of [[-9, -16], [9, 16], [9, -16], [-4.5, 13]]) barrels(x, z, 1.6, 0.9);
 
   // two tall houses facing each other across the square (s = -1 north, s = 1 south): stairs inside along the back wall,
   // big upstairs windows looking at the other house, a balcony along the front with an outside stair up to it,
@@ -88,6 +145,10 @@ export default function yard() {
     addBox(X(-3.3), Z(19), 11.8, 0.12, 1, UP, M.timber);
     stairs(X(8.6), Z(19.85), -s, 0, 6, 0, M.step, UP / 6, 1, 1.9);
     crate(X(4), Z(26), UP, 1.2);
+    trim('x', -9, 9, Z(21), 0, UP, [[0, 2.4, 0, 2.6]], -s); trim('x', -9, 9, Z(29), 0, UP, [win(X(4))], s); trim('x', -9, 9, Z(21), UP, 2.8, [udoor(X(-5)), [0, 2.6, 0.9, 2.8], [X(5), 2.6, 0.9, 2.8]], -s);
+    for (const x of [-9, 9]) { trim('z', zb0, zb1, x, 0, UP, [[Z(25), 2.2, 0, 2.6]], Math.sign(x)); trim('z', zb0, zb1, x, UP, 2.8, [x === X(9) ? udoor(Z(22.2), 2) : uwin(Z(24))], Math.sign(x)); }
+    frame(-9, 9, zb0 - 0.2, zb1 + 0.2, ROOF);
+    for (const x of [-2, 2.4]) lantern(X(x), Z(20.8), 2.35, 0, -s);
   }
 
   // ---------- the old town wall: a wall walk at UP with a gatehouse over an archway (s = -1 north-west, s = 1 south-east) ----------
@@ -148,9 +209,8 @@ export default function yard() {
   addBox(-15.5, 5.15, 7, 0.3, 0.7, UP, M.stone); // parapet over the tunnel mouth
   stairs(-6.4, 16, -1, 0, 6, 0, M.step, ...FLIGHT);
   slab(-12.4, -9, 17.6, 20.8, UP, M.timber);
-  for (const [x, z, w, d] of [[-15.5, 8, 3, 0.8], [-17.6, 12, 0.8, 2.4], [-14, 13.4, 2.6, 0.8]]) addBox(x, z, w, d, 1, UP, M.hedge);
-  const tree = new THREE.Mesh(new THREE.IcosahedronGeometry(1.6, 1), lambert('ot_leaf', { color: 0x5e9a3c }));
-  tree.position.set(-15.5, UP + 3.4, 10.6); tree.castShadow = true; world.add(tree);
+  for (const [x, z, w, d] of [[-15.5, 8, 3, 0.8], [-17.6, 12, 0.8, 2.4], [-14, 13.4, 2.6, 0.8]]) { solid(x, z, w, d, 1, UP); bush(x, z, w, d, 1, UP); }
+  const tree = new THREE.Mesh(crownGeo(1.9, 90), leaves('ot_leaf', 0xffffff)); tree.position.set(-15.5, UP + 3.5, 10.6); tree.castShadow = tree.receiveShadow = true; world.add(tree);
   addBox(-15.5, 10.6, 0.35, 0.35, 2.6, UP, M.timber);
 
   // ---------- east: covered market hall, roof at 4.5 ----------
@@ -158,14 +218,21 @@ export default function yard() {
   wall('z', -14, 14, 28, 0, 4.2, M.hall, [[-6, 2.4, 0, 3]]);
   wall('x', 13.2, 27.8, -14, 0, 4.2, M.hall, [[20.5, 2.6, 0, 3]]); wall('x', 13.2, 27.8, 14, 0, 4.2, M.hall, [[20.5, 2.6, 0, 3]]);
   slab(12.8, 28.2, -14.2, 14.2, 4.5, M.roof);
-  for (const z of [-10, -2.5, 5]) addBox(17.5, z, 1, 3.5, 1.1, 0, M.timber);
-  for (const z of [-6, 1.5, 9.5]) addBox(23.5, z, 1, 3.5, 1.1, 0, M.timber);
+  for (const z of [-10, -2.5, 5]) box(17.5, z, 1, 3.5, 1.1);
+  for (const z of [-6, 1.5, 9.5]) box(23.5, z, 1, 3.5, 1.1);
   for (const z of [-7, 7]) addBox(20.5, z, 0.6, 0.6, 4.2, 0, M.stone);
   addBox(13.2, -8.5, 0.4, 5, 0.9, 4.5, M.hall); addBox(13.2, 8.5, 0.4, 5, 0.9, 4.5, M.hall); // low wall at the roof's edge
   for (const [x, z] of [[18, -4], [24, 6]]) addBox(x, z, 1.4, 1.4, 1.6, 4.5, M.stone); // chimneys
   addBox(29.9, 1.4, 3.4, 2.8, 0.3, 4.2, M.timber); // landing at the top of the back stairs
   stairs(29.9, 10, 0, -1, 9, 0, M.step, 0.5, 0.8, 2);
   pad(9.5, -12.5, 17, -12.5, 4.5);
+
+  const doors = [-9, -3, 3, 9].map(z => [z, 2.4, 0, 3]);
+  trim('z', -14, 14, 13, 0, 4.2, doors, -1); trim('z', -14, 14, 28, 0, 4.2, [[-6, 2.4, 0, 3]], 1); for (const k of [-1, 1]) trim('x', 13, 28, 14 * k, 0, 4.2, [[20.5, 2.6, 0, 3]], k);
+  for (const [z, , ] of doors) { // striped awnings over the stalls' doors, above head height
+    for (let i = 0; i < 6; i++) { const c = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.025, 0.47), plain(i % 2 ? 'ot_cloth1' : 'ot_cloth0', { color: i % 2 ? 0xd9d2c0 : 0x7c2f26, roughness: 0.95 })); c.position.set(12.27, 3.3, z - 1.175 + i * 0.47); c.rotation.z = 0.36; c.castShadow = c.receiveShadow = true; world.add(c); }
+    lantern(12.8, z + 3 > 10 ? -11.5 : z + 3, 2.7, -1, 0);
+  }
 
   // ---------- the bell tower (north-east, against the town wall) ----------
   // two flights inside: up to a room at 4.5 with a bridge onto the market roof, then up to the open belfry at 8.5
@@ -201,11 +268,23 @@ export default function yard() {
   addBox(-25, 29.6, 6, 0.4, 2.4, 0, M.timber); addBox(-27.8, 27.2, 0.4, 4.4, 2.4, 0, M.timber); // stable walls in the south-west yard
   for (const [x, z, s] of [[-28, -28, 1.4], [-17, -29, 1.6], [15, -27, 1.6], [12, -18.5, 1.4],
     [24, 28, 1.6], [17, 27.5, 1.4], [-16, 25, 1.6]]) crate(x, z, 0, s);
-  for (const [x, z, w, d] of [[-22, -28, 3, 1.4], [16, -21, 1.4, 3], [21, 27, 3, 1.4], [-21, 25.5, 1.4, 3]]) addBox(x, z, w, d, 1.1, 0, M.timber); // carts
-  addBox(-14, 22, 1.8, 1.8, 0.9, 0, M.stone); // well
+  for (const [x, z, w, d] of [[-22, -28, 3, 1.4], [16, -21, 1.4, 3], [21, 27, 3, 1.4], [-21, 25.5, 1.4, 3]]) box(x, z, w, d, 1.1); // cases
+  addBox(-14, 22, 1.8, 1.8, 0.9, 0, M.block); // well
 
-  trees(0x4f8a35);
-  return { sky: 0xa8d8ea, fog: [45, 120],
+  // flags strung across the square between the two tall houses
+  const flags = [0x8c2f28, 0xc9a24a, 0x33505e, 0xd8d0bd].map((c, i) => plain('ot_flag' + i, { color: c, side: THREE.DoubleSide, roughness: 0.95 })), flag = new THREE.BufferGeometry();
+  flag.setAttribute('position', new THREE.Float32BufferAttribute([-0.17, 0, 0, 0.17, 0, 0, 0, -0.42, 0], 3)); flag.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2)); flag.computeVertexNormals();
+  for (const [x0, x1] of [[-7, 6], [6.5, -5]]) {
+    const at = k => new THREE.Vector3(x0 + (x1 - x0) * k, 7.4 - 5.2 * k * (1 - k), -20.5 + 41 * k), N = 44, dir = Math.atan2(x1 - x0, 41);
+    for (let i = 0; i < N; i++) { const p = at((i + 0.5) / N), q = at(i / N), r = at((i + 1) / N), f = new THREE.Mesh(flag, flags[i % 4]); f.position.copy(p); f.rotation.set(rand(-0.25, 0.25), dir + Math.PI / 2, 0, 'YXZ'); f.castShadow = true; world.add(f); const c = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.018, q.distanceTo(r)), M.iron); c.position.copy(q).add(r).multiplyScalar(0.5); c.lookAt(r); world.add(c); }
+  }
+  // the woods outside the wall
+  const bark = surface('ot_bark', 'planks', { tile: 1.2, tint: 0x9a8a78 }), crowns = [11, 29, 47].map(k => crownGeo(2.9, 64, k)), leaf = [0xffffff, 0xd9e0b8, 0xb8c79a].map((c, i) => leaves('ot_tree' + i, c)), trunk = new THREE.CylinderGeometry(0.22, 0.42, 5, 8);
+  for (let i = 0; i < 40; i++) {
+    const a = i / 40 * Math.PI * 2 + rand(-0.06, 0.06), r = rand(40, 60), k = rand(1, 1.7), x = Math.cos(a) * r, z = Math.sin(a) * r, t = new THREE.Mesh(trunk, bark), l = new THREE.Mesh(crowns[i % 3], leaf[(i * 7) % 3]);
+    t.position.set(x, 2.4, z); l.position.set(x, 4.2 + k * 1.6, z); l.scale.set(k, k * rand(1, 1.25), k); l.rotation.y = rand(0, 6); l.castShadow = t.castShadow = true; world.add(t, l);
+  }
+  return { sky: 0xa8d8ea, fog: [45, 120], look: 'day',
     spawns: [[0, -15], [0, 15], [-28, -30.5], [-13, -31], [14, -30.5], [29, -21], [-30.8, -10], [-21.3, -12], [-26.6, 0], [-15.5, 0],
       [-21.3, 10], [-15.5, 11.5], [-28, 22.5], [-17, 29], [20.5, -2.5], [17, 17.5], [28.5, 28], [16, 30.6], [6, 0], [-6, -3], [30.5, -8]] };
 }
