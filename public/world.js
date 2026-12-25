@@ -5,7 +5,7 @@
 import * as THREE from 'three';
 import { R } from './config.js';
 import { mutedSRGB, lerpSRGB } from './look.js';
-import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap, separateFaces } from './kit.js';
+import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap, mergeWorld, separateFaces } from './kit.js';
 import depot from './maps/depot.js';
 import yard from './maps/yard.js';
 import dunes from './maps/dunes.js';
@@ -59,6 +59,7 @@ export function loadMap(scene, name) {
   HALF = m.half || 29;
   scene.add(world);
   grade(world);
+  mergeWorld();
   // a muted, hazy sky: the map's own colour pulled toward overcast grey, and the fog closer in
   const sky = lerpSRGB(muted(new THREE.Color(m.sky), 0.35, 0.92), new THREE.Color(0xa9b0b4), 0.35);
   scene.background = sky;

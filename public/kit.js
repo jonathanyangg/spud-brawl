@@ -197,6 +197,42 @@ export function separateFaces() {
     if (!fixed) break;
   }
 }
+// The finished map in far fewer draw calls: every mesh that shares a material (and shadow settings) in the same part of
+// the map becomes one. Nothing in a map moves once it's built. CHUNK: how big a part is, so what's off screen is still
+// skipped. See-through things stay on their own, because they're drawn in order of distance.
+const CHUNK = 36;
+export function mergeWorld() {
+  world.updateMatrixWorld(true);
+  const groups = new Map(), gone = [], c = new V3(), n3 = new THREE.Matrix3(), v = new V3();
+  world.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.material.transparent) return;
+    if (!o.visible) { gone.push(o); return; } // colliders only: nothing to draw
+    if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+    c.copy(o.geometry.boundingSphere.center).applyMatrix4(o.matrixWorld);
+    const key = [o.material.uuid, o.castShadow, o.receiveShadow, Math.floor(c.x / CHUNK), Math.floor(c.z / CHUNK)].join();
+    if (!groups.has(key)) groups.set(key, []); groups.get(key).push(o);
+  });
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    let nv = 0, ni = 0; for (const o of list) { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
+    const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    let a = 0, b = 0;
+    for (const o of list) {
+      const g = o.geometry, p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv; n3.getNormalMatrix(o.matrixWorld);
+      for (let i = 0; i < p.count; i++) {
+        v.fromBufferAttribute(p, i).applyMatrix4(o.matrixWorld).toArray(P, (a + i) * 3);
+        v.fromBufferAttribute(n, i).applyMatrix3(n3).normalize().toArray(N, (a + i) * 3);
+        if (u) { U[(a + i) * 2] = u.getX(i); U[(a + i) * 2 + 1] = u.getY(i); }
+      }
+      if (g.index) for (let i = 0; i < g.index.count; i++) I[b++] = a + g.index.getX(i); else for (let i = 0; i < p.count; i++) I[b++] = a + i;
+      a += p.count; gone.push(o);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(new THREE.BufferAttribute(I, 1));
+    const m = new THREE.Mesh(g, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; world.add(m);
+  }
+  for (const o of gone) { o.removeFromParent(); if (o.geometry !== boxGeo) o.geometry.dispose(); }
+  world.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); // and none of it needs its place worked out again
+}
 export function clearMap(scene) {
   grow = 0;
   scene.remove(world);

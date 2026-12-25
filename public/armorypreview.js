@@ -43,7 +43,7 @@ function init(canvas) {
   const glove = aimArms.find(m => m.material.color?.getHex() === GLOVE)?.material;
   const restArms = [-1, 1].flatMap(s => [box(u.upper, u.uniM, 0.11, 0.48, 0.13, s * 0.275, 0.36, 0), box(u.upper, glove, 0.1, 0.1, 0.11, s * 0.275, 0.08, 0)]);
   const stand = new THREE.Group(); stand.position.set(0, VIEW.gun.y, 0); scene.add(stand); // the lone gun turns on this
-  P = { renderer, scene, cam, floor, soldier, ownGun, aimArms, restArms, stand, mode: '', gun: null, wi: -1, home: null, hidden: [], t: 0, yaw: 0, drag: null };
+  P = { renderer, scene, cam, floor, soldier, ownGun, aimArms, restArms, stand, mode: '', gun: null, wi: -1, home: null, hidden: [], t: 0.9, yaw: 0, drag: null };
   canvas.addEventListener('pointerdown', e => { P.drag = { x: e.clientX, yaw: P.yaw }; canvas.setPointerCapture(e.pointerId); });
   canvas.addEventListener('pointermove', e => { if (P.drag) P.yaw = P.drag.yaw + (e.clientX - P.drag.x) * 0.012; });
   for (const ev of ['pointerup', 'pointercancel']) canvas.addEventListener(ev, () => { P.drag = null; });

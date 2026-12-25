@@ -206,7 +206,9 @@ async function startServer(port, extra = {}) {
 }
 process.on('exit', () => { for (const c of servers) c.kill(); });
 
-const PORT = 3999, base = `ws://localhost:${PORT}/ws`;
+// ports of this run's own, so two runs at once (or a server left over) don't collide
+const P0 = 20000 + (process.pid % 4000) * 10;
+const PORT = P0 + 9, base = `ws://localhost:${PORT}/ws`;
 await startServer(PORT);
 
 // key: each test player's secret; the default is the same for every connect of an id, so reconnects match
@@ -294,6 +296,11 @@ const tick = () => new Promise(r => setTimeout(r, 100));
     assert.equal(r.status, 200, p); assert.equal(r.headers.get('cache-control'), 'no-cache', `${p} no-cache`);
   }
   assert.match((await get('/game.js')).headers.get('content-type'), /javascript/);
+  { // the soldier model: its own type, and cached for good because its version is in its name
+    const r = await fetch(`http://localhost:${PORT}/models/soldier.v1.glb`); assert.equal(r.status, 200);
+    assert.equal(r.headers.get('content-type'), 'model/gltf-binary'); assert.match(r.headers.get('cache-control'), /immutable/);
+    assert.ok((await r.arrayBuffer()).byteLength < 4 * 1024 * 1024, 'the soldier stays under 4 MB');
+  }
   console.log('static ok');
 }
 
@@ -417,7 +424,7 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   for (const s of [calm, peer]) s.close();
 
   // small caps on a server of its own: 2 rooms, 3 sockets an address
-  const FP = 3993; await startServer(FP, { MAX_ROOMS: '2', MAX_PER_IP: '3', TRUST_PROXY: '0' });
+  const FP = P0 + 3; await startServer(FP, { MAX_ROOMS: '2', MAX_PER_IP: '3', TRUST_PROXY: '0' });
   const at = (room, id, ip, port = FP) => new Promise((res, rej) => { const ws = new WebSocket(`ws://localhost:${port}/ws?room=${room}&id=${id}&key=${keyOf(id)}`, ip ? { headers: { 'x-forwarded-for': ip } } : {}); ws.msgs = [];
     ws.on('message', d => ws.msgs.push(JSON.parse(d))); ws.on('close', c => { ws.code = c; }); ws.on('open', () => res(ws)); ws.on('error', rej); });
   const r1 = await at('r1', 'room1'), r2 = await at('r2', 'room2'), r3 = await at('r3', 'room3'); await tick();
@@ -433,7 +440,7 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   assert.ok(r1d.code === undefined, 'a slot frees up when one closes');
   for (const s of [r1, r2, r1d]) s.close();
   // behind a trusted proxy, each forwarded address has its own cap
-  const TP = 3992; await startServer(TP, { MAX_PER_IP: '1', TRUST_PROXY: '1' });
+  const TP = P0 + 2; await startServer(TP, { MAX_PER_IP: '1', TRUST_PROXY: '1' });
   const p1 = await at('tp', 'prox1', '198.51.100.1, 10.0.0.1', TP), p2 = await at('tp', 'prox2', '10.9.9.9, 198.51.100.2', TP); await tick();
   assert.ok(p1.code === undefined && p2.code === undefined, 'two forwarded addresses, one socket each');
   const p3 = await at('tp', 'prox3', '198.51.100.7, 10.0.0.1', TP); await tick();
@@ -497,7 +504,7 @@ const signed = (event, secret = WHSEC) => { const payload = JSON.stringify(event
 const paidEvent = (id, metadata, extra = {}) => ({ id: 'evt_' + id, type: 'checkout.session.completed',
   data: { object: { id, object: 'checkout.session', payment_status: 'paid', amount_total: 99, currency: 'usd', metadata, ...extra } } });
 {
-  const port = 3997; await startServer(port, { STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: WHSEC });
+  const port = P0 + 7; await startServer(port, { STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: WHSEC });
   assert.equal((await call(port, 'GET', '/api/config')).json.payments, false, 'no coin packs without accounts');
   const ev = paidEvent('cs_1', { uid: '11111111-1111-4111-8111-111111111111', coins: '500' });
   let r = await call(port, 'POST', '/api/stripe/webhook', { body: JSON.stringify(ev) });
@@ -571,13 +578,13 @@ const mock = createServer(async (req, res) => {
   }
   out(404, { message: 'no route' });
 });
-await new Promise(r => mock.listen(3996, r));
-const MOCK_ENV = { SUPABASE_URL: 'http://localhost:3996/', SUPABASE_ANON_KEY: 'anon-key', SUPABASE_SERVICE_ROLE_KEY: 'service-key',
+await new Promise(r => mock.listen(P0 + 6, r));
+const MOCK_ENV = { SUPABASE_URL: `http://localhost:${P0 + 6}/`, SUPABASE_ANON_KEY: 'anon-key', SUPABASE_SERVICE_ROLE_KEY: 'service-key',
   STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: WHSEC };
-const AP = 3995; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }); // minimum run times x 0.01: Aim Trainer 0.55 s
+const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }); // minimum run times x 0.01: Aim Trainer 0.55 s
 {
   const cfg = await call(AP, 'GET', '/api/config');
-  assert.deepEqual({ ...cfg.json, packs: cfg.json.packs.length }, { accounts: true, supabaseUrl: 'http://localhost:3996', supabaseAnonKey: 'anon-key', payments: true, packs: 3, testMode: true });
+  assert.deepEqual({ ...cfg.json, packs: cfg.json.packs.length }, { accounts: true, supabaseUrl: `http://localhost:${P0 + 6}`, supabaseAnonKey: 'anon-key', payments: true, packs: 3, testMode: true });
   assert.ok(!JSON.stringify(cfg.json).includes('service-key') && !JSON.stringify(cfg.json).includes(WHSEC), 'secrets never sent');
 
   // every call checks the token with Supabase
