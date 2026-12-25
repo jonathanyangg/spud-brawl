@@ -1,4 +1,7 @@
 // Battle royale: the closing storm, the drop, loot chests and the supply drop (game.js runs the match; this is the mode's own rules)
+import { cargoChute, gliderChute, sway } from '../chutes.js';
+import { stormMaterial, updateStorm as stormLook } from '../effects.js';
+import { lootBeam } from '../loot.js';
 import * as THREE from 'three';
 import { sfx } from '../audio.js';
 import { blimpMesh, flyBlimp } from '../blimp.js';
@@ -6,10 +9,10 @@ import { AMMO, AMMO_OF, CHEST_GUNS, G, KNIFE, WEAPONS } from '../config.js';
 import { fx, MM, toast } from '../hud.js';
 import { botHost, net, num, r2 } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
-import { boxGeo, HALF, LIMIT, SPAWNS } from '../world.js';
+import { HALF, LIMIT, SPAWNS } from '../world.js';
 import {
   angDiff, CH, chestMesh, damage, distVol, ents, grav, mode, moveEntity, now, oneLife, openChest, pick, player, poseSoldier, rayWorld, scene,
-  settings, SM, state, tick
+  settings, state, tick
 } from '../game.js';
 
 // ---------- battle royale: one life, a closing storm ----------
@@ -22,8 +25,7 @@ export function resetStorm() {
   storm.on = oneLife(); storm.phase = -1; storm.x = storm.z = 0; storm.r = LIMIT * 1.45;
   if (storm.on) nextPhase();
   if (!storm.mesh) {
-    storm.mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 140, 72, 1, true),
-      new THREE.MeshBasicMaterial({ color: 0x9a3cdc, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
+    storm.mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 140, 72, 1, true), stormMaterial());
     storm.mesh.position.y = 50; scene.add(storm.mesh);
   }
   storm.mesh.visible = storm.on;
@@ -50,6 +52,7 @@ export function updateStorm(dt) {
     }
   }
   storm.mesh.position.x = storm.x; storm.mesh.position.z = storm.z; storm.mesh.scale.set(Math.max(0.1, storm.r), 1, Math.max(0.1, storm.r));
+  stormLook(storm.mesh.material, now);
   // the storm hurts me, and the bots I run
   const out = e => e.alive && !e.drop && Math.hypot(e.pos.x - storm.x, e.pos.z - storm.z) > storm.r;
   if (now >= storm.tick) { // in half-second bites, so it hurts (and sounds) like ticks
@@ -130,10 +133,6 @@ export function updateFlight() {
 // the crate is the last chest in the list, so opening it and picking up its loot travel like any chest's.
 const SUPPLY_AFTER = 75, SUPPLY_WARN = 10, CRATE_FALL = 5; // s after the first pass leaves; s of warning; m/s down
 export const SUPPLY = { state: 'off', at: 0, dur: 1, ax: 0, az: 0, bx: 0, bz: 0, x: 0, z: 0, crate: null, warned: false, pendingOpen: false };
-const supplyM = {
-  trim: new THREE.MeshLambertMaterial({ color: 0xff7a1a }), chute: new THREE.MeshLambertMaterial({ color: 0xf2efe6, side: THREE.DoubleSide }),
-  beam: new THREE.MeshBasicMaterial({ color: 0xff9a3c, transparent: true, opacity: 0.3, depthWrite: false }),
-};
 export function resetSupply() {
   Object.assign(SUPPLY, { state: oneLife() && FLIGHT.on ? 'wait' : 'off', crate: null, warned: false, pendingOpen: false, landAt: 0 });
   if (SUPPLY.state === 'off') return;
@@ -168,11 +167,9 @@ function spawnCrate() {
   const y0 = FLIGHT.y - 5, gy = floorBelow(SUPPLY.x, y0, SUPPLY.z);
   const c = { i: CH.list.length, x: SUPPLY.x, y: y0, z: SUPPLY.z, gy, rot: 0, open: false, claim: null, supply: true, falling: true };
   chestMesh(c); CH.list.push(c); SUPPLY.crate = c;
-  c.mesh.scale.setScalar(1.4); c.trims.forEach(m => { m.material = supplyM.trim; });
-  c.beam.material = supplyM.beam; c.beam.scale.set(2.5, 60, 2.5); c.beam.position.y = 30; c.beam.visible = false;
-  const chute = new THREE.Group(), dome = new THREE.Mesh(canopyG, supplyM.chute); dome.scale.set(1.3, 0.8, 1.3); dome.position.y = 3.2; chute.add(dome);
-  for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = new THREE.Mesh(boxGeo, SM.gear); l.scale.set(0.03, 2.6, 0.03); l.position.set(x * 0.55, 1.9, z * 0.45); l.rotation.set(z * 0.3, 0, -x * 0.3); chute.add(l); }
-  c.mesh.add(chute); c.chute = chute;
+  c.mesh.scale.setScalar(1.4);
+  c.beam.material = lootBeam(0xff8a3c, 1, 1).material; c.beam.scale.set(0.5, 45, 0.5); c.beam.visible = false;
+  c.chute = cargoChute(); c.mesh.add(c.chute);
 }
 export function updateSupply(dt) {
   const S = SUPPLY;
@@ -196,6 +193,7 @@ export function updateSupply(dt) {
   if (c && c.falling) {
     c.y = Math.max(c.gy, c.y - CRATE_FALL * dt); c.mesh.position.y = c.y;
     c.mesh.rotation.z = Math.sin(now * 1.3) * 0.06; // swinging under the chute
+    sway(c.chute, now);
     if (c.y <= c.gy) {
       c.falling = false; c.mesh.rotation.z = 0; c.mesh.remove(c.chute); c.beam.visible = true;
       if (state === 'playing') sfx.land(distVol(c.mesh.position));
@@ -211,18 +209,11 @@ export function supplyLoot(i) {
     { kind: 'heal', type: 'medkit', qty: 1 }, { kind: 'heal', type: 'bandage', qty: 2 }, { kind: 'frag', qty: 2 }];
 }
 // a soldier's glider: a canopy over their head while they come down
-const canopyM = new THREE.MeshLambertMaterial({ color: 0xffc83d, side: THREE.DoubleSide });
-const canopyG = new THREE.SphereGeometry(1.5, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2.6);
 export function setCanopy(e, on) {
   if (!e.mesh) return;
   const u = e.mesh.userData;
-  if (on && !u.canopy) {
-    u.canopy = new THREE.Group();
-    const dome = new THREE.Mesh(canopyG, canopyM); dome.scale.set(1, 0.55, 1.2); dome.position.y = 3.6; u.canopy.add(dome);
-    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const l = new THREE.Mesh(boxGeo, SM.gear); l.scale.set(0.03, 2.1, 0.03); l.position.set(x * 0.55, 2.55, z * 0.65); l.rotation.set(z * 0.25, 0, -x * 0.22); u.canopy.add(l); }
-    e.mesh.add(u.canopy);
-  }
-  if (u.canopy) u.canopy.visible = on;
+  if (on && !u.canopy) e.mesh.add(u.canopy = gliderChute(e.color));
+  if (u.canopy) { u.canopy.visible = on; if (on) sway(u.canopy, now); }
 }
 // in battle royale every soldier starts on the blimp (or, once it has gone, high over a spawn)
 export function startDrop(e) {

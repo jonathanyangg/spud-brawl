@@ -7,9 +7,10 @@ import { net, netEvent, num, r2 } from '../netsync.js';
 import * as P from '../progress.js';
 import { $, clamp, rand, V3 } from '../util.js';
 import { LIMIT, SPAWNS } from '../world.js';
+import { dropModel, hasModel } from '../soldier.js';
 import { boardRow } from './runs.js';
 import {
-  _b, angDiff, BLOOD, bodyC, burst, damage, ents, game, grip, mode, moveEntity, newEntity, now, pick, player, poseSoldier, refreshVM,
+  _b, angDiff, bleed, bodyC, corpse, damage, ents, game, grip, mode, moveEntity, newEntity, now, pick, player, poseSoldier, refreshVM,
   relockAfterDeath, respawn, scene, setState, showOverXp, soldierMesh, state
 } from '../game.js';
 
@@ -30,15 +31,15 @@ function addZombie(id, x, z, remote) {
   Object.assign(e, { zombie: true, zid: id, peer: 'z' + id, remote, target: new V3(x, 0, z), tyaw: 0, atkReady: 0, sideT: 0, side: 1 });
   e.pos.set(x, 0, z); e.alive = true; e.hp = 50 + Z.wave * 12;
   e.speed = Math.min(6.8, 3.4 + Z.wave * 0.25) * (Math.random() < 0.2 ? 1.3 : 1); // a few sprinters
-  e.mesh = soldierMesh('', '#5f7f3a', true, { uniform: pick(ZOMBIE_LOOKS), box: true }); // still the box soldier
-  const u = e.mesh.userData; u.skinM.color.setHex(0x8fae6a); u.aim.children.slice(4, 7).forEach(c => { c.visible = false; }); // green skin, no gun
+  e.mesh = soldierMesh('', '#5f7f3a', true, { uniform: ZOMBIE_LOOKS[id % ZOMBIE_LOOKS.length], zombie: id }); // the infected soldier (soldier.js); boxes until it has loaded
+  const u = e.mesh.userData; u.skinM.color.setHex(0x8fae6a); for (const c of u.ownGun) c.visible = false; u.ownGun = []; // the boxes: green skin, no gun (poseSoldier would show it again)
   e.mesh.position.copy(e.pos);
   Z.list.push(e); Z.byId.set(id, e); ents.push(e);
   return e;
 }
-function removeZombie(z, died) {
-  if (died) { bodyC(z, _b); burst(_b, [0x5a7a2a, ...BLOOD], 12, 5, 0.1, 0.8); }
-  z.alive = false; scene.remove(z.mesh);
+function removeZombie(z, died, by) {
+  if (died) { bodyC(z, _b); bleed(_b, true, 1); if (hasModel(z.mesh)) corpse(z, by || null); } // it drops where it stood
+  z.alive = false; scene.remove(z.mesh); dropModel(z.mesh);
   Z.list.splice(Z.list.indexOf(z), 1); Z.byId.delete(z.zid);
   const i = ents.indexOf(z); if (i >= 0) ents.splice(i, 1);
 }
@@ -47,7 +48,7 @@ export function resetZombies() {
   Object.assign(Z, { wave: 0, toSpawn: 0, nextSpawn: 0, breakUntil: 0, nextId: 1, over: false, overAt: 0, left: 0 });
 }
 export function zombieDied(z, src, wname, head) {
-  removeZombie(z, true);
+  removeZombie(z, true, src);
   if (src === player) { player.kills++; sfx.kill(); if (state === 'playing') awardKill(wname, head); }
   else if (src && src.remote && !src.zombie) netEvent('zx', src.peer, WNAMES.indexOf(wname), head ? 1 : 0);
   updateScoreTop();
@@ -74,6 +75,7 @@ export function updateZombies(dt) {
       const px = z.pos.x, pz = z.pos.z;
       if (z.pos.distanceTo(z.target) > 6) z.pos.copy(z.target); else z.pos.lerp(z.target, 1 - Math.pow(0.0005, dt));
       z.yaw += angDiff(z.yaw, z.tyaw) * Math.min(1, dt * 12);
+      if (now >= z.atkReady && humans().some(h => h.alive && !h.dead && h.pos.distanceTo(z.pos) < 1.6)) { z.atkReady = now + 0.9; z.lungeAt = now; } // the host deals the damage; here it only looks the part
       z.vel.set((z.pos.x - px) / Math.max(dt, 1e-3), 0, (z.pos.z - pz) / Math.max(dt, 1e-3));
       poseSoldier(z, dt);
     }
@@ -105,7 +107,7 @@ function updateZombie(z, dt, hs) {
     wish.set(wp.x - z.pos.x, 0, wp.z - z.pos.z).normalize();
     if (now < z.sideT) wish.set(-wish.z * z.side, 0, wish.x * z.side).addScaledVector(wish, 0.3).normalize(); // detour round a wall
     if (bd < 1.6 && now >= z.atkReady && Math.abs(tgt.pos.y - z.pos.y) < 1.5) {
-      z.atkReady = now + 0.9;
+      z.atkReady = now + 0.9; z.lungeAt = now;
       const dmg = Math.min(35, 18 + Z.wave);
       if (tgt === player) damage(player, dmg, z, 'Zombie', false, null);
       else netEvent('h', tgt.peer, dmg, 0, ZOMBIE_W);

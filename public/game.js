@@ -1,4 +1,5 @@
 // Spud Brawl: an arena shooter. The game itself: rendering, physics, combat, loot, matches and the main loop.
+import { chestLight, chestParts, chestSpent } from './chest.js';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
@@ -7,6 +8,8 @@ import {
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
 } from './config.js';
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
+import { ammoProp, bandageProp, gunProp, heldProps, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
+import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
 import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
@@ -270,7 +273,6 @@ const SKINS = [0xf1c6a0, 0xd9a47a, 0xb07a52, 0x7a4b2e, 0xe8b894];
 export const SM = {
   boot: new THREE.MeshLambertMaterial({ color: 0x2a2620 }), gear: new THREE.MeshLambertMaterial({ color: 0x3b3f2e }),
   visor: new THREE.MeshLambertMaterial({ color: 0x15181c }), glove: new THREE.MeshLambertMaterial({ color: 0x2f2b25 }),
-  cloth: new THREE.MeshLambertMaterial({ color: 0xf4f1e8 }), kit: new THREE.MeshLambertMaterial({ color: 0xd9452f }),
 };
 export const UNIFORM_IDS = P.UNIFORMS.map(u => u[0]), CAMO_IDS = P.CAMOS.map(c => c[0]);
 export const pick = a => a[(Math.random() * a.length) | 0];
@@ -345,11 +347,8 @@ export function soldierMesh(name, color, addToScene = true, look = {}) {
   const muzzle = new THREE.Object3D(); muzzle.position.set(0.1, -0.02, -0.8); aim.add(muzzle);
   const ownGun = aim.children.filter(m => m.material === gunM);
   // the heals, held out in both hands while they use one (the gun is put away meanwhile)
-  const bandage = new THREE.Group(); bandage.position.set(0.09, -0.1, -0.44); bandage.visible = false; aim.add(bandage);
-  piece(bandage, SM.cloth, 0.13, 0.13, 0.11, 0, 0, 0); piece(bandage, SM.cloth, 0.05, 0.02, 0.24, 0.03, -0.065, 0.1); // a roll and its loose end
-  const medkit = new THREE.Group(); medkit.position.set(0.05, -0.12, -0.46); medkit.visible = false; aim.add(medkit);
-  piece(medkit, SM.kit, 0.3, 0.2, 0.1, 0, 0, 0); piece(medkit, SM.cloth, 0.15, 0.045, 0.02, 0, 0, -0.055); piece(medkit, SM.cloth, 0.045, 0.15, 0.02, 0, 0, -0.055);
-  g.userData = { legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0 };
+  const { bandage, medkit } = heldProps(); bandage.position.set(0.09, -0.1, -0.44); medkit.position.set(0.05, -0.12, -0.46); bandage.visible = medkit.visible = false; aim.add(bandage, medkit);
+  g.userData = { legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0, zombie: look.zombie || 0 };
   if (name) setTag(g, name, color, look.lv);
   if (addToScene) scene.add(g);
   if (!look.box) dressSoldier(g, color);
@@ -386,7 +385,7 @@ export function poseSoldier(e, dt) {
   for (const g of u.ownGun) g.visible = !heal && !down;
   u.props.bandage.visible = heal === 'bandage'; u.props.medkit.visible = heal === 'medkit';
   if (heal) u.aim.rotation.x = -0.55 - u.upper.rotation.x + (heal === 'bandage' ? Math.sin(now * 11) * 0.12 : Math.sin(now * 3) * 0.04);
-  if (heal && e.remote && now > (u.puffAt || 0) + 0.35) { u.puffAt = now; bodyC(e, _hb); _hb.y += 0.3; burst(_hb, [0x6fe36f, 0xb8f7a8, 0xffffff], 3, 1.2, 0.07, 0.7); }
+  if (heal && e.remote && now > (u.puffAt || 0) + 0.35) { u.puffAt = now; bodyC(e, _hb); _hb.y += 0.3; healPuff(_hb); }
   if (down) { // knocked down: flat on the ground, dragging themselves along
     const cr = Math.sin(u.bob * 0.8) * Math.min(1, sp);
     u.upper.position.y = 0.3; u.upper.rotation.x = -1.3; u.aim.rotation.x = 1.25 + cr * 0.25;
@@ -397,7 +396,7 @@ export function poseSoldier(e, dt) {
   u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0, THREE.SRGBColorSpace);
   if (!u.model) return;
   // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
-  const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * 2 ? 3 : d > Q.slow ? 2 : 1;
+  const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * (e.zombie ? 1 : 2) ? 3 : d > Q.slow * (e.zombie ? 0.4 : 1) ? 2 : 1;
   detailFor(m, camera); u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
   if (u.poseN >= every) { poseModel(m, e, u.poseDt, doing(e, u, u.poseDt)); u.poseDt = u.poseN = 0; }
 }
@@ -421,8 +420,9 @@ export const muzzleOf = e => e.mesh.userData.muzzle.getWorldPosition(new V3());
 // ---------- pools: particles, tracers, bodies, blasts ----------
 const parts = [], partMats = new Map();
 const partMat = c => { if (!partMats.has(c)) partMats.set(c, new THREE.MeshLambertMaterial({ color: c })); return partMats.get(c); };
-for (let i = 0; i < 280; i++) { const m = new THREE.Mesh(boxGeo, partMat(0xffffff)); m.visible = false; scene.add(m); parts.push({ m, vel: new V3(), life: 0, max: 1, size: 0.1 }); }
+for (let i = 0; i < 280; i++) { const m = new THREE.Mesh(chipGeo, partMat(0xffffff)); m.visible = false; scene.add(m); parts.push({ m, vel: new V3(), life: 0, max: 1, size: 0.1 }); }
 let partIdx = 0;
+initEffects(scene);
 export function burst(pos, colors, n, speed, size = 0.12, life = 0.9) {
   for (let i = 0; i < n; i++) {
     const p = parts[partIdx++ % parts.length];
@@ -441,19 +441,10 @@ function updateParts(dt) {
     p.m.scale.setScalar(p.size * Math.min(1, p.life / p.max * 2));
   }
 }
-const tracers = [];
-for (let i = 0; i < 48; i++) {
-  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(6), 3));
-  const l = new THREE.Line(geo, new THREE.LineBasicMaterial({ color: 0xfff0a0, transparent: true, opacity: 1 }));
-  l.frustumCulled = false; l.visible = false; l.userData.life = 0; scene.add(l); tracers.push(l);
-}
-let trIdx = 0;
-export function tracer(a, b, mine) {
-  const t = tracers[trIdx++ % tracers.length], arr = t.geometry.attributes.position.array;
-  arr[0] = a.x; arr[1] = a.y; arr[2] = a.z; arr[3] = b.x; arr[4] = b.y; arr[5] = b.z;
-  t.geometry.attributes.position.needsUpdate = true;
-  t.material.color.set(mine ? 0xfff3b0 : 0xffb347); t.visible = true; t.userData.life = 0.08;
-}
+export const tracer = streak; // (from, to, mine)
+// blood where a round lands: a few drops and a little mist
+export const bleed = (pos, head, size = 0.45) => { burst(pos, BLOOD, head ? 4 : 2, 3, 0.04, 0.5); puff(pos, { color: 0x5a0d0d, size, life: 0.4, rise: 0.1, opacity: 0.7 }); };
+const healPuff = pos => puff(pos, { color: 0x6fe36f, size: 0.5, life: 0.7, rise: 0.9, opacity: 0.5, add: true });
 const piles = []; // fallen soldiers, cleared after a while
 // by: who did it (a body falls away from them)
 export function corpse(t, by) {
@@ -477,7 +468,7 @@ function clearPile(p) {
 function fallenBody(t, by) {
   const from = t.mesh?.userData, u0 = from || t.corpseSrc?.userData;
   if (t.mesh && !hasModel(t.mesh)) return false;
-  const g = fallenCopy(t.mesh, () => soldierMesh('', t.color, true, { uniform: prog.uniform, skin: u0?.skinM.color.getHex() })); if (!g) return false;
+  const g = fallenCopy(t.mesh, () => soldierMesh('', t.color, true, { uniform: prog.uniform, skin: u0?.skinM.color.getHex(), zombie: from?.zombie })); if (!g) return false;
   const u = g.userData;
   if (from) { u.uniM.map = from.uniM.map; u.uniM.color.copy(from.uniM.color); }
   const fx = -Math.sin(t.yaw), fz = -Math.cos(t.yaw), dx = by ? by.pos.x - t.pos.x : -fx, dz = by ? by.pos.z - t.pos.z : -fz, dir = by && by !== t ? (dx * fx + dz * fz >= 0 ? 1 : -1) : Math.random() < 0.5 ? 1 : -1;
@@ -494,9 +485,6 @@ function updateFallen(p, dt) {
   detailFor(p.g, camera); poseModel(p.g, p.e, dt, { now, gunId: p.gun, reload: 0, heal: null, shot: 9, dead: p.dead });
   if (age > 3) p.done = true;
 }
-const blasts = [];
-for (let i = 0; i < 4; i++) { const m = new THREE.Mesh(new THREE.SphereGeometry(1, 20, 14), new THREE.MeshBasicMaterial({ color: 0xffa531, transparent: true, opacity: 0, depthWrite: false })); m.visible = false; scene.add(m); blasts.push({ m, t: 1 }); }
-let blastIdx = 0;
 
 export const distVol = pos => state === 'playing' ? clamp(1 - pos.distanceTo(camera.position) / 60, 0, 1) * 0.7 : 0;
 
@@ -719,7 +707,7 @@ function hitscan(shooter, o, d, w, muzzle, acc) {
   const head = zone === 'head';
   const hit = o.clone().addScaledVector(d, best);
   if (!melee) tracer(muzzle, hit, shooter.isPlayer);
-  if (aimHit) { acc.aimHit = true; hitMarker(false, false); sfx.hit(); burst(hit, [0xe5432d, 0xffffff], 10, 4, 0.08, 0.5); aimTarget(aimHit); }
+  if (aimHit) { acc.aimHit = true; hitMarker(false, false); sfx.hit(); burst(hit, [0x9aa0a4, 0xffffff], 6, 4, 0.05, 0.5); spark(hit, 6); aimTarget(aimHit); }
   else if (target) {
     let dmg = w.dmg * (head ? w.head : zone === 'legs' ? 0.85 : 1) * (shooter.isPlayer ? 1 : shooter.ai.d.dmg);
     if (w.pellets > 1) dmg *= clamp(1.25 - best / w.range, 0.35, 1);
@@ -727,16 +715,16 @@ function hitscan(shooter, o, d, w, muzzle, acc) {
     if (target.remote) {
       // online opponents own their health: send the hit, they apply it
       const a = acc.get(target) || { dmg: 0, head: false }; a.dmg += dmg; a.head = a.head || head; acc.set(target, a);
-      target.flash = 0.12; burst(hit, BLOOD, head ? 6 : 3, 3, 0.07, 0.5);
+      target.flash = 0.12; bleed(hit, head);
     } else damage(target, dmg, shooter, w.name, head, hit);
-  } else if (best < w.range) burst(hit, [0x8a8a84, 0xc2bdb0], 3, 2.5, 0.06, 0.4);
+  } else if (best < w.range) { burst(hit, [0x8a8a84, 0xc2bdb0], 2, 2.5, 0.035, 0.4); puff(hit, { color: 0xb8b2a6, size: 0.55, life: 0.5, rise: 0.4, opacity: 0.6 }); spark(hit, 3); }
   return hit;
 }
 export function damage(t, amt, src, wname, head, pt) {
   if (t.remote || !t.alive || t.drop || now < t.protectUntil) return;
   if (t.knock) { // already down: it comes off the knock bar, and whoever finishes them gets the kill
     const k = t.knock; k.hp -= amt; t.flash = 0.12;
-    if (pt) burst(pt, BLOOD, 3, 3, 0.07, 0.5);
+    if (pt) bleed(pt);
     if (src && src !== t && !sameTeam(src, t)) { k.by = src; k.wname = wname; k.head = head; }
     if (src && src.isPlayer && t !== src) { hitMarker(head, k.hp <= 0); sfx.hit(); }
     if (k.hp <= 0) finishKnock(t);
@@ -745,7 +733,7 @@ export function damage(t, amt, src, wname, head, pt) {
   if ((wname === 'RPG' || wname === 'Frag') && perk(t, 'thick')) amt *= 0.6; // Thick Skin
   if (t.armor > 0) { const a = Math.min(t.armor, amt); t.armor -= a; amt -= a; } // Peel Plating soaks it up first
   t.hp -= amt; t.lastHurt = now; t.flash = 0.12; if (src && src !== t) { t.hurtBy = src; t.hurtAt = now; }
-  if (pt) burst(pt, BLOOD, head ? 6 : 3, 3, 0.07, 0.5);
+  if (pt) bleed(pt, head);
   if (src && src.isPlayer && t !== src) { hitMarker(head, t.hp <= 0); head ? sfx.head() : sfx.hit(); }
   if (t.isPlayer) { sfx.hurt(); if (src && src !== t) { fx.dmgFrom = src; fx.dmg = 1; } shake = Math.max(shake, 0.12); }
   if (t.ai && src && src !== t && src.alive && !sameTeam(src, t)) {
@@ -775,7 +763,7 @@ function kill(t, src, wname, head) {
   const hok = oneLife() && !self && !t.zombie ? cfg().hok | 0 : 0;
   if (hok && src.alive && !src.remote && src.hp < 100) { src.hp = Math.min(100, src.hp + hok); if (src.isPlayer) { sfx.heal(); toast('+<em></em> HP for the elimination', String(hok), false); } }
   addFeed(src, t, wname, head);
-  bodyC(t, _b); burst(_b, [...BLOOD, new THREE.Color(t.color).getHex()], 14, 5, 0.1, 0.9);
+  bodyC(t, _b); bleed(_b, true, 1);
   corpse(t, self ? null : src);
   if (t.mesh) t.mesh.visible = false;
   if (oneLife()) { dropAll(t); t.useT = null; }
@@ -888,11 +876,7 @@ export function actionOf(e) {
 // Every client flies every grenade and rocket; each applies the blast only to what it owns (see appliesHere).
 const nades = [];
 export const NADE_TYPES = ['frag', 'stun', 'flash', 'rocket']; // sent over the network by index
-const nadeMats = {
-  frag: new THREE.MeshLambertMaterial({ color: 0x4b5233 }), stun: new THREE.MeshLambertMaterial({ color: 0x3d6f9e }),
-  flash: new THREE.MeshLambertMaterial({ color: 0xd8dcdf }), rocket: new THREE.MeshLambertMaterial({ color: 0x6b5a3e }),
-};
-const nadeG = new THREE.SphereGeometry(0.15, 10, 8);
+const fuseG = new THREE.SphereGeometry(0.022, 8, 6), fuseM = new THREE.MeshBasicMaterial({ color: 0xff2a14 }); // a frag's blinking light
 export function throwNade(e) {
   if (now < e.nadeReady || !e.alive || !nadesOn() || e.drop || e.vehicle || e.knock) return;
   if (oneLife() && !(e.frags > 0)) { if (e.isPlayer) toast('No frags: find them in chests'); return; }
@@ -921,8 +905,8 @@ export function botThrow(b, x, y, z) {
   b.yaw = yaw; b.pitch = pitch;
 }
 export function spawnNade(pos, vel, owner, type = 'frag') {
-  const m = new THREE.Mesh(nadeG, nadeMats[type]); m.castShadow = true; scene.add(m);
-  if (type === 'rocket') m.scale.set(0.8, 0.8, 3); else m.scale.set(1, 1.2, 1);
+  const m = nadeProp(type); scene.add(m);
+  if (type === 'frag') { m.userData.fuse = new THREE.Mesh(fuseG, fuseM); m.userData.fuse.position.y = 0.17; m.add(m.userData.fuse); }
   m.position.copy(pos);
   nades.push({ m, pos, vel, type, owner, fuse: now + (type === 'rocket' ? 4 : type === 'flash' ? 1.4 : 1.7) });
 }
@@ -937,7 +921,7 @@ function updateNades(dt) {
       let hit = wall < len;
       if (!hit) for (const t of ents) if (t.alive && !t.drop && t !== n.owner && bodyC(t, _b).distanceTo(n.pos) < 0.9) { hit = true; break; }
       n.m.position.copy(n.pos); n.m.lookAt(_h.copy(n.pos).add(n.vel));
-      if (Math.random() < 0.7) burst(prev, [0xb0aca4, 0xd8d4cc], 1, 0.5, 0.12, 0.45);
+      puff(prev, { color: 0xc4c0b8, size: 0.9, life: 0.9, rise: 0.3, opacity: 0.55 });
       if (hit || now >= n.fuse) { if (hit) n.pos.addScaledVector(dir, -0.2); detonate(n); scene.remove(n.m); nades.splice(i, 1); }
       continue;
     }
@@ -953,7 +937,7 @@ function updateNades(dt) {
       }
     }
     n.m.position.copy(n.pos); n.m.rotation.x += dt * 9; n.m.rotation.z += dt * 6;
-    if (n.type === 'frag') nadeMats.frag.emissive.setRGB(Math.sin(now * 30) > 0.6 ? 0.6 : 0, 0, 0, THREE.SRGBColorSpace); // blinking fuse light
+    if (n.m.userData.fuse) n.m.userData.fuse.visible = Math.sin(now * 30) > 0.2;
     if (now >= n.fuse) { detonate(n); scene.remove(n.m); nades.splice(i, 1); }
   }
 }
@@ -973,8 +957,7 @@ function appliesHere(t, owner) {
 }
 const blastVol = pos => (state === 'playing' ? clamp(1 - pos.distanceTo(camera.position) / 70, 0.15, 1) : 0);
 function explode(pos, owner, wname, maxDmg, RAD) {
-  const bl = blasts[blastIdx++ % blasts.length]; bl.m.position.copy(pos); bl.t = 0; bl.m.visible = true;
-  burst(pos, [0xffb347, 0xff7a2a, 0x3a3a3a, 0x6b6660], 30, 9, 0.16, 0.9);
+  boom(pos, RAD, floorBelow(pos.x, pos.y + 0.3, pos.z)); burst(pos, [0x3a3a3a, 0x6b6660, 0x2a2724], 14, 10, 0.09, 0.9);
   sfx.boom(blastVol(pos));
   for (const t of ents) {
     if (!appliesHere(t, owner)) continue;
@@ -992,7 +975,7 @@ function explode(pos, owner, wname, maxDmg, RAD) {
 }
 // stun: anyone in reach and not behind cover moves and turns slowly for a few seconds
 function stunBlast(pos, owner) {
-  burst(pos, [0x7fc4ff, 0xffffff, 0x3d6f9e], 24, 7, 0.1, 0.7);
+  burst(pos, [0x7fc4ff, 0xffffff, 0x3d6f9e], 10, 7, 0.05, 0.6); puff(pos, { color: 0x9fd0ff, size: 5, life: 0.35, opacity: 0.8, add: true }); puff(pos, { color: 0xb9c6d2, size: 3.5, life: 1.1, rise: 0.6, opacity: 0.6 }); spark(pos, 14);
   sfx.stun(blastVol(pos));
   for (const t of ents) {
     if (!appliesHere(t, owner)) continue;
@@ -1005,7 +988,7 @@ function stunBlast(pos, owner) {
 // flashbang: whites out anyone with a clear line to it, worst when looking right at it
 
 function flashBlast(pos, owner) {
-  burst(pos, [0xffffff, 0xfff6d0], 20, 8, 0.08, 0.4);
+  burst(pos, [0xffffff, 0xfff6d0], 6, 8, 0.05, 0.4); puff(pos, { color: 0xffffff, size: 7, life: 0.25, opacity: 1, add: true }); puff(pos, { color: 0xd8d8d4, size: 3, life: 1, rise: 0.7, opacity: 0.6 }); spark(pos, 16);
   sfx.flash(blastVol(pos));
   for (const t of ents) {
     if (!appliesHere(t, owner)) continue;
@@ -1248,25 +1231,11 @@ function menuCamera(dt) {
 // Chests sit where the map puts them (or by the spawns on maps without any). Opening one spills a gun, ammo for it
 // and maybe a heal; online every screen spills the same loot, and picking something up takes it off every screen.
 export const CH = { list: [], items: [], byId: new Map(), seq: 0 };
-const LM = {
-  wood: new THREE.MeshLambertMaterial({ color: 0x8a5a2b }), dark: new THREE.MeshLambertMaterial({ color: 0x5a3a1d }),
-  gold: new THREE.MeshLambertMaterial({ color: 0xffc83d }), spent: new THREE.MeshLambertMaterial({ color: 0x77684a }),
-  beam: new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.22, depthWrite: false }),
-  gun: new THREE.MeshLambertMaterial({ color: 0x2b2e33 }), white: new THREE.MeshLambertMaterial({ color: 0xf2efe6 }), red: new THREE.MeshLambertMaterial({ color: 0xd9452f }),
-};
-const beamG = new THREE.CylinderGeometry(0.07, 0.07, 1, 8);
-const beamMats = new Map();
-const beamMat = c => { if (!beamMats.has(c)) beamMats.set(c, new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.38, depthWrite: false })); return beamMats.get(c); };
-const ammoMats = {}; for (const k in AMMO) ammoMats[k] = new THREE.MeshLambertMaterial({ color: AMMO[k].color });
 export const AMMO_KEYS = Object.keys(AMMO), HEAL_KEYS = Object.keys(HEALS);
 export function chestMesh(c) {
   const g = new THREE.Group();
-  piece(g, LM.wood, 1.1, 0.5, 0.7, 0, 0.25, 0);
-  const trims = [piece(g, LM.gold, 1.14, 0.07, 0.74, 0, 0.47, 0), piece(g, LM.gold, 0.1, 0.5, 0.74, -0.38, 0.25, 0), piece(g, LM.gold, 0.1, 0.5, 0.74, 0.38, 0.25, 0)];
-  const lid = new THREE.Group(); lid.position.set(0, 0.5, 0.35); g.add(lid);
-  piece(lid, LM.dark, 1.1, 0.22, 0.7, 0, 0.11, -0.35);
-  trims.push(piece(lid, LM.gold, 0.14, 0.16, 0.06, 0, 0.02, -0.72));
-  const beam = new THREE.Mesh(beamG, LM.beam); beam.scale.set(1, 7, 1); beam.position.y = 4; g.add(beam);
+  const { base, lid, light } = chestParts(!!c.supply), trims = [light]; g.add(base, lid, light);
+  const beam = lootBeam(0xffc35a, 6, 0.16); beam.position.y = 0.6; g.add(beam);
   g.position.set(c.x, c.y, c.z); g.rotation.y = c.rot; scene.add(g);
   Object.assign(c, { mesh: g, lid, trims, beam });
 }
@@ -1306,26 +1275,11 @@ function chestLoot(i) {
 }
 function itemMesh(it) {
   const g = new THREE.Group(), spin = new THREE.Group(); g.add(spin);
-  if (it.kind === 'gun') {
-    const L = [0.5, 0.8, 1.0, 0.8, 1.0, 0.35][it.w];
-    if (it.w === 4) { const t = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, L, 10), LM.gun); t.rotation.x = Math.PI / 2; spin.add(t); piece(spin, LM.red, 0.1, 0.1, 0.18, 0, 0, -L / 2 - 0.08); }
-    else if (it.w === KNIFE) { piece(spin, LM.gun, 0.04, 0.05, 0.14, 0, 0, 0.1); piece(spin, LM.white, 0.015, 0.05, 0.24, 0, 0, -0.08); }
-    else {
-      piece(spin, LM.gun, 0.08, 0.12, L * 0.6, 0, 0, 0); piece(spin, LM.gun, 0.04, 0.04, L * 0.4, 0, 0.02, -L * 0.5);
-      piece(spin, LM.gun, 0.06, 0.16, 0.08, 0, -0.12, -0.05); piece(spin, it.w === 1 || it.w === 2 ? LM.wood : LM.gun, 0.06, 0.1, L * 0.3, 0, -0.03, L * 0.42);
-      if (it.w === 2) piece(spin, LM.gun, 0.06, 0.06, 0.3, 0, 0.1, 0);
-    }
-    spin.scale.setScalar(1.3);
-    const rr = it.r | 0, beam = new THREE.Mesh(beamG, beamMat(RARITY[rr].color)); beam.scale.set(1 + rr * 0.35, 3 + rr, 1 + rr * 0.35); beam.position.y = 1.4 + rr / 2; g.add(beam);
-  } else if (it.kind === 'ammo') {
-    piece(spin, ammoMats[it.type], 0.34, 0.22, 0.24, 0, 0, 0); piece(spin, LM.dark, 0.36, 0.05, 0.26, 0, 0.1, 0);
-  } else if (it.kind === 'frag') {
-    const f = new THREE.Mesh(nadeG, nadeMats.frag); f.scale.set(1.3, 1.55, 1.3); spin.add(f); piece(spin, LM.dark, 0.06, 0.1, 0.06, 0, 0.25, 0);
-  } else if (it.type === 'medkit') {
-    piece(spin, LM.white, 0.5, 0.3, 0.36, 0, 0, 0); piece(spin, LM.red, 0.28, 0.02, 0.08, 0, 0.16, 0); piece(spin, LM.red, 0.08, 0.02, 0.28, 0, 0.16, 0);
-  } else {
-    piece(spin, LM.white, 0.3, 0.12, 0.3, 0, 0, 0); piece(spin, LM.red, 0.16, 0.02, 0.05, 0, 0.07, 0); piece(spin, LM.red, 0.05, 0.02, 0.16, 0, 0.07, 0);
-  }
+  if (it.kind === 'gun') { const r = RARITY[it.r | 0], k = it.r | 0; spin.add(gunProp(it.w)); g.add(lootGlow(r.color), lootBeam(r.color, 1.8 + k * 0.5, 0.09 + k * 0.02)); }
+  else if (it.kind === 'ammo') spin.add(ammoProp(it.type));
+  else if (it.kind === 'frag') { const f = nadeProp('frag'); f.scale.setScalar(1.15); f.rotation.z = 1.35; f.position.y = 0.11; spin.add(f); }
+  else spin.add(it.type === 'medkit' ? medkitProp() : bandageProp());
+  if (it.kind !== 'gun') g.add(lootGlow(it.kind === 'heal' ? 0x6fdc8a : it.kind === 'frag' ? 0xff8a4a : AMMO[it.type].color));
   scene.add(g);
   return { mesh: g, spin };
 }
@@ -1353,7 +1307,7 @@ export function openChest(i, by, fromNet) {
   // the supply crate on someone else's screen opened before it landed (or even appeared) on mine: open it when it lands
   if (fromNet && SUPPLY.state !== 'off' && (c ? c.falling : i === CH.list.length && !SUPPLY.crate)) { SUPPLY.pendingOpen = true; return; }
   if (!c || c.open || c.falling) return;
-  c.open = true; c.beam.visible = false; c.trims.forEach(m => { m.material = LM.spent; });
+  c.open = true; c.beam.visible = false; c.trims.forEach(m => { m.material = chestSpent; });
   if (state === 'playing') sfx.chest(by === player ? 1 : distVol(c.mesh.position));
   const loot = chestLoot(i);
   loot.forEach((it, k) => { const [x, y, z] = spillSpot(c.x, c.y, c.z, 0, 1, c.rot + (k - (loot.length - 1) / 2) * 0.75, 1.3); addItem('c' + i + ':' + k, it, x, y, z, c.x, c.z); });
@@ -1555,7 +1509,7 @@ function updateHeal(e) {
   if (now > u.puff + 0.35) { // little green crosses rising off whoever is healing
     u.puff = now; bodyC(e, _hb); _hb.y += 0.3;
     if (e.isPlayer) _hb.addScaledVector(fwdVec(e.yaw, 0, _hf), 0.7).y -= 0.5;
-    burst(_hb, [0x6fe36f, 0xb8f7a8, 0xffffff], 3, 1.2, 0.07, 0.7);
+    healPuff(_hb);
   }
   if (now < u.end) return;
   const h = HEALS[u.type];
@@ -1574,12 +1528,12 @@ function finishReload(e) {
 
 function updateLoot(dt) {
   if (!CH.list.length && !CH.items.length) return;
-  const gl = 0.3 + 0.22 * Math.sin(now * 4); LM.gold.emissive.setRGB(gl, gl * 0.7, 0, THREE.SRGBColorSpace);
+  chestLight.emissiveIntensity = 1.4 + 0.7 * Math.sin(now * 3);
   for (const c of CH.list) if (c.open && c.lid.rotation.x < 1.85) c.lid.rotation.x += (1.9 - c.lid.rotation.x) * Math.min(1, dt * 10);
   for (const it of CH.items) {
     const k = clamp((now - it.born) / 0.4, 0, 1);
-    it.mesh.position.set(it.fx + (it.x - it.fx) * k, it.y + 0.35 + Math.sin(k * Math.PI) * 0.8 + Math.sin(now * 2.2 + it.ph) * 0.06, it.fz + (it.z - it.fz) * k);
-    it.spin.rotation.y += dt * 1.4;
+    if (it.set) continue; // lying where it landed
+    it.mesh.position.set(it.fx + (it.x - it.fx) * k, it.y + Math.sin(k * Math.PI) * 0.8, it.fz + (it.z - it.fz) * k); it.spin.rotation.y = it.ph + (1 - k) * 5; it.set = k === 1;
   }
   for (const e of [...ents]) if (e.alive && !e.drop && !e.remote && !e.zombie && (e.isPlayer ? state === 'playing' : e.ai)) autoPickup(e);
 }
@@ -1678,7 +1632,7 @@ export function startGame(fromLink = false) {
   for (const pl of piles) clearPile(pl); piles.length = 0;
   $('feed').innerHTML = '';
   setMap(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
-  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod();
+  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod(); clearEffects();
   player.team = teamsOn() || (game === 'br' && mode !== 'online' && (settings.sq | 0) > 1) ? 0 : undefined; // online, the server seats you once connected
   endSpec();
   if (mode === 'online' || !versus()) setupBots(0, settings.diff);
@@ -1720,7 +1674,7 @@ export function playAgain() {
 export function beginMatch(m, mine) {
   net.m = m; net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
-  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod();
+  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod(); clearEffects();
   for (const e of ents) if (e.ai) { e.kills = e.deaths = 0; respawn(e); }
   respawn(player); refreshVM(); endSpec();
   scoresChanged(); updateScoreTop(); $('death').hidden = true;
@@ -1823,8 +1777,7 @@ export function tick(t) {
     if (mode === 'online') { updateRemotes(dt); updateRoster(); }
     updateZombies(dt); updateAim(); updateStorm(dt); updateCod(dt); updateFlight(); updateSupply(dt); updateLoot(dt); updateVehicles(dt);
     updateNades(dt); updateParts(dt);
-    for (const tr of tracers) if (tr.visible) { tr.userData.life -= dt; tr.material.opacity = tr.userData.life / 0.08; if (tr.userData.life <= 0) tr.visible = false; }
-    for (const b of blasts) if (b.m.visible) { b.t += dt / 0.35; b.m.scale.setScalar(0.5 + b.t * 5.5); b.m.material.opacity = Math.max(0, 0.85 * (1 - b.t)); if (b.t >= 1) b.m.visible = false; }
+    updateEffects(dt, now, camera);
     for (let i = piles.length - 1; i >= 0; i--) { const age = now - piles[i].born; if (age > 14) { piles[i].g.scale.setScalar(Math.max(0.01, 1 - (age - 14))); if (age > 15) { clearPile(piles[i]); piles.splice(i, 1); continue; } } updateFallen(piles[i], dt); }
     shake = Math.max(0, shake - dt * 1.5);
   }
@@ -1852,7 +1805,7 @@ export function tick(t) {
   else { sun.position.copy(SUN_AT); sun.target.position.set(0, 0, 0); }
   if (Q.every > 1 && frameNo++ % Q.every === 0) renderer.shadowMap.needsUpdate = true;
   renderer.info.reset(); renderer.clear();
-  if (state === 'lobby') { LB.cam.aspect = camera.aspect; LB.cam.updateProjectionMatrix(); renderer.render(LB.scene, LB.cam); }
+  if (state === 'lobby') { LB.cam.aspect = camera.aspect; LB.cam.updateProjectionMatrix(); LB.scene.environment = scene.environment; LB.scene.environmentIntensity = 0.7; renderer.render(LB.scene, LB.cam); }
   else renderer.render(scene, camera);
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }

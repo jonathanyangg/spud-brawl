@@ -4,6 +4,7 @@
 // Nothing is a recorded animation: each frame says where the gun is and where each hand should be, and the arms reach.
 import * as THREE from 'three';
 import { gunModel } from './guns.js';
+import { GRIPS } from './grips.js';
 import { makeArms } from './soldier.js';
 import { applyLook } from './skins.js';
 
@@ -74,13 +75,13 @@ const flash = { root: new THREE.Group(), light: new THREE.PointLight(0xffb060, 0
 // ---------- healing props ----------
 const healVM = { root: new THREE.Group(), roll: new THREE.Group(), medkit: new THREE.Group(), lid: new THREE.Group() };
 {
-  const M = (c, r = 0.9) => new THREE.MeshStandardMaterial({ color: c, roughness: r }), gauze = M(0xe9e4d6), white = M(0xeeebe2, 0.6), red = M(0xc23a26, 0.6), inside = M(0x7a2a20);
+  const M = (c, r = 0.9) => new THREE.MeshStandardMaterial({ color: c, roughness: r }), gauze = M(0xe9e4d6), white = M(0xeeebe2, 0.6), green = M(0x2f7a48, 0.6), inside = M(0x7a2a20);
   const bx = (g, m, w, h, d, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
   healVM.wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.047, 1, 20), gauze); // grows along the forearm as you go
   const r = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.06, 18), gauze); healVM.roll.add(r);
   healVM.strip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 1, 0.002), gauze); // from the roll to the arm
   bx(healVM.medkit, white, 0.24, 0.075, 0.16, 0, 0, 0); bx(healVM.medkit, inside, 0.225, 0.004, 0.145, 0, 0.037, 0); bx(healVM.medkit, gauze, 0.06, 0.03, 0.05, -0.06, 0.04, 0.02); bx(healVM.medkit, gauze, 0.05, 0.025, 0.09, 0.05, 0.04, 0);
-  healVM.lid.position.set(0, 0.04, -0.08); healVM.medkit.add(healVM.lid); bx(healVM.lid, white, 0.24, 0.022, 0.16, 0, 0.011, 0.08); bx(healVM.lid, red, 0.09, 0.004, 0.028, 0, 0.0235, 0.08); bx(healVM.lid, red, 0.028, 0.004, 0.09, 0, 0.0235, 0.08);
+  healVM.lid.position.set(0, 0.04, -0.08); healVM.medkit.add(healVM.lid); bx(healVM.lid, white, 0.24, 0.022, 0.16, 0, 0.011, 0.08); bx(healVM.lid, green, 0.09, 0.004, 0.028, 0, 0.0235, 0.08); bx(healVM.lid, green, 0.028, 0.004, 0.09, 0, 0.0235, 0.08);
   healVM.root.add(healVM.wrap, healVM.roll, healVM.strip, healVM.medkit); healVM.root.visible = false;
 }
 const shell = new THREE.Group(); // the shotgun shell in your fingers
@@ -93,7 +94,8 @@ const blend = (a, b, k) => hand(a.p.clone().lerp(b.p, k), a.f.clone().normalize(
 // keys: [time, hand] in order; eased from one to the next
 function along(keys, t) { for (let i = 0; i + 1 < keys.length; i++) if (t <= keys[i + 1][0]) return blend(keys[i][1], keys[i + 1][1], span(t, keys[i][0], keys[i + 1][0])); return keys.at(-1)[1]; }
 
-const TRIGGER = hand(V(0, -0.008, 0.004), V(-0.1, -0.22, -1), V(-1, 0.05, -0.1), 'trigger');
+// how each hand rests on each gun: fitted to the gun's own surface (tools/fitgrips.mjs)
+const HOLD = GRIPS.map(g => { const h = k => hand(V(...g[k].p), V(...g[k].f), V(...g[k].n), g[k].a); return { R: h('R'), L: h('L') }; }), at = h => hand(h.p.clone(), h.f.clone(), h.n.clone(), h.fingers);
 const shift = (h, x, y, z, fingers = h.fingers) => ({ ...h, p: h.p.clone().add(V(x, y, z)), fingers });
 
 // s: { dt, now, id, speed (0..1+ of a run), aiming, sprint, reload (0..1, 0 when not), shot (seconds since you fired),
@@ -116,7 +118,7 @@ export function poseVM(s) {
   vm.root.quaternion.copy(r); vm.root.updateMatrix();
 
   // the hands and the moving parts
-  let R = knife ? hand(V(0, 0, 0), V(0.05, -1, -0.12), V(-1, -0.05, 0), 'fist') : TRIGGER, L = knife ? null : hand(G.left.clone().add(V(-0.012, -0.006, 0)), V(0.72, 0.12, -0.68), V(0.3, 1, 0.1), 'guard');
+  let R = knife ? hand(V(0, 0, 0), V(0.05, -1, -0.12), V(-1, -0.05, 0), 'fist') : at(HOLD[s.id].R), L = knife ? null : at(HOLD[s.id].L);
   u.mag.position.set(0, 0, 0); u.mag.visible = s.id !== RPG || s.ammo > 0 || k > 0.3; u.pump.position.set(0, 0, 0); u.pump.rotation.set(0, 0, 0); shell.visible = false;
   const t = s.shot;
   if (s.id === SHOTGUN) { const c = k ? (k > 0.84 ? Math.sin(Math.PI * clamp((k - 0.86) / 0.13, 0, 1)) : 0) : t > 0.16 && t < 0.62 ? Math.sin(Math.PI * (t - 0.16) / 0.46) : 0; u.pump.position.z = c * 0.085; L.p.z += c * 0.085; }
@@ -146,7 +148,7 @@ export function poseVM(s) {
       const up = span(b, 0.2, 0.32) * (1 - span(b, 0.72, 0.82)), back = span(b, 0.32, 0.46) * (1 - span(b, 0.52, 0.72)); u.pump.position.z = back * 0.085;
       const B = 0.082, th = up * 1.05, knob = V(0.058, 0.043 - B, 0.05); const c = Math.cos(th), sn = Math.sin(th); u.pump.rotation.z = th; u.pump.position.set(sn * B, B - c * B, back * 0.085); // turns about the bolt, not the grip
       const kp = V(knob.x * c - knob.y * sn, knob.x * sn + knob.y * c + B, knob.z + back * 0.085), on = hand(kp.add(V(0.024, -0.004, 0.012)), V(-0.35, 0.3, -0.9), V(-0.9, 0.1, -0.3), 'pinch');
-      R = b < 0.2 ? along([[0, TRIGGER], [0.2, on]], b) : b < 0.82 ? on : along([[0.82, on], [1, TRIGGER]], b);
+      const rest = R; R = b < 0.2 ? along([[0, rest], [0.2, on]], b) : b < 0.82 ? on : along([[0.82, on], [1, rest]], b);
     }
   }
   const A = armsReady(); if (A) { // the gun's space to camera space, then reach

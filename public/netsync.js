@@ -8,7 +8,7 @@ import * as P from './progress.js';
 import { applyLook } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
-  BLOOD, CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bodyC, burst, cfg, corpse, damage, decItems, distVol,
+  CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bleed, bodyC, cfg, corpse, damage, decItems, distVol,
   endGame, ents, game, gunGameStep, hostPeer, idOf, mode, muzzleOf, nearestZombie, newEntity, now, oneLife, openChest, outOfMatch, readyHere, player, poseSoldier, prog,
   refreshVM, resetBR, resetZombies, respawn, revProg, revived, scene, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
@@ -245,7 +245,7 @@ export function remoteDrop(r, v) {
 }
 function remoteDied(r, k, wname, head) {
   r.alive = false; r.mesh.visible = false;
-  bodyC(r, _b); burst(_b, [...BLOOD, new THREE.Color(r.color).getHex()], 14, 5, 0.1, 0.9);
+  bodyC(r, _b); bleed(_b, true, 1);
   corpse(r, k);
   addFeed(k, r, wname, head);
   if (k === player && state === 'playing') { player.kills++; gunGameStep(player); sfx.kill(); toast(`Eliminated <em></em>`, r.name, head); awardKill(wname, head, r); netSend(true); }

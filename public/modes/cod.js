@@ -5,6 +5,7 @@ import { sfx } from '../audio.js';
 import { DOM as DOMC, STREAKS, TEAM_COLORS, WEAPONS, keyName } from '../config.js';
 import { gainXP, setText, toast, updateScoreTop } from '../hud.js';
 import { botHost, checkWinOnline, net, netEvent, num, r2 } from '../netsync.js';
+import { C, kit } from '../propkit.js';
 import { $, clamp, rand, V3 } from '../util.js';
 import { HALF, LIMIT, SPAWNS, currentMap } from '../world.js';
 import {
@@ -129,29 +130,53 @@ function placeFlags() {
   buildMeshes();
 }
 const grey = new THREE.Color(0xd9d2c2), tcol = t => (t < 0 ? grey : new THREE.Color(TEAM_COLORS[t]));
-function letterTex(ch) {
-  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = 'rgba(20,14,6,.75)'; g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fill();
-  g.fillStyle = '#fff6e0'; g.font = '900 80px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 70);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+const tex = (w, h, draw) => { const c = document.createElement('canvas'); c.width = w; c.height = h; draw(c.getContext('2d')); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+const letterTex = ch => tex(128, 128, g => {
+  g.fillStyle = 'rgba(12,15,17,.78)'; g.fillRect(14, 14, 100, 100); g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = 4; g.strokeRect(16, 16, 96, 96);
+  g.fillStyle = '#fff'; g.font = '700 84px "Barlow Condensed","Arial Narrow",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 64, 70);
+});
+// woven cloth with the letter printed on it, in greys: the holder's colour goes over the top
+const clothTex = ch => tex(384, 256, g => {
+  g.fillStyle = '#d9d9d9'; g.fillRect(0, 0, 384, 256); for (let i = 0; i < 384; i += 3) { g.fillStyle = `rgba(0,0,0,${0.03 + (i % 2) * 0.04})`; g.fillRect(i, 0, 1, 256); if (i < 256) g.fillRect(0, i, 384, 1); }
+  for (let i = 0; i < 90; i++) { g.fillStyle = `rgba(40,36,28,${Math.random() * 0.07})`; g.beginPath(); g.arc(Math.random() * 384, Math.random() * 256, 8 + Math.random() * 30, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(0, 0, 14, 256); g.fillRect(0, 0, 384, 5); g.fillRect(0, 251, 384, 5); g.fillRect(374, 0, 10, 256); // hems
+  g.fillStyle = '#fff'; g.beginPath(); g.arc(196, 128, 88, 0, 7); g.fill(); g.fillStyle = '#1a1c1e'; g.font = '700 158px "Barlow Condensed","Arial Narrow",sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(ch, 196, 138);
+});
+// the capture ring: a line, a broken line inside it and four marks
+const ringTex = () => tex(512, 512, g => {
+  g.strokeStyle = '#fff'; const arc = (r, w, a = 0, b = 6.2832) => { g.lineWidth = w; g.beginPath(); g.arc(256, 256, r, a, b); g.stroke(); };
+  arc(249, 7); g.globalAlpha = 0.6; for (let i = 0; i < 48; i++) arc(234, 5, i / 48 * 6.2832, (i + 0.5) / 48 * 6.2832); g.globalAlpha = 1; for (let i = 0; i < 4; i++) arc(238, 24, i * 1.5708 - 0.05, i * 1.5708 + 0.05);
+});
+const discTex = () => tex(128, 128, g => { const q = g.createRadialGradient(64, 64, 10, 64, 64, 63); q.addColorStop(0, 'rgba(255,255,255,.1)'); q.addColorStop(0.75, 'rgba(255,255,255,.3)'); q.addColorStop(1, 'rgba(255,255,255,1)'); g.fillStyle = q; g.beginPath(); g.arc(64, 64, 63, 0, 7); g.fill(); });
+const wind = { value: 0 }; let pole = null, flagTex = null; // shared by every flag, kept between matches
+function clothMat(map) {
+  const m = new THREE.MeshStandardMaterial({ map, color: grey, roughness: 0.85, side: THREE.DoubleSide });
+  m.onBeforeCompile = s => { // it ripples out from the pole; the slope of the ripple turns the light
+    s.uniforms.uWind = wind; const W = 'float k = position.x / 1.35, a = position.x * 5.2 - uWind * 6.5 + position.y * 1.1, b = position.x * 9.0 - uWind * 9.7;';
+    s.vertexShader = 'uniform float uWind;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n  ${W}\n  objectNormal = normalize(vec3(-(cos(a) * 0.62 + cos(b) * 0.27) * k, 0.0, 1.0));`)
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  transformed.z += (sin(a) * 0.12 + sin(b) * 0.03) * k; transformed.y -= k * k * 0.1; transformed.x -= k * 0.05;');
+  };
+  m.customProgramCacheKey = () => 'domflag'; return m;
 }
 function buildMeshes() {
-  DOM.meshes = DOM.flags.map(f => {
-    const g = new THREE.Group(); g.position.set(f.x, f.y, f.z);
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 3.2, 8), new THREE.MeshLambertMaterial({ color: 0x6b6256 })); pole.position.y = 1.6;
-    const cloth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.7, 0.04), new THREE.MeshLambertMaterial({ color: grey })); cloth.position.set(0.6, 2.75, 0);
-    const ring = new THREE.Mesh(new THREE.RingGeometry(DOMC.radius - 0.25, DOMC.radius, 48), new THREE.MeshBasicMaterial({ color: grey, transparent: true, opacity: 0.7, side: THREE.DoubleSide, depthWrite: false }));
-    ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04;
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(DOMC.radius - 0.25, 48), new THREE.MeshBasicMaterial({ color: grey, transparent: true, opacity: 0.12, depthWrite: false }));
-    disc.rotation.x = -Math.PI / 2; disc.position.y = 0.03;
-    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: letterTex(f.name), depthTest: false, transparent: true })); tag.scale.set(0.9, 0.9, 1); tag.position.y = 3.9; tag.renderOrder = 5;
-    g.add(pole, cloth, ring, disc, tag); scene.add(g);
-    return { g, cloth, ring, disc };
+  if (!pole) {
+    pole = kit().turn(C.dark, [[0, 0.16], [0.13, 0.16], [0.17, 0.13], [0.42, 0.09], [0.46, 0.05], [0.46, 0]], 0, 0, 0, 0, 0, 0, 24).cyl(C.steel, 0.04, 0.05, 3.2, 0, 1.7, 0).cyl(C.dark, 0.075, 0.085, 0.12, 0, 0.22, 0)
+      .turn(C.brass, [[0, 0.2], [0.025, 0.16], [0.07, 0.09], [0.06, 0.04], [0.03, 0], [0.05, -0.02], [0.05, -0.05]], 0, 3.33, 0).ring(C.dark, 0.05, 0.012, 0, 3.14, 0, Math.PI / 2).ring(C.dark, 0.05, 0.012, 0, 2.32, 0, Math.PI / 2).rod(C.canvas, [0.06, 3.2, 0], [0.055, 0.9, 0.02], 0.006).done();
+    flagTex = { ring: ringTex(), disc: discTex() };
+  }
+  DOM.meshes = DOM.flags.map((f, i) => {
+    const g = new THREE.Group(), own = []; g.position.set(f.x, f.y, f.z);
+    const flat = (map, size, y, opacity) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map, color: grey, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false })); m.rotation.x = -Math.PI / 2; m.position.y = y; own.push(m); return m; };
+    const cloth = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.9, 18, 4).translate(0.675, 0, 0), clothMat(clothTex(f.name))); cloth.position.set(0.045, 2.73, 0); cloth.rotation.y = 0.35 + i * 0.2; cloth.castShadow = true; own.push(cloth);
+    const ring = flat(flagTex.ring, DOMC.radius * 2 * 256 / 252.5, 0.045, 0.8), disc = flat(flagTex.disc, DOMC.radius * 2, 0.035, 0.3);
+    const tag = new THREE.Sprite(new THREE.SpriteMaterial({ map: letterTex(f.name), depthTest: false, transparent: true })); tag.scale.set(0.8, 0.8, 1); tag.position.y = 4.1; tag.renderOrder = 5; own.push(tag);
+    g.add(pole.clone(), cloth, ring, disc, tag); scene.add(g);
+    return { g, cloth, ring, disc, own };
   });
 }
-function clearMeshes() {
+function clearMeshes() { // each flag's own parts; the pole and the ring's pictures are shared, and stay
   if (!DOM.meshes) return;
-  for (const m of DOM.meshes) { scene.remove(m.g); m.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) { if (o.material.map) o.material.map.dispose(); o.material.dispose(); } }); }
+  for (const m of DOM.meshes) { scene.remove(m.g); for (const o of m.own) { if (!o.isSprite) o.geometry.dispose(); const t = o.material.map; if (t !== flagTex.ring && t !== flagTex.disc) t.dispose(); o.material.dispose(); } }
   DOM.meshes = null;
 }
 const inZone = (e, f) => Math.abs(e.pos.y - f.y) < 2.5 && Math.hypot(e.pos.x - f.x, e.pos.z - f.z) < DOMC.radius;
@@ -189,11 +214,11 @@ export function updateDom(dt) {
     }
   }
   // the flags in the world: cloth and rings in the holder's colour, pulsing while someone's taking it
+  wind.value = now % 1000;
   DOM.flags.forEach((f, i) => {
     const m = DOM.meshes[i], c = tcol(f.own), taking = Math.abs(f.v) < 1 && Math.abs(f.v) > 0.02;
-    m.cloth.material.color.copy(c); m.ring.material.color.copy(taking ? tcol(f.v < 0 ? 0 : 1) : c); m.disc.material.color.copy(c);
-    m.ring.material.opacity = taking ? 0.45 + 0.35 * Math.sin(now * 8) : 0.7;
-    m.cloth.position.x = 0.6 + Math.sin(now * 3 + i) * 0.03;
+    m.cloth.material.color.copy(c); m.cloth.material.emissive.copy(c).multiplyScalar(0.18); m.ring.material.color.copy(taking ? tcol(f.v < 0 ? 0 : 1) : c); m.disc.material.color.copy(c);
+    m.ring.material.opacity = taking ? 0.55 + 0.4 * Math.sin(now * 8) : 0.8;
   });
 }
 // a flag changed hands (on the host, or as the host's state reaches me): the call, and XP if I helped take it

@@ -2,6 +2,7 @@
 // The match itself (startGame, beginMatch, endGame, toMenu) is in game.js.
 import * as THREE from 'three';
 import { r128Lights } from './look.js';
+import { hangar } from './hangar.js';
 import { initArmory, openArmory } from './armory.js';
 import { initAudio, setVolume } from './audio.js';
 import { setupBots } from './bots.js';
@@ -171,6 +172,7 @@ export function updateLobby(dt) {
   const key = groups.map(g => g.t + ':' + g.list.map(e => (e === player ? 'me' : e.peer) + '=' + sig(e)).join(',')).join(';');
   if (key !== LB.key) {
     LB.key = key;
+    if (!LB.built) { LB.built = true; hangar(LB.scene); }
     const keep = new Set();
     for (const g of groups) for (const e of g.list) {
       const id = e === player ? 'me' : e.peer, s = sig(e); keep.add(id);
@@ -373,13 +375,11 @@ export function initMenu() {
   }, true);
   $('controls').addEventListener('contextmenu', e => e.preventDefault());
   {
-    LB.scene.background = new THREE.Color(0x2b2216); LB.scene.fog = new THREE.Fog(0x2b2216, 14, 40);
+    LB.scene.background = new THREE.Color(0x14181b); LB.scene.fog = new THREE.Fog(0x14181b, 13, 30);
     const [fill, keyI, rimI] = r128Lights(1.1, 1.3, 0.5); // r128's intensities in today's units (look.js)
     LB.scene.add(new THREE.HemisphereLight(0xfff1d6, 0x3a2c1a, fill));
     const key = new THREE.DirectionalLight(0xffe2b0, keyI); key.position.set(4, 8, 6); LB.scene.add(key);
     const rim = new THREE.DirectionalLight(0x9fb8ff, rimI); rim.position.set(-6, 4, -6); LB.scene.add(rim);
-    const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshLambertMaterial({ color: 0x4a3a24 }));
-    floor.rotation.x = -Math.PI / 2; LB.scene.add(floor);
   }
   $('lobbyStart').addEventListener('click', () => { if (state === 'lobby') playAgain(); });
   $('lobbyReady').addEventListener('click', () => { net.ready = !net.ready; netSend(true); renderLobbyUI(lobbyGroups()); });

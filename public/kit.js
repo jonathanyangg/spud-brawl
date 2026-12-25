@@ -140,12 +140,36 @@ export function slab(x0, x1, z0, z1, top, mat, hole) {
 }
 export const win = c => [c, 1.8, 1.0, 2.3];
 // a jump pad at (x, z) on a floor at y; it also counts as a (one-way) flight of stairs for bots and zombies
-const padTop = new THREE.MeshBasicMaterial({ color: 0x1590b4 }), padRing = new THREE.MeshStandardMaterial({ color: 0x24272b, metalness: 0.6, roughness: 0.5 });
+// A steel plate bolted to the floor: a hazard ring round the edge, chevrons that point where it throws you, a lit middle
+let padM = null; const TAU = Math.PI * 2;
+function padMats() {
+  if (padM) return padM;
+  const plate = lit => (g, S) => {
+    const c = S / 2, ring = (r, w, style) => { g.strokeStyle = style; g.lineWidth = w; g.beginPath(); g.arc(c, c, r, 0, TAU); g.stroke(); };
+    g.fillStyle = lit ? '#000' : '#5d6368'; g.fillRect(0, 0, S, S);
+    if (!lit) {
+      for (let i = 0; i < 1500; i++) { g.fillStyle = `rgba(${i % 2 ? '20,22,24' : '215,220,225'},${rand(0, 0.12)})`; g.fillRect(rand(0, S), rand(0, S), rand(2, 26), 1); } // brushed and scuffed
+      for (let i = 0; i < 32; i++) { g.fillStyle = i % 2 ? '#c99a2c' : '#1c1d1f'; const a = i / 32 * TAU, b = (i + 1) / 32 * TAU; g.beginPath(); g.arc(c, c, S * 0.49, a, b); g.arc(c, c, S * 0.425, b + 0.09, a + 0.09, true); g.fill(); }
+      ring(S * 0.42, 4, '#1b1d1f'); ring(S * 0.3, 5, '#25282b');
+      for (let i = 0; i < 8; i++) { const a = (i + 0.5) / 8 * TAU, x = c + Math.cos(a) * S * 0.375, y = c + Math.sin(a) * S * 0.375; g.fillStyle = '#202325'; g.beginPath(); g.arc(x, y + 1.5, S * 0.021, 0, TAU); g.fill(); g.fillStyle = '#a4aaae'; g.beginPath(); g.arc(x, y, S * 0.016, 0, TAU); g.fill(); g.fillStyle = '#3c4144'; g.fillRect(x - S * 0.011, y - 1, S * 0.022, 2); }
+      g.fillStyle = '#23272a'; g.beginPath(); g.arc(c, c, S * 0.285, 0, TAU); g.fill();
+    } else { const q = g.createRadialGradient(c, c, 0, c, c, S * 0.285); q.addColorStop(0, '#2f8fb0'); q.addColorStop(0.7, '#103c4c'); q.addColorStop(1, '#0a2630'); g.fillStyle = q; g.beginPath(); g.arc(c, c, S * 0.285, 0, TAU); g.fill(); ring(S * 0.285, 7, '#48c8ee'); }
+    g.strokeStyle = lit ? '#8fe6ff' : '#cfeef8'; g.lineWidth = S * 0.042; g.lineJoin = 'miter';
+    for (const y of [-0.1, 0.02, 0.14]) { g.beginPath(); g.moveTo(c - S * 0.125, c + S * (y + 0.06)); g.lineTo(c, c + S * (y - 0.05)); g.lineTo(c + S * 0.125, c + S * (y + 0.06)); g.stroke(); }
+  };
+  const V2 = THREE.Vector2;
+  return padM = {
+    top: new THREE.MeshStandardMaterial({ map: canvasTex(512, plate(false)), emissiveMap: canvasTex(256, plate(true)), emissive: 0xffffff, emissiveIntensity: 1.1, metalness: 0.35, roughness: 0.55 }),
+    rim: new THREE.MeshStandardMaterial({ color: 0x3a3f43, metalness: 0.55, roughness: 0.5 }),
+    face: new THREE.CircleGeometry(PAD_R - 0.03, 40).rotateX(-Math.PI / 2), // its top edge points to -z
+    base: new THREE.LatheGeometry([new V2(PAD_R + 0.14, 0), new V2(PAD_R + 0.14, 0.035), new V2(PAD_R + 0.06, 0.05), new V2(PAD_R + 0.04, 0.115), new V2(PAD_R, 0.14), new V2(PAD_R - 0.04, 0.13)], 40),
+  };
+}
 export function pad(x, z, tx, tz, ty, y = 0, arc = 1.5) {
   PADS.push({ x, z, y, tx, tz, ty, arc });
   STAIRS.push({ foot: [x, z], top: [tx, tz], y0: y, y1: ty, via: null, pad: true });
-  const base = new THREE.Mesh(new THREE.CylinderGeometry(PAD_R, PAD_R + 0.1, 0.12, 24), padRing); base.position.set(x, y + 0.06, z); base.receiveShadow = true;
-  const top = new THREE.Mesh(new THREE.CylinderGeometry(PAD_R - 0.35, PAD_R - 0.35, 0.14, 24), padTop); top.position.set(x, y + 0.07, z);
+  const M = padMats(), base = new THREE.Mesh(M.base, M.rim); base.position.set(x, y, z); base.receiveShadow = true;
+  const top = new THREE.Mesh(M.face, M.top); top.position.set(x, y + 0.135, z); top.rotation.y = Math.atan2(x - tx, z - tz); top.receiveShadow = true;
   world.add(base, top);
 }
 
