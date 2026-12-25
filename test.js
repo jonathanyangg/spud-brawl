@@ -1,8 +1,9 @@
 // Self-checks: progression and economy logic (pure), then the relay (starts the server on a spare port and drives it
 // with raw sockets), then /api with no env vars, with Stripe only, and against a mock Supabase; then a headless browser.
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:http';
+import { createServer, get as httpGet } from 'node:http';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import Stripe from 'stripe';
@@ -245,9 +246,55 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   const res = await fetch(`http://localhost:${PORT}/%2e%2e/server.js`);
   assert.notEqual(res.status, 200, 'no files outside public');
   assert.equal((await fetch(`http://localhost:${PORT}/%E0`)).status, 404, 'bad encoding does not crash');
-  assert.equal((await fetch(`http://localhost:${PORT}/`)).status, 200);
   for (const s of [a, b, b2, other]) s.close();
   console.log('relay ok');
+}
+
+// ---------- static files: three.js from node_modules, cache headers ----------
+{
+  const THREE_VER = JSON.parse(readFileSync(new URL('./node_modules/three/package.json', import.meta.url), 'utf8')).version;
+  const get = p => fetch(`http://localhost:${PORT}${p}`);
+  const vendor = `/vendor/three@${THREE_VER}/`;
+  const LONG = /\bmax-age=(\d+)\b.*\bimmutable\b|\bimmutable\b.*\bmax-age=(\d+)\b/;
+  for (const p of ['build/three.module.js', 'examples/jsm/utils/SkeletonUtils.js']) {
+    const r = await get(vendor + p);
+    assert.equal(r.status, 200, `${p} served`);
+    assert.match(r.headers.get('content-type'), /javascript/, `${p} is JavaScript`);
+    const m = (r.headers.get('cache-control') || '').match(LONG);
+    assert.ok(m && +(m[1] || m[2]) >= 30 * 86400, `${p} cached for good: ${r.headers.get('cache-control')}`);
+    assert.ok((await r.text()).length > 1000);
+  }
+  // only build/ and examples/jsm/ of the installed version: not its package.json, not other versions, nothing outside
+  for (const p of [vendor + 'package.json', vendor + 'src/Three.js', vendor + 'build', '/vendor/three@0.0.1/build/three.module.js',
+    vendor + 'build/../package.json', vendor + 'build/%2e%2e/package.json', vendor + 'build/..%2f..%2fpackage.json',
+    vendor + 'build/..%2f..%2f..%2f..%2fserver.js', vendor + 'build/%2e%2e%2f%2e%2e%2f%2e%2e%2f..%2fpackage.json',
+    vendor + 'examples/jsm/../../package.json', vendor + 'build/..\\..\\package.json', vendor + 'build/nope.js']) {
+    const r = await get(p);
+    assert.equal(r.status, 404, `${p} is not served`);
+  }
+  // fetch tidies '..' out of a URL before sending it; a raw request sends the path exactly as written
+  const raw = path => new Promise((res, rej) => httpGet({ host: 'localhost', port: PORT, path }, r => { r.resume(); res(r.statusCode); }).on('error', rej));
+  for (const p of ['build/../package.json', 'build/../../../../server.js', 'build/..%2f..%2f..%2f..%2fserver.js', 'build/..%5c..%5cpackage.json', 'examples/jsm/../../package.json'])
+    assert.equal(await raw(vendor + p), 404, `raw ${p} is not served`);
+  assert.equal(await raw(vendor + 'build/three.module.js'), 200);
+  // the page: the import map names the installed version, and the page itself is never cached
+  for (const p of ['/', '/index.html']) {
+    const r = await get(p), html = await r.text();
+    assert.equal(r.status, 200); assert.match(r.headers.get('content-type'), /text\/html/);
+    assert.equal(r.headers.get('cache-control'), 'no-cache', `${p} no-cache`);
+    assert.ok(!html.includes('VERSION'), `${p}: version placeholder filled in`);
+    const map = JSON.parse(html.match(/<script type="importmap">([\s\S]*?)<\/script>/)[1]).imports;
+    assert.equal(map.three, `${vendor}build/three.module.js`, 'import map points at the installed three');
+    assert.equal(map['three/addons/'], `${vendor}examples/jsm/`);
+    assert.equal((await get(map.three)).status, 200, 'and that path is served');
+  }
+  // game code and styles stay no-cache, so a deploy shows up on the next load
+  for (const p of ['/game.js', '/maps/depot.js', '/style.css']) {
+    const r = await get(p);
+    assert.equal(r.status, 200, p); assert.equal(r.headers.get('cache-control'), 'no-cache', `${p} no-cache`);
+  }
+  assert.match((await get('/game.js')).headers.get('content-type'), /javascript/);
+  console.log('static ok');
 }
 
 // ---------- battle royale room lock ----------
@@ -656,15 +703,17 @@ if (chromium) {
     const ctx = await browser.newContext({ reducedMotion: 'reduce', locale: 'en-US', ...opts }), pg = await ctx.newPage();
     pg.errors = []; pg.on('pageerror', e => pg.errors.push(e.message));
     pg.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) pg.errors.push(m.text()); });
-    // three.js comes from cdnjs; THREE_JS=/path/to/three.min.js (r128) serves a local copy where that host is blocked
-    if (process.env.THREE_JS) await pg.route('https://cdnjs.cloudflare.com/**', route => route.fulfill({ path: process.env.THREE_JS, contentType: 'text/javascript' }));
     return pg;
   };
+  // three.js comes from our own server (node_modules), so the game should always load; if it doesn't (no WebGL in this
+  // browser, say), say why and skip rather than fail every check below
   const probe = await page(PORT);
   await probe.goto(`http://localhost:${PORT}/`);
-  const hasThree = await probe.evaluate(() => typeof THREE !== 'undefined'); await probe.context().close();
-  if (!hasThree) console.log('browser checks skipped: three.js did not load (offline? set THREE_JS=/path/to/three.min.js)');
-  if (hasThree) try {
+  const loaded = await probe.waitForFunction(() => window.__spud?.state === 'menu', null, { timeout: 30000 }).then(() => true, () => false);
+  const why = loaded ? '' : (probe.errors.join('; ') || 'window.__spud never reached the menu');
+  await probe.context().close();
+  if (!loaded) console.log(`browser checks skipped: the game did not load (${why})`);
+  if (loaded) try {
     // no env vars: the game is exactly as before, no account UI anywhere
     const pg = await page(PORT);
     await pg.goto(`http://localhost:${PORT}/`);

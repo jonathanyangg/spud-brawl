@@ -1,12 +1,10 @@
 // Builds maps in Node (no browser) and checks them: spawns clear, every flight of stairs and jump pad usable,
 // the ground all one connected area, jump pad arcs clear of walls. Also draws a top-down picture of each map.
 //   node tools/mapcheck.mjs [map ...] [--png]      (no names: every map; --png writes tools/out/<map>.png, macOS)
-import { createRequire } from 'node:module';
+import * as THREE from 'three'; // the game's modules import 'three' too; Node resolves it from node_modules
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-const require = createRequire(import.meta.url);
-globalThis.THREE = require('three');
 const ctx = new Proxy({}, { get: () => () => {}, set: () => true });
 globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctx }) };
 
