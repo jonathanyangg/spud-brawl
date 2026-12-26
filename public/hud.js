@@ -218,7 +218,7 @@ export function toggleBigMap(on = !MM.big) {
 }
 function drawMinimap() {
   const el = $('minimap'), hide = !(oneLife() || (versus() && game !== 'aim')) || state === 'menu' || state === 'lobby';
-  if (el.hidden !== hide) { el.hidden = hide; $('mmBox').hidden = hide; MM.w = 0; }
+  if (el.hidden !== hide || $('mmBox').hidden !== hide) { el.hidden = hide; $('mmBox').hidden = hide; MM.w = 0; }
   if (MM.big && (hide || state !== 'playing')) toggleBigMap(false);
   if (hide || now < MM.at) return;
   MM.at = now + (MM.big ? 0.1 : Q.every > 1 ? 1 / 20 : 1 / 30);

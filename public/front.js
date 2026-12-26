@@ -305,21 +305,21 @@ function point(p, near) { spot = p; if (!view) return; view.highlight(p); const 
 let spots = {}; const rowOf = p => (p[0] === 'p0' && prog.perks[0] === 'quick' ? 1 : p[2]);
 function place() { // plates sit above and below the part they belong to
   if (!$('pls') || !view) return; const st = view.state, k = [st.yaw, st.pitch, st.zoom]; [st.yaw, st.pitch, st.zoom] = REST; view.render();
-  const sr = $('stage').getBoundingClientRect(), W = innerWidth, H = innerHeight, m = parseFloat(getComputedStyle($('sb')).left), p0 = qs('.plate'); if (!p0) return; const w = p0.offsetWidth, h = p0.offsetHeight, gap = w * 0.09, at = {}, phone = H < 480;
+  const sr = $('stage').getBoundingClientRect(), W = innerWidth, H = innerHeight, m = parseFloat(getComputedStyle($('sb')).left), p0 = qs('.plate'); if (!p0) return; const w = p0.offsetWidth, h = p0.offsetHeight, gap = w * 0.09, at = {}, phone = H < 480, under = qs('#hd').offsetHeight + 12;
   for (const [id] of plates()) at[id] = (view.at(partOf(id))?.x ?? sr.width / 2) + sr.left; [st.yaw, st.pitch, st.zoom] = k; view.render();
   for (const r of [0, 1]) {
     const L = plates().filter(p => rowOf(p) === r).map(p => ({ id: p[0], x: at[p[0]] - w / 2 })).sort((a, b) => a.x - b.x), lo = r || phone ? m + $('sb').offsetWidth + gap * (r ? 1.5 : 0.6) : m, hi = W - m - w; if (!L.length) continue;
     L.forEach((p, i) => { p.x = Math.max(p.x, i ? L[i - 1].x + w + gap : lo); }); for (let i = L.length - 1, lim = hi; i >= 0; i--) { L[i].x = Math.min(L[i].x, lim); lim = L[i].x - w - gap; }
     if (L[0].x < lo) { const s = Math.min(w + gap, (hi - lo) / Math.max(1, L.length - 1)); L.forEach((p, i) => { p.x = lo + i * s; }); }
-    L.forEach((p, i) => { const e = qs(`.plate[data-f=${p.id}]`), top = r ? H - (phone ? 74 : H * 0.2) + (i % 2 ? 0 : -h * 0.35) : (phone ? 70 : H * 0.165) + (i % 2 ? 0 : h * 0.45); e.style.left = p.x + 'px'; e.style.top = top + 'px'; spots[p.id] = [p.x, top, w, h, r]; });
+    L.forEach((p, i) => { const e = qs(`.plate[data-f=${p.id}]`), top = r ? H - (phone ? 74 : H * 0.2) + (i % 2 ? 0 : -h * 0.35) : (phone ? 70 : Math.max(H * 0.165, under)) + (i % 2 ? 0 : h * 0.45); e.style.left = p.x + 'px'; e.style.top = top + 'px'; spots[p.id] = [p.x, top, w, h, r]; });
   }
-  const pop = qs('.pop'), s = spots[sub]; if (pop && phone) { pop.style.left = m + 'px'; pop.style.top = '70px'; } else if (pop && s) { pop.style.left = (s[4] ? clamp(s[0], m, W - m - pop.offsetWidth) : m) + 'px'; if (s[4]) pop.style.bottom = Math.max(H - s[1] - s[3], H * 0.08) + 'px'; else pop.style.top = H * 0.15 + 'px'; }
+  const pop = qs('.pop'), s = spots[sub]; if (pop && phone) { pop.style.left = m + 'px'; pop.style.top = '70px'; } else if (pop && s) { pop.style.left = (s[4] ? clamp(s[0], m, W - m - pop.offsetWidth) : m) + 'px'; if (s[4]) pop.style.bottom = Math.max(H - s[1] - s[3], H * 0.08) + 'px'; else pop.style.top = Math.max(H * 0.15, under) + 'px'; }
   callout();
 }
 function callout() {
   const L = $('ln'); if (!L) return; const s = spots[sub || foc]; if (scr !== 'smith' || camoTab || !s || !spot) { L.innerHTML = ''; return; }
   const p = view.at(spot); if (!p) return; const r = $('stage').getBoundingClientRect(), X = p.x + r.left, Y = p.y + r.top, pop = qs('.pop'); let x = clamp(X, s[0] + 14, s[0] + s[2] - 14), y = s[4] ? s[1] - 3 : s[1] + s[3] + 3;
-  if (pop) { const q = pop.getBoundingClientRect(); x = clamp(X, q.left + 14, q.right - 14); y = s[4] ? q.top : q.bottom; if (Y > q.top && Y < q.bottom) { y = Y; x = X > q.right ? q.right : q.left; } }
+  if (pop) { const q = pop.getBoundingClientRect(); x = clamp(X, q.left + 14, q.right - 14); y = Y < q.top ? q.top : q.bottom; if (Y > q.top && Y < q.bottom) { y = Y; x = X > q.right ? q.right : q.left; } }
   L.innerHTML = `<path d="M${x} ${y}L${X} ${Y}" stroke="#bfe3fb" stroke-opacity=".75" fill="none"/><circle cx="${X}" cy="${Y}" r="4.5" fill="none" stroke="#d9f0ff" stroke-width="1.4"/><circle cx="${X}" cy="${Y}" r="1.5" fill="#fff"/>`;
 }
 
