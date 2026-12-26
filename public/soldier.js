@@ -151,7 +151,7 @@ export function dropModel(g) { waiting.delete(g); g.traverse(o => { if (o.isSkin
 function setLod(m, l) { if (m.lod === l) return; m.lod = l; m.lods.forEach((list, i) => list.forEach(o => { o.visible = i === l; })); }
 function setGun(u, id) {
   const m = u.model; if (m.gunId === id) return; m.gunId = id;
-  const g = gunModel(id, 0); m.g = g;
+  const g = gunModel(id, u.hi ? 1 : 0); m.g = g;
   if (g.mag) { g.mag.boundingBox || g.mag.computeBoundingBox(); m.magAt = g.mag.boundingBox.getCenter(V()); m.magAt.y -= 0.03; } // where the left hand goes in a reload
   m.camo.geometry = g.camo; m.dark.geometry = g.dark; m.glass.visible = !!g.glass; if (g.glass) m.glass.geometry = g.glass;
   m.extra.visible = !!g.mag; if (g.mag) m.extra.geometry = g.mag;
@@ -328,7 +328,7 @@ export function poseModel(g, e, dt, ctx) {
   syncLook(u);
 }
 const D0 = new THREE.Quaternion(), D1 = ctx => (ctx.dead ? ctx.dead.side : 0);
-// the box soldier's materials say how everyone looks (the Armory, other players and the hit flash all paint those)
+// the box soldier's materials say how everyone looks (the menus, other players and the hit flash all paint those)
 function syncLook(u) {
   const m = u.model;
   for (const mt of m.mats) { const un = mt.userData.un; un.uUni.value = u.uniM.map || white; un.uUniC.value.copy(u.uniM.color); mt.emissive.copy(u.vestM.emissive).multiplyScalar(0.4); }
@@ -342,7 +342,8 @@ export function detailFor(g, camera) {
   const k = m.z ? 0.55 : 1; m.eyeK = clamp(d / 14, 1, 1.6); // zombies come in crowds: less detail sooner, and eyes that still show from across the map
   setLod(m, d < Q.near * k ? 0 : d < Q.far * k ? 1 : 2);
 }
-// standing about: the lobby line-up and the Armory. gun: what they hold (null: arms at their sides)
+export const topDetail = g => setLod(g.userData.model, 0); // close up in the menus
+// standing about in the menus. gun: what they hold (null: arms at their sides)
 export function idleSoldier(g, dt, gun = 3) { if (g.userData.model) poseModel(g, IDLE, dt, { ...NOCTX, gunId: gun ?? 3, gun: gun !== null }); }
 export const hasModel = g => !!g?.userData.model;
 // a still copy that can fall: a soldier with no name, holding the pose this one had

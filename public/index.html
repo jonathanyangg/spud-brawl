@@ -5,9 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Spud Brawl</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🥔</text></svg>">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:wght@500;600;700&family=Rubik:wght@800&display=swap">
+<link rel="preload" href="/ui/saira-200.v1.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/ui/saira-400.v1.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
 <!-- three.js as ES modules, served by our own server from node_modules (server.js fills in the pinned version) -->
 <script type="importmap">{ "imports": { "three": "/vendor/three@VERSION/build/three.module.js", "three/addons/": "/vendor/three@VERSION/examples/jsm/" } }</script>
@@ -23,88 +22,82 @@
     <div id="stormFx"></div>
     <div id="scope" hidden></div>
     <div id="dmgdir"><span></span></div>
-    <div id="scoretop">
-      <div class="chip you"><small id="sYouL">You</small><span id="sYou">0</span></div>
-      <div class="chip"><small id="sLeadL">Top rival</small><span id="sLead">-</span></div>
-      <div class="chip"><small id="sGoalL">To win</small><span id="sGoal">20</span></div>
-      <div class="chip lv"><small>Lv</small><span id="sLv">1</span></div>
-    </div>
+    <canvas id="compass" aria-hidden="true"></canvas>
     <div id="domHud" hidden aria-label="Flags"></div>
     <div id="domMsg" hidden></div>
-    <div id="scanTag" hidden></div>
     <div id="killcamTag" hidden>Killcam</div>
     <div id="netStatus" hidden></div>
     <pre id="dbg" hidden></pre>
-    <ul id="feed"></ul>
     <div id="cross"><i></i><i></i><i></i><i></i><b></b></div>
     <svg id="hitm" viewBox="0 0 30 30" aria-hidden="true"><g stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="3" y1="3" x2="10" y2="10"/><line x1="27" y1="3" x2="20" y2="10"/><line x1="3" y1="27" x2="10" y2="20"/><line x1="27" y1="27" x2="20" y2="20"/></g></svg>
-    <div id="squadHud" hidden></div>
     <div id="reloadTxt" hidden><b>Reloading <em id="reloadLeft"></em></b><span><i id="reloadFill"></i></span></div>
     <div id="prompt" hidden></div>
     <div id="lookTag" hidden><b id="lookName"></b><small id="lookStats"></small></div>
     <div id="useBar" hidden><b id="useName">Bandage</b><span><i id="useFill"></i></span></div>
     <div id="pings"></div>
-    <canvas id="minimap" width="360" height="360" hidden aria-label="Map"></canvas>
-    <div id="mmRing" aria-hidden="true"><i></i><b class="n">N</b><b class="e">E</b><b class="s">S</b><b class="w">W</b></div>
+    <div id="topleft">
+      <div id="mmBox"><canvas id="minimap" hidden aria-label="Map"></canvas><div id="scanTag" hidden></div></div>
+      <div id="scoretop">
+        <div class="goal"><small id="sGoalL">To win</small><span id="sGoal">20</span></div>
+        <div class="ln you"><span id="sYou">0</span><div><small id="sYouL">You</small><u><i id="sYouBar"></i></u></div></div>
+        <div class="ln foe"><span id="sLead">-</span><div><small id="sLeadL">Top rival</small><u><i id="sLeadBar"></i></u></div></div>
+      </div>
+      <div id="squadHud" hidden></div>
+    </div>
     <div id="toast"></div>
     <div id="xpPop" aria-hidden="true"></div>
     <div id="medals" aria-live="polite"></div>
     <div id="streakHud" hidden aria-label="Killstreaks"></div>
     <div id="banner" role="status" aria-live="polite"></div>
-    <div id="hpbox" class="panel">
-      <div class="lbl">Health</div>
-      <div id="hpnum">100</div>
-      <div class="bar"><div id="hpbar"></div></div>
-      <div class="bar armor" id="armorRow" hidden><div id="armorbar"></div></div>
-      <div id="heals" hidden></div>
+    <div id="botleft">
+      <ul id="feed"></ul>
+      <div id="hpbox">
+        <div id="hpnum">100</div>
+        <div class="bs"><div class="bar armor" id="armorRow" hidden><div id="armorbar"></div></div><div class="bar"><div id="hpbar"></div></div></div>
+        <div id="heals" hidden></div>
+      </div>
     </div>
-    <div id="wbox" class="panel">
-      <div id="wname">SMG</div>
-      <div id="ammo">30 <small>/ 30</small></div>
-      <div id="slots"><span>1 SMG</span><span>2 Shotgun</span><span>3 Sniper</span></div>
-      <div id="nade">Frag ready</div>
+    <div id="wbox">
+      <div id="slots"></div>
+      <div id="held">
+        <div id="gunPic"><div id="wname">SMG</div><span id="wpic"></span></div>
+        <div id="ammo"><b>30</b><i>30</i></div>
+        <div id="nade"></div>
+      </div>
     </div>
     <div id="flashFx"></div>
   </div>
 
-  <div id="lobby" hidden>
-    <div class="lobbyCard lobbyTop">
-      <p class="lbl">Lobby</p>
-      <h2 id="lobbyTitle">Room</h2>
-      <p id="lobbyInfo"></p>
-      <details id="lobbySetWrap" hidden><summary>Room settings</summary><div id="lobbySet"></div></details>
-    </div>
-    <div class="lobbyCard lobbyBottom">
-      <div id="lobbyList"></div>
-      <p id="lobbyMsg"></p>
-      <div class="actions" style="justify-content:center">
-        <button class="btn" id="lobbyStart" type="button">Start match</button>
-        <button class="btn ghost" id="lobbyReady" type="button" hidden>Not ready</button>
-        <button class="btn ghost" id="lobbyInvite" type="button">Copy invite link</button>
-        <button class="btn ghost" id="lobbyLeave" type="button">Leave</button>
-      </div>
-      <input type="text" id="lobbyInviteOut" readonly aria-label="Invite link" hidden>
+  <div class="overlay" id="pause" hidden>
+    <div class="side">
+      <h2 id="pauseTitle">Paused</h2>
+      <p id="pauseMsg">Click Resume to grab the mouse again.</p>
+      <button class="row big" id="resumeBtn" type="button">Resume</button>
+      <button class="row" id="pArmBtn" type="button">Loadout</button>
+      <button class="row" id="pSetBtn" type="button">Settings</button>
+      <button class="row" id="pCtrlBtn" type="button">Key bindings</button>
+      <button class="row" id="pInviteBtn" type="button" hidden>Copy invite link</button>
+      <button class="row" id="quitBtn" type="button">Quit to menu</button>
     </div>
   </div>
-  <div class="overlay" id="menu">
-    <div class="menu-inner">
-      <h1 class="title">Spud<br>Brawl</h1>
-      <p class="tag">Team deathmatch, battle royale, zombie waves and more. Play bots offline, or find a game online.</p>
-      <div class="profile">
-        <div class="lvbadge" id="pLv" aria-label="Level 1">1</div>
-        <div class="pxp">
-          <div class="lbl"><span id="pLvName">Level 1</span><span id="pXp">0 / 600 XP</span></div>
-          <div class="bar"><div id="pXpBar"></div></div>
-        </div>
-        <button class="btn ghost small" id="armBtn" type="button">Armory <span class="newtag" id="armNew" hidden></span></button>
-      </div>
+
+  <!-- the menu screens: front.js fills in #ui; the soldiers behind them are drawn in #game -->
+  <div id="front" hidden>
+    <div class="fx" aria-hidden="true"><div class="smoke b"></div><div class="smoke"></div><div class="embers"></div><div class="embers b"></div></div>
+    <div id="vig" aria-hidden="true"></div>
+    <div id="turner"></div>
+    <div id="stage"></div>
+    <div id="ui"></div>
+    <div id="profile" hidden>
+      <label for="nameIn">Callsign</label>
+      <input type="text" id="nameIn" maxlength="16" value="Soldier" autocomplete="off" spellcheck="false">
       <!-- accounts: stays hidden unless the server has Supabase configured (see SETUP.md) -->
       <div class="account" id="acct" hidden>
         <div id="acctOut">
           <label for="acctEmail">Sign in to save progress on any device and get a free daily spin</label>
           <div class="acctrow">
             <input type="email" id="acctEmail" autocomplete="email" placeholder="you@example.com" spellcheck="false">
-            <button class="btn ghost small" id="acctSend" type="button">Email me a link</button>
+            <button class="btn" id="acctSend" type="button">Email me a link</button>
           </div>
         </div>
         <div id="acctIn" hidden>
@@ -113,207 +106,18 @@
             <div class="coins" id="acctCoins" aria-live="polite"></div>
           </div>
           <div class="acctrow">
-            <button class="btn ghost small" id="spinBtn" type="button">Free spin</button>
-            <button class="btn ghost small" id="coinBtn" type="button" hidden>Get coins</button>
-            <button class="btn ghost small" id="acctOutBtn" type="button">Sign out</button>
+            <button class="btn" id="spinBtn" type="button">Free spin</button>
+            <button class="btn" id="coinBtn" type="button" hidden>Get coins</button>
+            <button class="btn" id="acctOutBtn" type="button">Sign out</button>
           </div>
         </div>
         <p class="help" id="acctMsg" aria-live="polite"></p>
-        <button class="btn ghost small" id="lbBtn" type="button">Leaderboards</button>
+        <button class="btn" id="lbBtn" type="button">Leaderboards</button>
       </div>
-      <div class="form">
-        <div class="row">
-          <label for="nameIn">Callsign</label>
-          <input type="text" id="nameIn" maxlength="16" value="Soldier" autocomplete="off">
-        </div>
-        <div class="row">
-          <div class="lbl" id="modeLbl">Play</div>
-          <div class="seg tabs" id="modeSeg" role="group" aria-labelledby="modeLbl">
-            <button type="button" id="mBots" data-v="bots" aria-pressed="true">Offline vs bots</button>
-            <button type="button" id="mOnline" data-v="online" aria-pressed="false">Online</button>
-          </div>
-        </div>
-        <div class="row" id="onlineTabs" hidden>
-          <div class="seg" id="otabSeg" role="group" aria-label="Online">
-            <button type="button" data-v="browse" aria-pressed="true">Find a game</button>
-            <button type="button" data-v="create" aria-pressed="false">Create a room</button>
-          </div>
-        </div>
-
-        <!-- online: the server browser -->
-        <div id="browsePane" class="form" hidden>
-          <div class="rooms" id="roomList" aria-live="polite"><p class="help">Looking for games…</p></div>
-          <div class="row">
-            <label for="joinIn">Join with a code</label>
-            <div class="acctrow">
-              <input type="text" id="joinIn" maxlength="20" autocomplete="off" spellcheck="false" placeholder="room code">
-              <button class="btn ghost small" id="joinBtn" type="button">Join</button>
-            </div>
-            <p class="help">Private rooms aren't listed: join them with their code or an invite link.</p>
-            <p class="help">Public rooms are casual: each player's game reports its own hits and health, so a modded game can cheat. Play anything that matters in a private room with friends.</p>
-          </div>
-        </div>
-
-        <!-- offline game setup, and online: setting up a new room -->
-        <div id="setupPane" class="form">
-          <div class="row">
-            <div class="lbl" id="gameLbl">Game</div>
-            <div class="seg" id="gameSeg" role="group" aria-labelledby="gameLbl" aria-describedby="gameHelp">
-              <button type="button" data-v="ffa" aria-pressed="true">Free-for-all</button>
-              <button type="button" data-v="tdm" aria-pressed="false">Team Deathmatch</button>
-              <button type="button" data-v="dom" aria-pressed="false">Domination</button>
-              <button type="button" data-v="br" aria-pressed="false">Battle Royale</button>
-              <button type="button" data-v="zombies" aria-pressed="false">Zombies</button>
-              <button type="button" data-v="gungame" aria-pressed="false">Gun Game</button>
-              <button type="button" data-v="moon" aria-pressed="false">Moon Knives</button>
-              <button type="button" data-v="snipe" aria-pressed="false">Snipers Only</button>
-              <button type="button" id="gAim" data-v="aim" aria-pressed="false">Aim Trainer</button>
-              <button type="button" class="event" data-v="fest" aria-pressed="false">Frost Fest <span class="tag">Event</span></button>
-            </div>
-            <p class="help" id="gameHelp"></p>
-          </div>
-          <div class="row" id="rowMap">
-            <div class="lbl" id="mapLbl">Map</div>
-            <div class="seg" id="mapSeg" role="group" aria-labelledby="mapLbl">
-              <button type="button" data-v="depot" aria-pressed="true">Depot</button>
-              <button type="button" data-v="yard" aria-pressed="false">Old Town</button>
-              <button type="button" data-v="dunes" aria-pressed="false">Dunes</button>
-              <button type="button" data-v="frost" aria-pressed="false">Frostbite</button>
-              <button type="button" data-v="stack" aria-pressed="false">Stackyard</button>
-              <button type="button" data-v="highrise" aria-pressed="false">Highrise</button>
-              <button type="button" data-v="island" aria-pressed="false">Spud Island</button>
-            </div>
-          </div>
-          <div class="row" id="rowTs">
-            <div class="lbl" id="tsLbl">Teams</div>
-            <div class="seg" id="tsSeg" role="group" aria-labelledby="tsLbl">
-              <button type="button" data-v="1" aria-pressed="false">1v1</button>
-              <button type="button" data-v="2" aria-pressed="false">2v2</button>
-              <button type="button" data-v="3" aria-pressed="false">3v3</button>
-              <button type="button" data-v="4" aria-pressed="true">4v4</button>
-              <button type="button" data-v="5" aria-pressed="false">5v5</button>
-            </div>
-            <p class="help" id="tsHelp"></p>
-          </div>
-          <div class="row" id="rowSq">
-            <div class="lbl" id="sqLbl">Squads</div>
-            <div class="seg" id="sqSeg" role="group" aria-labelledby="sqLbl">
-              <button type="button" data-v="1" aria-pressed="true">Solo</button>
-              <button type="button" data-v="2" aria-pressed="false">Duos</button>
-              <button type="button" data-v="3" aria-pressed="false">Trios</button>
-              <button type="button" data-v="4" aria-pressed="false">Squads</button>
-            </div>
-            <p class="help" id="sqHelp"></p>
-          </div>
-          <div class="row" id="rowFill">
-            <div class="lbl" id="fillLbl">Empty seats</div>
-            <div class="seg" id="fillSeg" role="group" aria-labelledby="fillLbl">
-              <button type="button" data-v="1" aria-pressed="true">Fill with bots</button>
-              <button type="button" data-v="0" aria-pressed="false">No fill</button>
-            </div>
-          </div>
-          <div class="row" id="rowTeams">
-            <div class="lbl" id="teamLbl">Squads in the match</div>
-            <div class="seg" id="teamSeg" role="group" aria-labelledby="teamLbl" aria-describedby="teamHelp">
-              <button type="button" data-v="2" aria-pressed="false">2</button>
-              <button type="button" data-v="3" aria-pressed="false">3</button>
-              <button type="button" data-v="4" aria-pressed="false">4</button>
-              <button type="button" data-v="5" aria-pressed="false">5</button>
-              <button type="button" data-v="6" aria-pressed="true">6</button>
-            </div>
-            <p class="help" id="teamHelp"></p>
-          </div>
-          <div class="row" id="rowHok">
-            <div class="lbl" id="hokLbl">Heal on kill</div>
-            <div class="seg" id="hokSeg" role="group" aria-labelledby="hokLbl">
-              <button type="button" data-v="0" aria-pressed="true">Off</button>
-              <button type="button" data-v="25" aria-pressed="false">+25 HP</button>
-              <button type="button" data-v="50" aria-pressed="false">+50 HP</button>
-            </div>
-          </div>
-          <div class="row" id="rowSide">
-            <div class="lbl" id="sideLbl">Players</div>
-            <div class="seg" id="sideSeg" role="group" aria-labelledby="sideLbl">
-              <button type="button" data-v="together" aria-pressed="true">Together vs bots</button>
-              <button type="button" data-v="split" aria-pressed="false">Split evenly</button>
-            </div>
-          </div>
-          <div class="row" id="rowLim">
-            <div class="lbl" id="limLbl">Score to win</div>
-            <div class="seg" id="limSeg" role="group" aria-labelledby="limLbl">
-              <button type="button" data-v="15" aria-pressed="false">15</button>
-              <button type="button" data-v="25" aria-pressed="true">25</button>
-              <button type="button" data-v="50" aria-pressed="false">50</button>
-            </div>
-          </div>
-          <div class="row" id="rowBots">
-            <div class="lbl" id="botLbl">Bots</div>
-            <div class="seg" id="botSeg" role="group" aria-labelledby="botLbl">
-              <button type="button" id="b0" data-v="0" aria-pressed="false">None</button>
-              <button type="button" data-v="3" aria-pressed="false">3</button>
-              <button type="button" data-v="5" aria-pressed="true">5</button>
-              <button type="button" data-v="7" aria-pressed="false">7</button>
-              <button type="button" id="b11" data-v="11" aria-pressed="false">11</button>
-            </div>
-          </div>
-          <div class="row" id="rowDiff">
-            <div class="lbl" id="diffLbl">Bot skill</div>
-            <div class="seg" id="diffSeg" role="group" aria-labelledby="diffLbl">
-              <button type="button" id="dEasy" data-v="easy" aria-pressed="false">Easy</button>
-              <button type="button" id="dNormal" data-v="normal" aria-pressed="true">Normal</button>
-              <button type="button" id="dHard" data-v="hard" aria-pressed="false">Hard</button>
-            </div>
-          </div>
-          <div id="roomRows" class="form" hidden>
-            <div class="row">
-              <div class="lbl" id="pubLbl">Who can join</div>
-              <div class="seg" id="pubSeg" role="group" aria-labelledby="pubLbl">
-                <button type="button" data-v="true" aria-pressed="true">Public: listed</button>
-                <button type="button" data-v="false" aria-pressed="false">Private: code only</button>
-              </div>
-            </div>
-            <div class="row">
-              <label for="roomIn">Room code</label>
-              <input type="text" id="roomIn" maxlength="20" value="brawl" autocomplete="off" spellcheck="false">
-            </div>
-            <div class="invite" id="inviteRow">
-              <button class="btn ghost small" id="inviteBtn" type="button">Copy invite link</button>
-              <input type="text" id="inviteOut" readonly aria-label="Invite link" hidden>
-            </div>
-            <p class="help" id="inviteMsg" aria-live="polite" hidden></p>
-          </div>
-        </div>
-      </div>
-      <div class="actions">
-        <button class="btn" id="playBtn" type="button">Play</button>
-        <button class="btn ghost" id="setBtn" type="button">Settings</button>
-        <button class="btn ghost" id="ctrlBtn" type="button">Controls</button>
-        <button class="btn ghost" id="credBtn" type="button">Credits</button>
-      </div>
-      <p class="note" id="touchNote" hidden>Touch controls: the left thumb moves (push all the way up to sprint), drag on the right to look, and hold Fire (drag it to aim while you shoot). Turn your phone sideways.</p>
     </div>
+    <div id="say" role="status" aria-live="polite"></div>
   </div>
-
-  <div class="overlay" id="pause" hidden>
-    <div class="card">
-      <h2 id="pauseTitle">Paused</h2>
-      <p id="pauseMsg">Click Resume to grab the mouse again.</p>
-      <div class="actions" style="justify-content:center">
-        <button class="btn" id="resumeBtn" type="button">Resume</button>
-        <button class="btn ghost" id="pArmBtn" type="button">Loadout</button>
-        <button class="btn ghost" id="pSetBtn" type="button">Settings</button>
-        <button class="btn ghost" id="pCtrlBtn" type="button">Controls</button>
-        <button class="btn ghost" id="pInviteBtn" type="button" hidden>Copy invite link</button>
-        <button class="btn ghost" id="quitBtn" type="button">Quit to menu</button>
-      </div>
-      <input type="text" id="pInviteOut" readonly aria-label="Invite link" hidden>
-    </div>
-  </div>
-
-  <div class="overlay" id="credits" hidden>
-    <div class="card" role="dialog" aria-modal="true" aria-labelledby="credTitle">
-      <h2 id="credTitle">Credits</h2>
-      <div class="credBody">
+  <div id="licences" hidden>
         <h3>Soldier model</h3>
         <p>Based on <a href="https://sketchfab.com/3d-models/swat-operator-4k-followers-special-remaster-f6923917c8014578b1c1cb2b4c249268" target="_blank" rel="noopener">&ldquo;S.W.A.T. Operator- 4k Followers Special Remaster&rdquo;</a> by <a href="https://sketchfab.com/jeandiz" target="_blank" rel="noopener">SpatialNeglect</a>, licensed under <a href="http://creativecommons.org/licenses/by/4.0/" target="_blank" rel="license noopener">CC BY 4.0</a>.</p>
         <p>Its creator built it with parts by these artists, also under CC BY:</p>
@@ -330,80 +134,6 @@
         <p>Photo-scanned surfaces and the skies are from <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0).</p>
         <h3>Engine</h3>
         <p><a href="https://threejs.org/" target="_blank" rel="noopener">three.js</a>, MIT licence.</p>
-      </div>
-      <div class="actions">
-        <button class="btn" id="credDone" type="button">Done</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="overlay" id="settings" hidden>
-    <div class="card" role="dialog" aria-modal="true" aria-labelledby="setTitle">
-      <h2 id="setTitle">Settings</h2>
-      <div class="form">
-        <div class="row">
-          <label for="sensIn">Mouse sensitivity <span id="sensVal">1.0</span></label>
-          <input type="range" id="sensIn" min="0.3" max="2.5" step="0.1" value="1">
-        </div>
-        <div class="row">
-          <label for="adsIn">Aiming sensitivity <span id="adsVal">1.0</span></label>
-          <input type="range" id="adsIn" min="0.3" max="2" step="0.1" value="1">
-        </div>
-        <div class="row">
-          <label for="fovIn">Field of view <span id="fovVal">75</span></label>
-          <input type="range" id="fovIn" min="60" max="100" step="1" value="75">
-        </div>
-        <div class="row">
-          <label for="volIn">Sound volume <span id="volVal">100%</span></label>
-          <input type="range" id="volIn" min="0" max="1" step="0.05" value="1">
-        </div>
-        <div class="row">
-          <div class="lbl" id="qualLbl">Graphics</div>
-          <div class="seg" id="qualSeg" role="group" aria-labelledby="qualLbl">
-            <button type="button" data-v="auto">Auto</button><button type="button" data-v="low">Low</button><button type="button" data-v="medium">Medium</button><button type="button" data-v="high">High</button>
-          </div>
-          <div class="lbl" id="musicLbl">Music</div>
-          <div class="seg" id="musicSeg" role="group" aria-labelledby="musicLbl">
-            <button type="button" data-v="true" aria-pressed="true">On</button>
-            <button type="button" data-v="false" aria-pressed="false">Off</button>
-          </div>
-        </div>
-      </div>
-      <div class="actions">
-        <button class="btn" id="setDone" type="button">Done</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="overlay" id="controls" hidden>
-    <div class="card" role="dialog" aria-modal="true" aria-labelledby="ctrlTitle">
-      <h2 id="ctrlTitle">Controls</h2>
-      <p class="help">Click a control, then press the key or mouse button you want for it. Taking a key that's already in use swaps the two.</p>
-      <div id="bindList"></div>
-      <p class="help" id="bindMsg" aria-live="polite"></p>
-      <div class="actions">
-        <button class="btn" id="ctrlDone" type="button">Done</button>
-        <button class="btn ghost" id="ctrlReset" type="button">Reset to defaults</button>
-      </div>
-    </div>
-  </div>
-
-  <div class="overlay" id="armory" hidden>
-    <div class="card" role="dialog" aria-modal="true" aria-labelledby="armTitle">
-      <h2 id="armTitle">Armory</h2>
-      <div class="seg" id="armTabs" role="tablist" aria-label="Armory sections"></div>
-      <div class="armMain">
-        <figure class="armPrev">
-          <canvas id="armPrev" aria-hidden="true"></canvas>
-          <figcaption id="armPrevCap" aria-live="polite"></figcaption>
-        </figure>
-        <div id="armBody" role="tabpanel"></div>
-      </div>
-      <p class="help" id="armMsg" aria-live="polite"></p>
-      <div class="actions">
-        <button class="btn" id="armDone" type="button">Done</button>
-      </div>
-    </div>
   </div>
 
   <div class="overlay" id="spinOv" hidden>
@@ -440,7 +170,7 @@
   <div class="overlay" id="coinOv" hidden>
     <div class="card" role="dialog" aria-modal="true" aria-labelledby="coinTitle">
       <h2 id="coinTitle">Get coins</h2>
-      <p class="help">Coins buy named looks in the Armory. You always see exactly what you get before you buy it.</p>
+      <p class="help">Coins buy named looks for your guns and your operator. You always see exactly what you get before you buy it.</p>
       <div class="packs" id="coinPacks"></div>
       <p class="help" id="coinTest" hidden>Test mode: pay with card 4242 4242 4242 4242, any future date, any CVC. No real money moves.</p>
       <p class="help" id="coinMsg" aria-live="polite"></p>
@@ -491,7 +221,7 @@
   </div>
 
   <div class="overlay" id="board" hidden>
-    <div class="card"><h2 style="font-size:24px">Scores</h2><table id="boardTbl"></table></div>
+    <div class="card"><h2>Scores</h2><table id="boardTbl"></table></div>
   </div>
 
   <div class="overlay" id="over" hidden>
@@ -505,13 +235,14 @@
       </div>
       <table id="overTbl"></table>
       <p class="readyMsg" id="overReady" hidden></p>
-      <div class="actions" style="justify-content:center">
+      <div class="actions">
         <button class="btn" id="againBtn" type="button">Play again</button>
         <button class="btn ghost" id="lobbyBtn" type="button" hidden>Back to lobby</button>
         <button class="btn ghost" id="menuBtn" type="button">Main menu</button>
       </div>
     </div>
   </div>
+  <div id="loading" aria-hidden="true"><div class="ph"></div><div class="tx"><b></b><i></i></div></div>
 </div>
 </body>
 </html>

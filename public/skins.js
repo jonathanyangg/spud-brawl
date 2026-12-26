@@ -1,4 +1,4 @@
-// Camo patterns drawn on a canvas, used as three.js textures (uniforms, guns) and as Armory swatches.
+// Camo patterns drawn on a canvas, used as three.js textures (uniforms, guns) and as swatches in the menus.
 import * as THREE from 'three';
 import { LOOKS } from './progress.js';
 

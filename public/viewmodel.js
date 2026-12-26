@@ -38,7 +38,7 @@ function buildGun(id) {
   g.userData = { G, att, mag, pump, camoM, magAt: G.mag ? new THREE.Box3().setFromBufferAttribute(G.mag.attributes.position).getCenter(V()) : null, muzzle: G.muzzle };
   g.visible = false; vm.root.add(g); if (dress) dressGun(g, id); return g;
 }
-export const vmGun = i => guns[i] ||= buildGun(i); // built the first time it's needed; the Armory's preview borrows these
+export const vmGun = i => guns[i] ||= buildGun(i); // built the first time it's needed
 function dressGun(g, i) {
   const u = g.userData; applyLook(u.camoM, dress.camo[i]);
   for (const k in u.att) u.att[k].visible = dress.fitted(i, k);

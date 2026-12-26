@@ -14,7 +14,7 @@ import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute } from './aud
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
 import { applyLook } from './skins.js';
-import { initArmory, openArmory } from './armory.js';
+import { drawFront, frontState, frontUp, profileChanged } from './front.js';
 import { boards, initAccount, postScore, progressSaved, startRun } from './account.js';
 import { $, V3, clamp, rand } from './util.js';
 import { byId, navPoint, setupBots, stairWaypoint, updateBot, updateRoster } from './bots.js';
@@ -40,13 +40,13 @@ export {
   botDrop, brAlive, DROP_ST, FLIGHT, flightT, LOOT_WINDOW, setCanopy, storm, stormState, stormText, SUPPLY, supplyStatus, syncStorm, updateSupply
 } from './modes/br.js';
 import {
-  applyInvite, enterLobby, initMenu, inviteLink, LB, lobbyGroups, outOfMatch, readyOutFrame, rebinding, renderLobbyUI, stopRebind,
-  toggleReadyOut, updateLobby, updateModeUI, updateReadyOut
+  applyInvite, enterLobby, initMenu, inviteLink, outOfMatch, readyOutFrame, renderLobbyUI, toggleReadyOut, updateLobby, updateReadyOut
 } from './menu.js';
 import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
+import { sil } from './icons.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
@@ -348,7 +348,7 @@ export function soldierMesh(name, color, addToScene = true, look = {}) {
   const ownGun = aim.children.filter(m => m.material === gunM);
   // the heals, held out in both hands while they use one (the gun is put away meanwhile)
   const { bandage, medkit } = heldProps(); bandage.position.set(0.09, -0.1, -0.44); medkit.position.set(0.05, -0.12, -0.46); bandage.visible = medkit.visible = false; aim.add(bandage, medkit);
-  g.userData = { legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0, zombie: look.zombie || 0 };
+  g.userData = { legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0, zombie: look.zombie || 0, hi: !!look.hi }; // hi: the detailed gun, for close-ups
   if (name) setTag(g, name, color, look.lv);
   if (addToScene) scene.add(g);
   if (!look.box) dressSoldier(g, color);
@@ -1163,6 +1163,7 @@ function renderInv() {
     el.addEventListener('dragover', ev => { if (invDrag >= 0) { ev.preventDefault(); el.classList.add('over'); } });
     el.addEventListener('dragleave', () => el.classList.remove('over'));
     el.addEventListener('drop', ev => { ev.preventDefault(); if (invDrag >= 0) moveToSlot(p, invDrag, s); invDrag = -1; renderInv(); });
+    if (g) el.insertAdjacentHTML('beforeend', sil(g.id));
     if (!g) { el.className = 'invGun empty'; line('k', keyName(binds['w' + (s + 1)] || '')); line('n', 'Empty'); slots.append(el); continue; }
     el.className = 'invGun' + (i === p.weapon ? ' on' : ''); el.draggable = true; el.dataset.i = i;
     if (g.kind !== 'melee') el.style.setProperty('--rar', rarCss(g.rar));
@@ -1195,14 +1196,14 @@ function renderInv() {
   row(hl, '#f4f1e8', `Bandages (${keyName(binds.bandage)})`, p.heals.bandage, HEALS.bandage.max, 'bandage', { kind: 'heal', type: 'bandage', what: 'a bandage' });
   row(hl, '#d9452f', `Medkits (${keyName(binds.medkit)})`, p.heals.medkit, HEALS.medkit.max, 'medkit', { kind: 'heal', type: 'medkit', what: 'a medkit' });
   row(hl, '#6b7a45', `Frags (${keyName(binds.nade)} to throw)`, p.frags, FRAGS.max, null, { kind: 'frag', what: 'a frag' });
-  const note = document.createElement('div'); note.className = 'invItem'; note.textContent = 'Click a heal to use it (stand still). Drop puts some at your feet for a squadmate.'; note.style.color = 'var(--muted)'; note.style.fontSize = '11px'; hl.append(note);
+  const note = document.createElement('div'); note.className = 'invItem'; note.textContent = 'Click a heal to use it (stand still). Drop puts some at your feet for a squadmate.'; note.classList.add('note'); hl.append(note);
   $('invHint').textContent = `${keyName(binds.inv)} or Esc to close`;
 }
 function showTip(g, ev) {
   const tip = $('invTip'); tip.textContent = '';
   tip.style.setProperty('--rar', g.kind === 'melee' ? '#bbb' : rarCss(g.rar));
   const h = document.createElement('b'); h.textContent = (g.kind === 'melee' ? '' : RARITY[g.rar | 0].name + ' ') + g.name; tip.append(h);
-  for (const [k, v] of gunStats(g)) { const r = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); a.textContent = k; b.textContent = v; b.style.cssText = 'font-size:12px;margin:0;color:var(--cream)'; r.append(a, b); tip.append(r); }
+  for (const [k, v] of gunStats(g)) { const r = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); a.textContent = k; b.textContent = v; r.append(a, b); tip.append(r); }
   tip.hidden = false; moveTip(ev);
 }
 function moveTip(ev) { const t = $('invTip'); t.style.left = Math.min(innerWidth - 200, ev.clientX + 14) + 'px'; t.style.top = Math.min(innerHeight - 200, ev.clientY + 14) + 'px'; }
@@ -1547,23 +1548,20 @@ export function resetBR() {
 export function setState(s) {
   state = s;
   setMusic(s === 'menu' || s === 'lobby' ? 'menu' : null); // the soundtrack is for the menu (and lobby) only: matches are quiet
-  $('lobby').hidden = s !== 'lobby';
-  if (s === 'menu') { $('armory').hidden = true; updateProfile(); }
+  frontState(s); // the menu and lobby screens (front.js); anything opened over the pause menu closes
   if (s !== 'playing') clearBanners();
-  $('menu').hidden = s !== 'menu';
   $('pause').hidden = s !== 'paused';
   $('over').hidden = s !== 'over';
   $('hud').hidden = s === 'menu' || s === 'lobby';
   if (s !== 'playing') { for (const k in keys) keys[k] = false; $('board').hidden = true; }
-  if (s === 'playing' || s === 'over') { $('controls').hidden = true; stopRebind(); $('settings').hidden = true; $('armory').hidden = true; }
-  if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; $('pInviteOut').hidden = true; }
+  if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; }
   if (s === 'over') { $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {
     $('pauseTitle').textContent = 'Paused'; $('resumeBtn').textContent = 'Resume';
     $('pauseMsg').textContent = plWorks === false ? 'Press Resume when you are ready.' : 'Click Resume to grab the mouse again.';
   }
   if (s === 'menu' || s === 'over' || s === 'lobby') { $('death').hidden = true; if (document.pointerLockElement) document.exitPointerLock(); }
-  if (s === 'lobby') { $('pause').hidden = true; endSpec(); closeInv(false); LB.key = ''; }
+  if (s === 'lobby') { $('pause').hidden = true; endSpec(); closeInv(false); }
 }
 // Frost Fest: snow falling in a box that follows the camera; each flake wraps around when it leaves the box
 const SNOW_N = 1800, SNOW_R = 28, SNOW_H = 22;
@@ -1613,13 +1611,20 @@ export function setMap(name) {
   for (const n of nades) scene.remove(n.m); nades.length = 0;
   for (const pl of piles) clearPile(pl); piles.length = 0;
 }
+// a moment of the map's picture while its shaders and textures get ready
+let loadT = 0;
+function showLoading() {
+  const L = $('loading'), g = GAMES[settings.game] ? settings.game : 'ffa', m = g === EVENT.game ? EVENT.map : mapFor(g, settings.map); if (settings.mode === 'online') return;
+  L.querySelector('.ph').style.backgroundImage = `url(/ui/map-${m}.v1.webp)`; L.querySelector('b').textContent = MAPS[m]; L.querySelector('i').textContent = GAMES[g];
+  L.classList.add('show'); clearTimeout(loadT); loadT = setTimeout(() => L.classList.remove('show'), 650);
+}
 // fromLink: joined by opening an invite link. Browsers only grab the mouse after a click,
 // so we join the room right away and wait on one "Play" click.
 export function startGame(fromLink = false) {
   settings.name = cleanName($('nameIn').value) || 'Soldier';
   settings.room = cleanRoom(settings.room);
   saveSettings();
-  leaveRoom();
+  leaveRoom(); showLoading();
   mode = settings.mode;
   game = GAMES[settings.game] && (settings.game !== EVENT.game || eventOn()) ? settings.game : 'ffa';
   if (mode === 'online' && game === 'aim') game = 'ffa'; // the room's game replaces this once connected
@@ -1709,8 +1714,7 @@ export function toMenu() {
   leaveRoom(); mode = 'bots'; game = 'ffa'; stopAim(); fx.flash = 0; updateNetStatus();
   setState('menu');
   player.alive = false; player.respawnAt = Infinity;
-  setMap(settings.map); resetBR(); setupBots(5, 'normal');
-  updateModeUI(); // back on the server browser, its list starts refreshing again
+  setMap(menuMap()); resetBR(); setupBots(5, 'normal');
 }
 
 
@@ -1759,14 +1763,21 @@ function frame(t) {
   requestAnimationFrame(frame);
   tick(t);
 }
+// the menu keeps the map you'd play loaded and drawn once out of sight, so a match starts without a hitch
+const menuMap = () => (settings.game === EVENT.game ? EVENT.map : mapFor(settings.game, settings.map));
+let warm = 3, mapSince = 0;
+function menuWarm(t) {
+  const m = menuMap(); if (m === currentMap) mapSince = 0; else if (!mapSince) mapSince = t; else if (t - mapSince > 600) { setMap(m); setupBots(5, 'normal'); warm = 3; mapSince = 0; }
+  if (warm > 0) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
+}
 export function tick(t) {
   resize();
   if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
   const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
-  if (state === 'playing' || state === 'menu' || (state === 'paused' && mode === 'online')) {
+  if (state === 'playing' || (state === 'menu' && camHold) || (state === 'paused' && mode === 'online')) {
     now += dt;
-    if (state === 'playing') updatePlayer(dt); else if (state === 'menu') menuCamera(dt);
+    if (state === 'playing') updatePlayer(dt);
     for (const e of ents) {
       if (!e.isPlayer && !e.remote && !e.zombie) updateBot(e, dt);
       if (e.reloading && now >= e.reloadEnd) finishReload(e);
@@ -1796,7 +1807,7 @@ export function tick(t) {
   if (state !== 'menu' && state !== 'lobby') { updateHUD(dt); updateCodHud(); }
   updateSnow(dt);
   updatePings();
-  if (state === 'lobby') updateLobby(dt);
+  if (state === 'lobby') updateLobby();
   updateInv(); updateTouch(); updateDebug(); updateHitDebug();
   if (mode === 'online') netSend(false);
 
@@ -1805,22 +1816,23 @@ export function tick(t) {
   else { sun.position.copy(SUN_AT); sun.target.position.set(0, 0, 0); }
   if (Q.every > 1 && frameNo++ % Q.every === 0) renderer.shadowMap.needsUpdate = true;
   renderer.info.reset(); renderer.clear();
-  if (state === 'lobby') { LB.cam.aspect = camera.aspect; LB.cam.updateProjectionMatrix(); LB.scene.environment = scene.environment; LB.scene.environmentIntensity = 0.7; renderer.render(LB.scene, LB.cam); }
+  if (state === 'menu' && !camHold) menuWarm(t);
+  if (frontUp() && !camHold) drawFront(renderer, dt); // the menus have their own 3D scene (stage.js)
   else renderer.render(scene, camera);
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }
 
 if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
-  applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(lobbyGroups()), enterLobby: () => enterLobby(),
+  applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
   kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow() };
 applyQuality();
 dressVM(); updateProfile();
-setMap(settings.map);
+setMap(menuMap());
 setupBots(5, 'normal');
 setState('menu');
 applyInvite();
 // accounts are off unless the server is configured; then the menu grows a sign-in panel
-initAccount(prog, { onProgress: loadoutChanged, name: () => cleanName($('nameIn').value) || settings.name });
+initAccount(prog, { onProgress: loadoutChanged, changed: profileChanged, name: () => cleanName($('nameIn').value) || settings.name });
 requestAnimationFrame(frame);

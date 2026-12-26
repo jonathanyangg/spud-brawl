@@ -729,26 +729,29 @@ if (chromium) {
     await pg.waitForLoadState('networkidle');
     for (const id of ['acct', 'spinOv', 'coinOv']) assert.equal(await pg.isHidden('#' + id), true, `#${id} hidden with no env vars`);
     assert.equal(await pg.isVisible('#playBtn'), true);
-    await pg.click('#armBtn'); await pg.click('#armTab1');
-    assert.ok(!(await pg.textContent('#armBody')).includes('Shop'), 'no shop in the Armory');
-    await pg.click('#armTab2'); assert.ok(!(await pg.textContent('#armBody')).includes('Shop'));
-    await pg.click('#armDone');
-    await pg.click('#playBtn'); await pg.waitForFunction(() => window.__spud.state !== 'menu');
+    for (const t of ['op', 'guns', 'set', 'play']) { // every tab opens its own screen, and none of them sells anything
+      await pg.click('#tab-' + t); assert.equal(await pg.getAttribute('#front', 'data-s'), t, `the ${t} tab opens`);
+      assert.ok(!/coins|shop/i.test(await pg.innerText('#ui')), `nothing for sale on ${t}`);
+    }
+    await pg.click('#tab-op'); assert.equal(await pg.locator('#ui [data-key="hazard"]').count(), 0, 'shop looks are not listed');
+    await pg.click('#me'); assert.equal(await pg.isVisible('#nameIn'), true); assert.equal(await pg.isHidden('#acct'), true, 'no account panel on the profile');
+    await pg.click('#tab-play'); await pg.click('#playBtn'); await pg.waitForFunction(() => window.__spud.state !== 'menu');
     assert.deepEqual(pg.errors, [], 'no page errors');
     console.log('browser (accounts off) ok');
     await pg.context().close(); // don't leave its match running behind the checks below
 
     // accounts on (mock Supabase): magic link, balance, spin, buy, sign out
-    const b = await page(AP);
+    const b = await page(AP), profile = async () => { await b.waitForFunction(() => window.__spud?.state === 'menu'); await b.click('#me'); }; // the account is on the profile screen
+    const signedIn = async () => { await profile(); await b.waitForSelector('#acctIn:not([hidden])'); };
     await b.goto(`http://localhost:${AP}/`);
-    await b.waitForSelector('#acct:not([hidden]) #acctOut:not([hidden])');
+    await profile(); await b.waitForSelector('#acct:not([hidden]) #acctOut:not([hidden])');
     await b.fill('#acctEmail', 'b@example.com'); await b.click('#acctSend');
     await b.waitForFunction(() => /Check b@example.com/.test(document.getElementById('acctMsg').textContent));
     assert.deepEqual(otp.at(-1), { body: { email: 'b@example.com', create_user: true }, redirect: `http://localhost:${AP}/`, apikey: 'anon-key' });
     Object.assign(db.get(UB), { coins: 700, last_spin: null, owned: [] });
     await b.goto('about:blank'); // the link opens as a fresh page load
     await b.goto(`http://localhost:${AP}/#access_token=tok-b&refresh_token=r-b&expires_in=3600&token_type=bearer&type=magiclink`);
-    await b.waitForSelector('#acctIn:not([hidden])');
+    await signedIn();
     await b.waitForFunction(() => document.getElementById('acctCoins').textContent === '700 coins');
     assert.equal(await b.evaluate(() => location.hash), '', 'tokens cleared from the address bar');
     assert.equal(await b.textContent('#acctEmailOut'), 'b@example.com');
@@ -765,26 +768,25 @@ if (chromium) {
     assert.equal(await b.textContent("#acctCoins"), `${coinsNow.toLocaleString("en-US")} coins`);
 
     db.get(UB).coins = Math.max(coinsNow, 600);
-    await b.reload(); await b.waitForSelector('#acctIn:not([hidden])');
-    await b.click('#armBtn'); await b.click('#armTab1');
-    await b.click('#armBody [data-key="hazard"]'); await b.click('#armBuy');
-    await b.waitForFunction(() => /bought and equipped/.test(document.getElementById('armMsg').textContent));
+    await b.reload(); await signedIn();
+    await b.click('#tab-op');
+    await b.click('#ui [data-key="hazard"]'); await b.click('#armBuy');
+    await b.waitForFunction(() => /bought and equipped/.test(document.getElementById('say').textContent));
     assert.equal(await b.evaluate(() => window.__spud.prog.uniform), 'hazard');
     assert.ok(db.get(UB).owned.includes('hazard'));
-    assert.equal(await b.getAttribute('#armBody [data-key="hazard"]', 'aria-pressed'), 'true');
-    await b.click('#armDone');
+    assert.equal(await b.getAttribute('#ui [data-key="hazard"]', 'aria-pressed'), 'true');
     await b.waitForTimeout(4500); // the batched cloud push
     assert.equal(db.get(UB).progress.uniform, 'hazard', 'equipped look saved to the cloud');
 
-    await b.click('#acctOutBtn');
+    await b.click('#me'); await b.click('#acctOutBtn');
     await b.waitForSelector('#acctOut:not([hidden])');
     assert.equal(await b.evaluate(() => window.__spud.prog.uniform), 'olive', 'shop looks come off when signed out');
     // an expired session refreshes itself on load (rotating the refresh token); a dead one signs out
     await b.evaluate(() => localStorage.setItem('spudbrawl-auth', JSON.stringify({ access_token: 'stale', refresh_token: 'r-b', expires_at: 1 })));
-    await b.reload(); await b.waitForSelector('#acctIn:not([hidden])');
+    await b.reload(); await signedIn();
     assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-auth'))).then(s => [s.access_token, s.refresh_token]), ['tok-b', 'r-b2']);
     await b.evaluate(() => localStorage.setItem('spudbrawl-auth', JSON.stringify({ access_token: 'stale', refresh_token: 'used', expires_at: 1 })));
-    await b.reload(); await b.waitForFunction(() => /session ended/.test(document.getElementById('acctMsg').textContent));
+    await b.reload(); await profile(); await b.waitForFunction(() => /session ended/.test(document.getElementById('acctMsg').textContent));
     assert.equal(await b.isVisible('#acctOut'), true);
     assert.deepEqual(b.errors, [], 'no page errors');
     console.log('browser (accounts on) ok');

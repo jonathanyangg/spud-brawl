@@ -9,8 +9,8 @@ const $ = id => document.getElementById(id);
 const AUTH_KEY = 'spudbrawl-auth';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let cfg = null, session = null, me = null, prog = null, hooks = {}, synced = false, pushT = 0, wheelRot = 0, spinning = false;
-// the Armory reads this to show prices and Buy buttons
-export const shop = { get on() { return !!me; }, get coins() { return me ? me.coins : 0; }, buy };
+// the Gunsmith and Operator screens read this to show prices and Buy buttons
+export const shop = { get on() { return !!me; }, get spin() { return !!me?.spinReady; }, get coins() { return me ? me.coins : 0; }, buy };
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 const fmtCoins = n => `${Number(n).toLocaleString()} coins`;
@@ -131,7 +131,7 @@ async function checkout(pack, btn) {
 
 // ---------- UI ----------
 function render() {
-  $('acctOut').hidden = !!me; $('acctIn').hidden = !me;
+  $('acctOut').hidden = !!me; $('acctIn').hidden = !me; hooks.changed?.();
   if (!me) return;
   $('acctName').textContent = hooks.name() || 'Soldier';
   $('acctEmailOut').textContent = me.email;
@@ -191,7 +191,7 @@ async function doSpin() {
     me.coins = r.coins; me.owned = r.owned; me.spinReady = r.spinReady; me.nextSpin = r.nextSpin;
     P.setOwned(prog, r.owned); hooks.onProgress();
     const w = r.reward;
-    $('spinMsg').textContent = w.item ? `You won the ${P.LOOKS[w.item].name} ${P.PREMIUM[w.item].kind}! Equip it in the Armory.`
+    $('spinMsg').textContent = w.item ? `You won the ${P.LOOKS[w.item].name} ${P.PREMIUM[w.item].kind}! ${P.PREMIUM[w.item].kind === 'camo' ? 'Put it on a gun in the Gunsmith.' : 'Wear it from the Operator screen.'}`
       : w.dupe ? `You already own that look, so here are ${fmtCoins(w.coins)}.` : `You won ${fmtCoins(w.coins)}!`;
     render(); $('spinDone').focus();
   }, reduceMotion ? 50 : 4100);

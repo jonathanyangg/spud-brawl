@@ -3,7 +3,8 @@
 import { initAudio, sfx, toggleMute } from './audio.js';
 import { EYE, JUMP, KNOCK, MOVE } from './config.js';
 import { buildTable, MM, toast, toggleBigMap } from './hud.js';
-import { outOfMatch, rebinding, toggleReadyOut } from './menu.js';
+import { rebinding } from './front.js';
+import { outOfMatch, toggleReadyOut } from './menu.js';
 import { brAlive, dropPress, updateDrop } from './modes/br.js';
 import { moveMapCursor, pingAim, pingMap } from './ping.js';
 import { $, clamp, rand, V3 } from './util.js';

@@ -1,6 +1,7 @@
 // Touch controls for phones and tablets: a thumbstick on the left moves you (push it all the way forward to sprint),
 // dragging anywhere else on the right looks round, and buttons do the rest. Holding Fire and dragging aims while you
 // shoot. Each button presses the same action the keyboard would, so everything the keys can do, the buttons can.
+import { ic } from './icons.js';
 import { clamp } from './util.js';
 
 // only phones and tablets: touch is the main pointer and there's no mouse or trackpad. A laptop with a touchscreen
@@ -10,19 +11,19 @@ export const TOUCH = { on: mobile(), f: 0, s: 0, stick: false };
 export const touchUI = () => TOUCH.on;
 
 // hold: pressed while the finger is down (shoot, aim, jump, crouch for a slide). The rest fire once per tap.
-// only: when the button shows (the HUD hides what doesn't apply)
+// [action, what it's called, class, picture]
 const BUTTONS = [
-  ['shoot', 'Fire', 'tFire big'],
-  ['scope', 'Aim', 'tAim'],
-  ['jump', 'Jump', 'tJump'],
-  ['crouch', 'Crouch', 'tCrouch'],
-  ['reload', 'Reload', 'tReload'],
-  ['swap', 'Swap', 'tSwap'],
-  ['use', 'Use', 'tUse'],
-  ['nade', 'Throw', 'tNade'],
-  ['bandage', 'Bandage', 'tBand'],
-  ['medkit', 'Medkit', 'tMed'],
-  ['streak', 'Streak', 'tStreak'],
+  ['shoot', 'Fire', 'tFire big', 'fire'],
+  ['scope', 'Aim', 'tAim', 'aim'],
+  ['jump', 'Jump', 'tJump', 'jump'],
+  ['crouch', 'Crouch', 'tCrouch', 'crouch'],
+  ['reload', 'Reload', 'tReload', 'reload'],
+  ['swap', 'Swap', 'tSwap', 'swap'],
+  ['use', 'Use', 'tUse', 'use'],
+  ['nade', 'Throw', 'tNade', 'frag'],
+  ['bandage', 'Bandage', 'tBand', 'bandage'],
+  ['medkit', 'Medkit', 'tMed', 'medkit'],
+  ['streak', 'Streak', 'tStreak', 'scan'],
 ];
 const HOLD = new Set(['shoot', 'scope', 'jump']);
 
@@ -55,13 +56,13 @@ function build() {
   base = document.createElement('div'); base.className = 'tStick'; knob = document.createElement('div'); knob.className = 'tKnob'; base.append(knob);
   stickZone.append(base);
   const pad = document.createElement('div'); pad.className = 'tPad';
-  for (const [a, label, cls] of BUTTONS) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'tBtn ' + cls; b.textContent = label; b.dataset.a = a;
+  for (const [a, label, cls, pic] of BUTTONS) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'tBtn ' + cls; b.innerHTML = ic(pic); b.dataset.a = a;
     b.setAttribute('aria-label', label); pad.append(b);
   }
   const top = document.createElement('div'); top.className = 'tTop';
-  for (const [k, label] of [['pause', 'II'], ['inv', 'Bag'], ['map', 'Map'], ['scores', 'Scores']]) {
-    const b = document.createElement('button'); b.type = 'button'; b.className = 'tBtn tSmall'; b.textContent = label; b.dataset.k = k;
+  for (const [k, pic] of [['pause', 'pause'], ['inv', 'bag'], ['map', 'map'], ['scores', 'list']]) {
+    const b = document.createElement('button'); b.type = 'button'; b.className = 'tBtn tSmall'; b.innerHTML = ic(pic); b.dataset.k = k;
     b.setAttribute('aria-label', { pause: 'Pause', inv: 'Inventory', map: 'Map', scores: 'Scores' }[k]); top.append(b);
   }
   root.append(look, stickZone, pad, top);

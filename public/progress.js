@@ -116,7 +116,7 @@ export function camoUnlocked(p, wi, id) {
   if (id === 'nebula') return WEAPONS.filter((w, i) => isGold(p, i)).length >= 3;
   return p.wk[wi] >= c[1] && p.wh[wi] >= hsNeed(wi, c[2]);
 }
-// the next step toward a camo, for the Armory
+// the next step toward a camo, for the Gunsmith
 export function camoNeed(p, wi, id) {
   const c = CAMOS.find(c => c[0] === id); if (!c) return '';
   if (id === 'nebula') return 'Gold on any three weapons';
@@ -133,7 +133,7 @@ export function setOwned(p, owned) {
   for (let i = 0; i < N; i++) if (!camoUnlocked(p, i, p.camo[i])) p.camo[i] = 'factory';
   return p;
 }
-// Cloud save merge: keep the save with more XP; a tie keeps a (the newer edit, e.g. an Armory change).
+// Cloud save merge: keep the save with more XP; a tie keeps a (the newer edit, e.g. a loadout change).
 export const mergeProgress = (a, b) => (b.xp > a.xp ? b : a);
 
 // The cloud can't trust a save's XP (the game runs on the player's machine), so it limits how fast it can grow:

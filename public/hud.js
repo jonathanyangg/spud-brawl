@@ -1,16 +1,21 @@
 // The HUD: text and toasts, the kill feed and scoreboard, XP and unlock banners, the battle royale minimap and squad list.
 import * as THREE from 'three';
-import { AMMO_OF, HEALS, MAX_SLOTS, RARITY, TEAM_COLORS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
-import { LIMIT, boxes, currentMap } from './world.js';
+import { AMMO_OF, HEALS, MAX_SLOTS, RARITY, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
+import { LIMIT, currentMap } from './world.js';
+import { drawMap } from './mapart.js';
+import { NADE_ICON, ic, sil } from './icons.js';
+import { XHAIR, profileChanged } from './front.js';
+import { touchUI } from './touch.js';
 import { sfx } from './audio.js';
 import * as P from './progress.js';
 import { $, V3, clamp } from './util.js';
 import {
-  AIM, CH, FLIGHT, SUPPLY, Z, actionOf, supplyStatus, binds, brAlive, camera, carries, currentSpread, dressVM, ents, fixSlots, flightT, game, gunsFor, host, isUp, knifeFull,
+  AIM, CH, alliesOn, FLIGHT, SUPPLY, Z, actionOf, supplyStatus, binds, brAlive, camera, carries, currentSpread, dressVM, ents, fixSlots, flightT, game, gunsFor, host, isUp, knifeFull,
   lootName, nadesOn, nearChest, nearGun, nearKnocked, now, oneLife, player, prog, rarCss, rayWorld, refreshVM, sameTeam, saveProgress, scoreLimit, slotIdx,
-  spec, squadmates, squadsOn, state, storm, stormText, teamScore, teamsOn, versus, zLeft, zoomed
+  spec, squadmates, settings, squadsOn, state, storm, stormText, teamScore, teamsOn, versus, zLeft, zoomed
 } from './game.js';
 import { net } from './netsync.js';
+import { Q } from './quality.js';
 import { clearPings, drawPings, mapCursorHome } from './ping.js';
 import { VEH, nearVehicle } from './vehicles.js';
 import { DOM, domOn, killMedals, medal, redDot, scanOn } from './modes/cod.js';
@@ -33,32 +38,32 @@ export function toast(html, name, head) {
 // knock: they went down, not out (battle royale squads)
 export function addFeed(src, t, wname, head, knock) {
   if (state !== 'playing') return;
-  const li = document.createElement('li');
-  const nm = e => { const b = document.createElement('b'); b.textContent = e.name; b.style.color = e.color; return b; };
-  const self = !src || src === t;
-  if (!self) li.appendChild(nm(src));
-  const w = document.createElement('span'); w.className = 'w'; w.textContent = wname === 'Storm' ? 'storm' : self ? 'suicide' : wname; li.appendChild(w);
-  if (head) { const h = document.createElement('span'); h.className = 'hs'; h.textContent = 'HEAD'; li.appendChild(h); }
-  if (knock) { const k = document.createElement('span'); k.className = 'kn'; k.textContent = 'KNOCKED'; li.appendChild(k); }
-  li.appendChild(nm(t));
-  if ((src && src.isPlayer) || t.isPlayer) li.className = 'me';
-  const feed = $('feed'); feed.prepend(li);
-  while (feed.children.length > 5) feed.lastChild.remove();
-  setTimeout(() => li.classList.add('fade'), 5000); setTimeout(() => li.remove(), 5600);
+  const li = document.createElement('li'), w = WNAMES.indexOf(wname), self = !src || src === t;
+  const nm = e => { const b = document.createElement('b'); b.textContent = e.name; b.className = e.isPlayer ? 'cy' : versus() && (alliesOn() ? sameTeam(e, player) : false) ? 'cb' : 'ce'; return b; };
+  if (!self) li.append(nm(src));
+  const p = document.createElement('span'); p.className = 'w'; p.title = wname;
+  if (w >= 0 && w < WEAPONS.length) p.innerHTML = sil(w); else if (NADE_ICON[wname]) p.innerHTML = ic(NADE_ICON[wname]); else p.textContent = wname === 'Storm' ? 'storm' : wname;
+  li.append(p); if (head || self) p.insertAdjacentHTML('beforeend', ic('skull'));
+  if (knock) { const k = document.createElement('small'); k.textContent = 'down'; li.append(k); }
+  li.append(nm(t));
+  const feed = $('feed'); feed.append(li); while (feed.children.length > 4) feed.firstChild.remove();
+  setTimeout(() => li.classList.add('fade'), 5400); setTimeout(() => li.remove(), 6000);
 }
 function sorted() { return ents.filter(e => !e.zombie).sort((a, b) => (teamsOn() ? (a.team | 0) - (b.team | 0) : 0) || b.kills - a.kills || a.deaths - b.deaths); }
-// the three chips at the top: label and value for each, by game type
-function chips(a, av, b, bv, c, cv) { setText('sYouL', a); setText('sYou', String(av)); setText('sLeadL', b); setText('sLead', String(bv)); setText('sGoalL', c); setText('sGoal', String(cv)); }
+// the score under the map: the target, then two lines, each a label, a value and (when there's a target) how close it is
+function score(goal, gv, a, av, b, bv, ka, kb) {
+  setText('sGoalL', goal); setText('sGoal', String(gv)); setText('sYouL', a); setText('sYou', String(av)); setText('sLeadL', b); setText('sLead', String(bv));
+  for (const [id, k] of [['sYouBar', ka], ['sLeadBar', kb]]) { $(id).parentNode.hidden = k === undefined; if (k !== undefined) $(id).style.width = 100 * clamp(k, 0, 1) + '%'; }
+}
 export function updateScoreTop() {
-  if (game === 'zombies') return chips('Kills', player.kills, 'Wave', Z.wave || '-', 'Left', zLeft());
-  if (game === 'aim') {
-    return chips('Hits', AIM.hits, 'Accuracy', AIM.shots ? Math.round(100 * AIM.hits / AIM.shots) + '%' : '-', 'Time', Math.max(0, Math.ceil(AIM.end - now)));
-  }
-  if (oneLife()) return chips('Alive', brAlive().length, 'Storm', stormText(), 'Kills', player.kills);
-  if (teamsOn()) { const s = teamScore(), me = player.team | 0; return chips(`${TEAM_NAMES[me]} (you)`, s[me], TEAM_NAMES[1 - me], s[1 - me], 'To win', scoreLimit()); }
+  if (game === 'zombies') return score('Wave', Z.wave || '-', 'Kills', player.kills, 'Left', zLeft());
+  if (game === 'aim') return score('Time', Math.max(0, Math.ceil(AIM.end - now)), 'Hits', AIM.hits, 'Accuracy', AIM.shots ? Math.round(100 * AIM.hits / AIM.shots) + '%' : '-');
+  if (oneLife()) return score('Storm', stormText(), 'Kills', player.kills, 'Alive', brAlive().length);
+  const n = scoreLimit();
+  if (teamsOn()) { const s = teamScore(), me = player.team | 0; return score('First to', n, `${TEAM_NAMES[me]} (you)`, s[me], TEAM_NAMES[1 - me], s[1 - me], s[me] / n, s[1 - me] / n); }
   if (!leaderCache) leaderCache = sorted();
-  const lead = leaderCache.find(e => !e.isPlayer) || leaderCache[0];
-  chips('You', player.kills, 'Top rival', lead && !lead.isPlayer ? `${lead.name} ${lead.kills}` : '-', 'To win', scoreLimit());
+  const lead = leaderCache.find(e => !e.isPlayer);
+  score('First to', n, 'You', player.kills, lead ? lead.name : 'No rivals yet', lead ? lead.kills : '-', player.kills / n, lead ? lead.kills / n : 0);
 }
 const levelOf = e => e.isPlayer ? P.level(prog) : e.remote && !e.netbot ? e.lv : '\u2013';
 export function buildTable(tbl) {
@@ -85,39 +90,28 @@ function shown() {
   return { hp: e.hp, guns, weapon, ammo, res, heals: { bandage: Math.max(0, v[3] | 0), medkit: Math.max(0, v[4] | 0) }, frags: Math.max(0, v[5] | 0), isPlayer: true };
 }
 export function updateHUD(dt) {
-  const p = player, v = shown(), w = v.guns[v.weapon], hp = clamp(v.hp || 0, 0, 100);
-  setText('hpnum', String(Math.ceil(hp)));
-  const hpb = $('hpbar'); hpb.style.width = hp + '%'; hpb.style.backgroundColor = hp < 35 ? 'var(--ketchup)' : hp < 65 ? 'var(--butter)' : 'var(--herb)';
+  const p = player, v = shown(), w = v.guns[v.weapon], hp = clamp(v.hp || 0, 0, 100), H = $('hpbox');
+  setText('hpnum', String(Math.ceil(hp))); $('hpbar').style.width = hp + '%'; H.classList.toggle('hurt', hp < 100); H.classList.toggle('low', hp < 35);
+  // the gun in your hands: its picture and name (battle royale: in its rarity's colour), and what's left in it
   setText('wname', w.name); $('wname').style.color = oneLife() && w.kind !== 'melee' ? rarCss(w.rar) : '';
+  if (txtCache.get('wpic') !== w.id) { txtCache.set('wpic', w.id); $('wpic').innerHTML = sil(w.id); }
   const spare = carries(v) && AMMO_OF[w.id] ? v.res[AMMO_OF[w.id]] | 0 : w.mag; // battle royale shows what you carry
   const mag = v.ammo[v.weapon], ammo = $('ammo'), s = w.kind === 'melee' || mag === undefined ? 'melee' : `${mag}|${spare}`;
-  if (txtCache.get('ammo') !== s) { txtCache.set('ammo', s); ammo.innerHTML = s === 'melee' ? '&ndash;' : `${mag} <small>/ ${spare}</small>`; }
-  // each slot shows the key you bound to it
-  const br = oneLife() && v.isPlayer, sk = i => keyName(binds['w' + (i + 1)] || '');
-  if (br) fixSlots(v);
-  const slotKey = [br, ...v.guns.map(g => g.name + (g.rar | 0) + '@' + g.slot), ...[1, 2, 3, 4].map(i => binds['w' + i])].join();
+  if (txtCache.get('ammo') !== s) { txtCache.set('ammo', s); ammo.innerHTML = s === 'melee' ? '' : `<b>${mag}</b><i>${spare}</i>`; ammo.classList.toggle('lo', s !== 'melee' && mag <= w.mag * 0.25); }
+  // the other guns you carry, above it
+  const br = oneLife() && v.isPlayer; if (br) fixSlots(v);
+  const order = br ? [...Array(MAX_SLOTS).keys()].map(q => slotIdx(v, q)).filter(i => v.guns[i]) : v.guns.map((g, i) => i), others = order.filter(i => i !== v.weapon);
+  const slotKey = others.map(i => v.guns[i].id + '/' + (br ? v.guns[i].rar | 0 : '')).join();
   if (txtCache.get('slots') !== slotKey) {
-    txtCache.set('slots', slotKey); $('slots').textContent = '';
-    const list = br ? [...Array(MAX_SLOTS).keys()].map(s => slotIdx(v, s)) : v.guns.map((g, i) => i);
-    list.forEach((i, s) => {
-      const g = v.guns[i], sp = document.createElement('span'); sp.dataset.i = i;
-      if (!g) { sp.className = 'empty'; sp.textContent = `${sk(s)} –`; $('slots').append(sp); return; }
-      sp.textContent = s < 4 ? `${sk(s)} ${g.name}` : g.name;
-      if (br && g.kind !== 'melee') { // battle royale: each slot wears its gun's rarity color
-        const R = RARITY[g.rar | 0];
-        sp.classList.add('rar'); sp.style.setProperty('--rar', rarCss(g.rar)); sp.title = R.name;
-        const r = document.createElement('small'); r.textContent = R.name; sp.append(r);
-      }
-      $('slots').append(sp);
-    });
+    txtCache.set('slots', slotKey);
+    $('slots').innerHTML = others.map(i => { const g = v.guns[i]; return `<span ${br && g.kind !== 'melee' ? `class="rar" style="--rar:${rarCss(g.rar)}"` : ''}>${sil(g.id)}</span>`; }).join('');
   }
-  [...$('slots').children].forEach(el => el.classList.toggle('on', +el.dataset.i === v.weapon));
-  $('nade').hidden = !nadesOn() || v.frags === null;
-  if (oneLife()) { // battle royale: frags you've found
-    setText('nade', `${keyName(binds.nade)} \u00b7 ` + (v.frags > 0 ? `${v.frags} frag${v.frags > 1 ? 's' : ''}` : 'no frags')); $('nade').classList.toggle('ready', v.frags > 0 && (v !== p || now >= p.nadeReady));
-  } else {
-    const nd = Math.ceil(p.nadeReady - now), nn = (THROWABLES[p.nade] || THROWABLES.frag).name;
-    setText('nade', `${keyName(binds.nade)} \u00b7 ` + (nd > 0 ? `${nn} in ${nd}s` : `${nn} ready`)); $('nade').classList.toggle('ready', nd <= 0);
+  // the throwable: how many (battle royale), or how long until the next
+  const nd = $('nade'); nd.hidden = !nadesOn() || v.frags === null;
+  if (!nd.hidden) {
+    const one = oneLife(), wait = v === p ? Math.ceil(p.nadeReady - now) : 0, kind = one ? 'frag' : THROWABLES[p.nade] ? p.nade : 'frag', t = one ? v.frags | 0 : wait > 0 ? wait + 's' : 1, k = kind + '|' + t;
+    if (txtCache.get('nade') !== k) { txtCache.set('nade', k); nd.innerHTML = ic(kind) + `<b>${t}</b>`; nd.setAttribute('aria-label', THROWABLES[kind].name); }
+    nd.classList.toggle('ready', one ? v.frags > 0 && wait <= 0 : wait <= 0);
   }
   updateSquadHud();
   fx.flash = Math.max(0, fx.flash - dt); $('flashFx').style.opacity = clamp(fx.flash, 0, 1);
@@ -133,6 +127,7 @@ export function updateHUD(dt) {
   // crosshair gap matches the real spread cone
   const px = (host.clientHeight / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   $('cross').style.setProperty('--gap', (3 + currentSpread(p) * px).toFixed(1) + 'px');
+  if (txtCache.get('xhair') !== settings.xhair) { txtCache.set('xhair', settings.xhair); $('cross').style.setProperty('--xc', XHAIR[settings.xhair] || '#fff'); }
   $('cross').style.opacity = zoomed || !p.alive || p.drop ? 0 : 1;
   updateBRHud();
   hitT = Math.max(0, hitT - dt); $('hitm').style.opacity = hitT > 0 ? Math.min(1, hitT * 6) : 0;
@@ -191,7 +186,7 @@ function nextBanner() {
     const sm = document.createElement('small'); sm.textContent = 'New';
     d.append(sm, document.createTextNode(u)); el.append(document.createElement('br'), d);
   }
-  if (b.un.length > 3) { const d = document.createElement('div'); d.className = 'un'; d.textContent = `+${b.un.length - 3} more in the Armory`; el.append(document.createElement('br'), d); }
+  if (b.un.length > 3) { const d = document.createElement('div'); d.className = 'un'; d.textContent = `+${b.un.length - 3} more under Guns and Operator`; el.append(document.createElement('br'), d); }
   el.classList.add('show');
   if (b.big.startsWith('Level')) sfx.kill();
   setTimeout(() => { el.classList.remove('show'); setTimeout(nextBanner, 350); }, 2600);
@@ -203,15 +198,8 @@ export function fillLevelBar(barId, textId) {
   if (textId) $(textId).textContent = li.need ? `${li.into} / ${li.need} XP` : 'Max level';
   return li;
 }
-export function updateProfile() {
-  const lv = P.level(prog);
-  $('pLv').textContent = lv; $('pLv').setAttribute('aria-label', `Level ${lv}`);
-  $('pLvName').textContent = `Level ${lv}`;
-  fillLevelBar('pXpBar', 'pXp');
-  $('armNew').hidden = !prog.fresh; $('armNew').textContent = `${prog.fresh} new`;
-  setText('sLv', String(lv));
-}
-// the Armory changed the loadout: looks change now; in a match, weapons change when you next respawn
+export function updateProfile() { profileChanged(); }
+// the loadout or uniform changed in the menus: looks change now; in a match, weapons change when you next respawn
 export function loadoutChanged() {
   if (state === 'menu') { player.guns = gunsFor(player); player.ammo = player.guns.map(w => w.mag); player.weapon = 0; refreshVM(); }
   player.corpseSrc = null;
@@ -219,106 +207,105 @@ export function loadoutChanged() {
 }
 
 // ---------- minimap (every mode with opponents; the full map is battle royale only) ----------
-export const MM = { base: null, map: null, at: 0, S: 360, big: false };
+// The small one is centred on you and turns with you (or keeps north up: Settings); M opens the whole map.
+export const MM = { base: null, map: null, at: 0, big: false, w: 0, h: 0 };
 export function toggleBigMap(on = !MM.big) {
   on = on && oneLife() && state === 'playing';
   if (on === MM.big) return;
-  MM.big = on; MM.S = on ? 900 : 360; MM.base = null; MM.at = 0;
+  MM.big = on; MM.at = 0; MM.w = 0;
   if (on) mapCursorHome(); else MM.cur = null;
-  const el = $('minimap'); el.width = el.height = MM.S; el.classList.toggle('big', on);
-}
-function mmBase() {
-  const S = MM.S, c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d'), k = S / (2 * LIMIT);
-  g.fillStyle = '#262c30'; g.fillRect(0, 0, S, S); // tactical map: dark ground, buildings in greys by height
-  const list = boxes.filter(b => !b.dyn && b.max.y > 0.3 && (b.max.x - b.min.x) * (b.max.z - b.min.z) < LIMIT * LIMIT).sort((a, b) => a.max.y - b.max.y);
-  for (const b of list) {
-    const t = clamp(b.max.y / 9, 0, 1);
-    g.fillStyle = `rgb(${Math.round(72 + 78 * t)},${Math.round(80 + 76 * t)},${Math.round(86 + 74 * t)})`;
-    g.fillRect((b.min.x + LIMIT) * k, (b.min.z + LIMIT) * k, Math.max(1, (b.max.x - b.min.x) * k), Math.max(1, (b.max.z - b.min.z) * k));
-  }
-  MM.base = c; MM.map = currentMap;
+  $('minimap').classList.toggle('big', on); $('hud').classList.toggle('mapOpen', on);
 }
 function drawMinimap() {
-  const el = $('minimap'); el.hidden = !(oneLife() || (versus() && game !== 'aim')) || state === 'menu' || state === 'lobby';
-  if (MM.big && (el.hidden || state !== 'playing')) toggleBigMap(false);
-  if (el.hidden || now < MM.at) return;
-  MM.at = now + 0.1;
-  if (MM.map !== currentMap || !MM.base) mmBase();
-  const S = MM.S, g = el.getContext('2d'), k = S / (2 * LIMIT), X = x => (x + LIMIT) * k, u = MM.big ? 1.4 : 1; // u: marker size on the big map
-  g.clearRect(0, 0, S, S); g.drawImage(MM.base, 0, 0);
-  if (FLIGHT.on) {
-    g.setLineDash([10 * u, 8 * u]); g.strokeStyle = 'rgba(255,240,200,.8)'; g.lineWidth = 3 * u;
-    g.beginPath(); g.moveTo(X(FLIGHT.ax), X(FLIGHT.az)); g.lineTo(X(FLIGHT.bx), X(FLIGHT.bz)); g.stroke(); g.setLineDash([]);
-    const t = clamp(flightT(), 0, 1); g.fillStyle = '#c8955a';
-    g.beginPath(); g.arc(X(FLIGHT.ax + (FLIGHT.bx - FLIGHT.ax) * t), X(FLIGHT.az + (FLIGHT.bz - FLIGHT.az) * t), 7 * u, 0, Math.PI * 2); g.fill();
+  const el = $('minimap'), hide = !(oneLife() || (versus() && game !== 'aim')) || state === 'menu' || state === 'lobby';
+  if (el.hidden !== hide) { el.hidden = hide; $('mmBox').hidden = hide; MM.w = 0; }
+  if (MM.big && (hide || state !== 'playing')) toggleBigMap(false);
+  if (hide || now < MM.at) return;
+  MM.at = now + (MM.big ? 0.1 : Q.every > 1 ? 1 / 20 : 1 / 30);
+  if (!MM.w) { const r = Math.min(2, devicePixelRatio || 1); MM.w = el.width = Math.round((el.clientWidth || 204) * r); MM.h = el.height = Math.round((el.clientHeight || 182) * r); MM.r = r; }
+  if (MM.map !== currentMap || !MM.base) { MM.base = drawMap(); MM.map = currentMap; }
+  const g = el.getContext('2d'), me = !player.alive && spec.who ? spec.who : player, W = MM.w, H = MM.h, big = MM.big, u = MM.r * (big ? 1.25 : 0.85); // u: marker size
+  // P: where a point of the map goes on this canvas; turn: how far the picture is turned; k: canvas pixels a metre
+  const span = LIMIT > 45 ? 62 : 40, k = big ? W / (2 * LIMIT) : W / span, turn = !big && settings.mmTurn !== false ? me.yaw : 0, cx = W / 2, cy = big ? H / 2 : turn || settings.mmTurn !== false ? H * 0.6 : H / 2;
+  const ox = big ? 0 : me.pos.x, oz = big ? 0 : me.pos.z, sn = Math.sin(turn), cs = Math.cos(turn), P = (x, z) => { const a = (x - ox) * k, b = (z - oz) * k; return [cx + a * cs - b * sn, cy + a * sn + b * cs]; };
+  // things you're heading for stay on the small map's edge when they're off it
+  const pin = (x, z, m) => { const [a, b] = P(x, z); if (big) return [a, b]; const s = Math.max(1, Math.abs(a - cx) / (W / 2 - m), b > cy ? (b - cy) / (H - cy - m) : (cy - b) / (cy - m)); return [cx + (a - cx) / s, cy + (b - cy) / s]; };
+  const dot = (x, y, r, fill) => { g.fillStyle = fill; g.strokeStyle = 'rgba(6,10,14,.9)'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(x, y, r * u, 0, 7); g.fill(); g.stroke(); };
+  const line = (a, b, c, w, dash) => { g.setLineDash(dash.map(d => d * u)); g.strokeStyle = c; g.lineWidth = w * u; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); g.setLineDash([]); };
+  const arrow = (e, s, fill) => { const [x, y] = P(e.pos.x, e.pos.z); g.save(); g.translate(x, y); g.rotate(turn - (e.yaw || 0)); g.scale(s * u, s * u); g.fillStyle = fill; g.strokeStyle = 'rgba(6,10,14,.9)'; g.lineWidth = 1.6; g.lineJoin = 'round'; g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5.5); g.lineTo(0, 2.6); g.lineTo(-5, 5.5); g.closePath(); g.stroke(); g.fill(); g.restore(); };
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+  g.save(); g.translate(cx, cy); g.rotate(turn); g.scale(k / MM.base.k, k / MM.base.k); g.drawImage(MM.base, -MM.base.at(ox), -MM.base.at(oz)); g.restore();
+  if (!big && me === player && player.alive) { // what you can see from here: a fan ahead of you
+    const [x, y] = P(me.pos.x, me.pos.z), a = -Math.PI / 2 + turn - me.yaw, r = H * 0.75, f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, 'rgba(190,225,250,.34)'); f.addColorStop(1, 'rgba(190,225,250,0)');
+    g.fillStyle = f; g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a - 0.6, a + 0.6); g.fill();
   }
-  g.fillStyle = '#ffc83d';
-  if (oneLife()) for (const c of CH.list) if (!c.open && !c.supply && Math.hypot(c.x - player.pos.x, c.z - player.pos.z) < 45) g.fillRect(X(c.x) - 3 * u, X(c.z) - 3 * u, 6 * u, 6 * u);
+  if (FLIGHT.on) {
+    line(P(FLIGHT.ax, FLIGHT.az), P(FLIGHT.bx, FLIGHT.bz), 'rgba(235,244,250,.8)', 2, [8, 6]);
+    const t = clamp(flightT(), 0, 1); dot(...P(FLIGHT.ax + (FLIGHT.bx - FLIGHT.ax) * t, FLIGHT.az + (FLIGHT.bz - FLIGHT.az) * t), 6, '#c8d6e0');
+  }
+  if (oneLife()) for (const c of CH.list) if (!c.open && !c.supply && Math.hypot(c.x - player.pos.x, c.z - player.pos.z) < 45) { const [x, y] = P(c.x, c.z), s = 3.2 * u; g.fillStyle = '#ffc561'; g.strokeStyle = 'rgba(6,10,14,.9)'; g.lineWidth = u; g.fillRect(x - s, y - s * 0.75, s * 2, s * 1.5); g.strokeRect(x - s, y - s * 0.75, s * 2, s * 1.5); }
   const sd = supplyStatus();
   if (sd) { // the supply drop: the plane's route while it's on the way, a ring where it lands, and a label
-    const sx = X(sd.x), sz = X(sd.z);
     if (SUPPLY.state !== 'done') {
-      g.setLineDash([8 * u, 8 * u]); g.strokeStyle = 'rgba(255,154,60,.7)'; g.lineWidth = 2 * u;
-      g.beginPath(); g.moveTo(X(SUPPLY.ax), X(SUPPLY.az)); g.lineTo(X(SUPPLY.bx), X(SUPPLY.bz)); g.stroke(); g.setLineDash([]);
-      if (SUPPLY.state === 'fly') {
-        const t = clamp((now - SUPPLY.at) / SUPPLY.dur, 0, 1); g.fillStyle = '#ff9a3c';
-        g.beginPath(); g.arc(X(SUPPLY.ax + (SUPPLY.bx - SUPPLY.ax) * t), X(SUPPLY.az + (SUPPLY.bz - SUPPLY.az) * t), 6 * u, 0, Math.PI * 2); g.fill();
-      }
+      line(P(SUPPLY.ax, SUPPLY.az), P(SUPPLY.bx, SUPPLY.bz), 'rgba(255,157,60,.7)', 1.6, [6, 6]);
+      if (SUPPLY.state === 'fly') { const t = clamp((now - SUPPLY.at) / SUPPLY.dur, 0, 1); dot(...P(SUPPLY.ax + (SUPPLY.bx - SUPPLY.ax) * t, SUPPLY.az + (SUPPLY.bz - SUPPLY.az) * t), 5, '#ff9d3c'); }
     }
-    const ring = (sd.landed ? 13 : 13 + 5 * Math.sin(now * 6)) * u; // it pulses until it lands
-    g.strokeStyle = '#ff7a1a'; g.lineWidth = 3 * u; g.beginPath(); g.arc(sx, sz, ring, 0, Math.PI * 2); g.stroke();
-    g.fillStyle = '#ff7a1a'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u;
-    g.fillRect(sx - 6 * u, sz - 6 * u, 12 * u, 12 * u); g.strokeRect(sx - 6 * u, sz - 6 * u, 12 * u, 12 * u);
-    const es = Math.ceil(sd.eta), eta = `${Math.floor(es / 60)}:${String(es % 60).padStart(2, '0')}`;
-    const text = MM.big ? `Supply drop · ${sd.landed ? 'landed' : 'lands in ' + eta}` : sd.landed ? 'Supply drop' : `Drop ${eta}`;
-    const fs = MM.big ? 22 : 24; g.font = `700 ${fs}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'bottom';
-    const w = g.measureText(text).width, tx = clamp(sx, w / 2 + 4, S - w / 2 - 4);
-    let ty = sz - ring - 4 * u; if (ty - fs < 2) { g.textBaseline = 'top'; ty = sz + ring + 4 * u; }
-    g.lineWidth = 5; g.strokeStyle = '#1b1208'; g.lineJoin = 'round'; g.strokeText(text, tx, ty); g.fillStyle = '#ffb066'; g.fillText(text, tx, ty);
+    const [x, y] = pin(sd.x, sd.z, 14 * u), ring = (sd.landed ? 10 : 10 + 4 * Math.sin(now * 6)) * u; // it pulses until it lands
+    g.strokeStyle = '#ff9d3c'; g.lineWidth = 2 * u; g.beginPath(); g.arc(x, y, ring, 0, 7); g.stroke();
+    g.fillStyle = '#ff9d3c'; g.fillRect(x - 4 * u, y - 4 * u, 8 * u, 8 * u);
+    if (big) { const es = Math.ceil(sd.eta); label(g, `Supply drop \u00b7 ${sd.landed ? 'landed' : `lands in ${Math.floor(es / 60)}:${String(es % 60).padStart(2, '0')}`}`, x, y - ring - 8 * u, 13 * u, '#ffc98a', W); }
   }
   if (storm.on) {
-    g.fillStyle = 'rgba(150,60,220,.45)'; g.beginPath(); g.rect(0, 0, S, S); g.arc(X(storm.x), X(storm.z), Math.max(0, storm.r * k), 0, Math.PI * 2, true); g.fill('evenodd');
-    g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2 * u; g.beginPath(); g.arc(X(storm.tx), X(storm.tz), Math.max(0, storm.tr * k), 0, Math.PI * 2); g.stroke();
+    const [x, y] = P(storm.x, storm.z), [tx, ty] = P(storm.tx, storm.tz);
+    g.fillStyle = 'rgba(120,70,210,.4)'; g.beginPath(); g.rect(0, 0, W, H); { const r = Math.max(0, storm.r * k); g.moveTo(x + r, y); g.arc(x, y, r, 0, Math.PI * 2); } g.fill('evenodd');
+    g.strokeStyle = 'rgba(200,170,255,.9)'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(x, y, Math.max(0, storm.r * k), 0, 7); g.stroke();
+    g.strokeStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(tx, ty, Math.max(0, storm.tr * k), 0, 7); g.stroke();
   }
-  for (const v of VEH) { // vehicles: a little red body, darker when someone's in it
-    g.save(); g.translate(X(v.x), X(v.z)); g.rotate(-v.yaw);
-    g.fillStyle = v.driver ? '#8a2a1e' : '#d6402c'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u;
-    g.fillRect(-5 * u, -7 * u, 10 * u, 14 * u); g.strokeRect(-5 * u, -7 * u, 10 * u, 14 * u);
-    g.fillStyle = '#1b1208'; g.fillRect(-6.5 * u, 2 * u, 2.5 * u, 5 * u); g.fillRect(4 * u, 2 * u, 2.5 * u, 5 * u);
-    g.restore();
+  for (const v of VEH) { // vehicles: a little body, darker when someone's in it
+    const [x, y] = P(v.x, v.z); g.save(); g.translate(x, y); g.rotate(turn - v.yaw); g.fillStyle = v.driver ? '#8a5a2a' : '#e8c28a'; g.strokeStyle = 'rgba(6,10,14,.9)'; g.lineWidth = 1.5 * u;
+    g.beginPath(); g.roundRect(-3.6 * u, -5.5 * u, 7.2 * u, 11 * u, 2 * u); g.fill(); g.stroke(); g.fillStyle = 'rgba(6,10,14,.75)'; g.fillRect(-2.4 * u, -3 * u, 4.8 * u, 2.2 * u); g.restore();
   }
-  drawPings(g, X, u);
   if (domOn()) for (const f of DOM.flags) { // Domination flags: a letter in the holder's colour
-    const fx = X(f.x), fz = X(f.z);
-    g.fillStyle = f.own < 0 ? '#d9d2c2' : TEAM_COLORS[f.own]; g.strokeStyle = '#1b1208'; g.lineWidth = 3 * u;
-    g.beginPath(); g.arc(fx, fz, 15 * u, 0, Math.PI * 2); g.fill(); g.stroke();
-    g.fillStyle = '#1b1208'; g.font = `900 ${20 * u}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.name, fx, fz + 1);
+    const [x, y] = pin(f.x, f.z, 10 * u); dot(x, y, 8, f.own < 0 ? '#e9eef2' : f.own === (player.team | 0) ? '#6cc0ff' : '#ff5a4d');
+    g.fillStyle = '#0b1116'; g.font = `600 ${11 * u}px Saira, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(f.name, x, y + 0.7 * u);
   }
-  if (!oneLife()) for (const e of ents) { // teammates in green; enemies as red dots when they fire, or all of them under a Spud Scan
+  drawPings(g, P, pin, u);
+  if (!oneLife()) for (const e of ents) { // teammates in blue; enemies as red dots when they fire, or all of them under a Spud Scan
     if (e === player || e.zombie || !isUp(e) || e.drop) continue;
-    const mate = sameTeam(e, player);
-    if (!mate && !redDot(e)) continue;
-    g.fillStyle = mate ? '#5fd068' : '#ff3b2f'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u;
-    g.beginPath(); g.arc(X(e.pos.x), X(e.pos.z), (mate ? 6 : 7) * u, 0, Math.PI * 2); g.fill(); g.stroke();
+    if (sameTeam(e, player)) arrow(e, 0.82, '#6cc0ff'); else if (redDot(e)) dot(...P(e.pos.x, e.pos.z), 4, '#ff4b3e');
   }
   if (scanOn() && !oneLife()) { // the scan's sweep
-    const a = (now * 2.2) % (Math.PI * 2); g.strokeStyle = 'rgba(255,90,60,.55)'; g.lineWidth = 3 * u;
-    g.beginPath(); g.moveTo(S / 2, S / 2); g.lineTo(S / 2 + Math.cos(a) * S * 0.75, S / 2 + Math.sin(a) * S * 0.75); g.stroke();
+    const a = (now * 2.2) % (Math.PI * 2), R = W; g.strokeStyle = 'rgba(255,100,80,.6)'; g.lineWidth = 2 * u; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); g.stroke();
   }
-  for (const e of squadmates()) { // your squad
-    g.fillStyle = e === spec.who ? '#fff6e0' : '#5fd068'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u;
-    g.beginPath(); g.arc(X(e.pos.x), X(e.pos.z), 5 * u, 0, Math.PI * 2); g.fill(); g.stroke();
+  for (const e of squadmates()) if (e !== me) { const [x, y] = pin(e.pos.x, e.pos.z, 8 * u); dot(x, y, 4, e.knock ? '#ff9d3c' : '#7fd464'); }
+  if (me.alive || me !== player) arrow(me, 1.05, '#ffffff');
+  if (!big) { const L = 1e4, [x, y] = pin(ox, oz - L, 9 * u); label(g, 'N', x, y + 4.5 * u, 11 * u, '#dff0fb', W); }
+}
+function label(g, t, x, y, px, fill, W) { g.font = `600 ${px}px Saira, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const w = g.measureText(t).width / 2 + 4; x = clamp(x, w, W - w); g.lineJoin = 'round'; g.lineWidth = px * 0.28; g.strokeStyle = 'rgba(6,10,14,.85)'; g.strokeText(t, x, y); g.fillStyle = fill; g.fillText(t, x, y); }
+// ---------- compass: which way you face, with north at 0 ----------
+let cpKey = '', cpW = 0, cpH = 0; addEventListener('resize', () => { cpKey = ''; cpW = 0; MM.w = 0; });
+function drawCompass() {
+  const el = $('compass'), on = settings.compass !== false && state !== 'menu' && !MM.big, me = !player.alive && spec.who ? spec.who : player; el.hidden = !on; if (!on) return;
+  const h = ((-me.yaw * 180 / Math.PI) % 360 + 360) % 360, key = h.toFixed(1); if (key === cpKey) return; cpKey = key;
+  const r = Math.min(2, devicePixelRatio || 1); if (!cpW) { cpW = el.width = Math.round(el.clientWidth * r); cpH = el.height = Math.round(el.clientHeight * r); if (!cpW) { cpKey = ''; return; } }
+  const g = el.getContext('2d'), W = cpW, H = cpH, k = W / 130; g.clearRect(0, 0, W, H); g.textAlign = 'center'; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 3 * r;
+  for (let d = Math.ceil((h - 65) / 5) * 5; d <= h + 65; d += 5) {
+    const x = W / 2 + (d - h) * k, a = (d + 720) % 360, big = a % 45 === 0, mid = a % 15 === 0; g.globalAlpha = Math.max(0, 1 - Math.pow(Math.abs(d - h) / 65, 3));
+    g.fillStyle = '#fff'; g.fillRect(x - r / 2, H * 0.72, r, H * (mid ? 0.2 : 0.11));
+    if (big) { g.font = `600 ${H * 0.5}px Saira, sans-serif`; g.fillText(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][a / 45], x, H * 0.55); } else if (mid) { g.font = `400 ${H * 0.36}px Saira, sans-serif`; g.fillStyle = '#d3dfe7'; g.fillText(a, x, H * 0.52); }
   }
-  if (player.alive) {
-    const px = X(player.pos.x), pz = X(player.pos.z), fx = -Math.sin(player.yaw), fz = -Math.cos(player.yaw);
-    const a = 11 * u, b = 6 * u, w = 7 * u;
-    g.fillStyle = '#fff6e0'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u; g.beginPath();
-    g.moveTo(px + fx * a, pz + fz * a); g.lineTo(px - fx * b - fz * w, pz - fz * b + fx * w); g.lineTo(px - fx * b + fz * w, pz - fz * b - fx * w); g.closePath(); g.stroke(); g.fill();
-  }
+  g.globalAlpha = 1; g.fillStyle = '#ffd564'; g.beginPath(); g.moveTo(W / 2 - 4 * r, H); g.lineTo(W / 2 + 4 * r, H); g.lineTo(W / 2, H * 0.8); g.fill();
 }
 // the prompt under the crosshair, the heals you carry, the heal bar and the minimap
 const _lv = new V3(), _lf = new V3();
+// "E · Open chest": the key as a chip, then what it does. On a phone there's no key to press, only the button
+function setPrompt(s) {
+  $('prompt').hidden = !s; if (txtCache.get('prompt') === s) return; txtCache.set('prompt', s);
+  const i = s.indexOf(' \u00b7 '), k = i > 0 ? s.slice(0, i) : '', hold = k.startsWith('Hold '), el = $('prompt'); el.textContent = '';
+  if (!k || k === 'Slots full') { el.textContent = s; return; }
+  if (hold) el.append('Hold '); if (!touchUI()) { const b = document.createElement('span'); b.className = 'key'; b.textContent = hold ? k.slice(5) : k; el.append(b); }
+  el.append(hold && touchUI() ? 'Use: ' + s.slice(i + 3) : s.slice(i + 3));
+}
 function lookedAtGun() {
   camera.getWorldDirection(_lf);
   let best = null, bs = Infinity;
@@ -367,7 +354,7 @@ function updateBRHud() {
       if (it) s = knifeFull(p) ? `Slots full · hold a gun to swap for ${lootName(it)}` : `${ku} · ${p.guns.length < MAX_SLOTS ? 'Pick up' : 'Swap for'} ${lootName(it)}`;
     }
   }
-  setText('prompt', s); $('prompt').hidden = !s; $('prompt').classList.toggle('low', !!(br && p.drop)); // clear of the blimp
+  setPrompt(s); $('prompt').classList.toggle('low', !!(br && p.drop)); // clear of the blimp
   // the gun under your crosshair, up to 15 m away: its rarity, name and what it does
   const lk = br && !p.drop ? lookedAtGun() : null, tag = $('lookTag');
   tag.hidden = !lk;
@@ -378,9 +365,9 @@ function updateBRHud() {
     setText('lookStats', `${Math.round(W.dmg * R.dmg)} dmg${W.pellets > 1 ? ' × ' + W.pellets : ''} · ${W.mag} mag · ${(W.reload * R.reload).toFixed(1)}s reload`);
   }
   const hl = shown().heals; $('heals').hidden = !oneLife() || !hl;
-  if (oneLife() && hl) setText('heals', `${keyName(binds.bandage)} · ${hl.bandage | 0} bandage${hl.bandage === 1 ? '' : 's'} · ${keyName(binds.medkit)} · ${hl.medkit | 0} medkit${hl.medkit === 1 ? '' : 's'}`);
+  if (oneLife() && hl) { const k = `${hl.bandage | 0}|${hl.medkit | 0}`; if (txtCache.get('heals') !== k) { txtCache.set('heals', k); $('heals').innerHTML = ['bandage', 'medkit'].map(q => `<span class="${hl[q] ? '' : 'off'}" aria-label="${HEALS[q].name}">${ic(q)}${hl[q] | 0}</span>`).join(''); } }
   // the bar under the crosshair: your heal or revive, going down, or the squadmate you're watching
   const act = state === 'playing' ? actionOf(!p.alive && spec.who ? spec.who : p) : null; $('useBar').hidden = !act;
   if (act) { setText('useName', act.name); $('useFill').style.width = (100 * clamp(act.k, 0, 1)).toFixed(1) + '%'; $('useBar').classList.toggle('down', !!act.down); }
-  drawMinimap();
+  drawMinimap(); drawCompass();
 }

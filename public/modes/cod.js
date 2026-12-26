@@ -2,6 +2,8 @@
 // medals, perks' effects, red dots on the minimap, and the Domination mode. game.js calls in from the match flow.
 import * as THREE from 'three';
 import { sfx } from '../audio.js';
+import { ic } from '../icons.js';
+import { touchUI } from '../touch.js';
 import { DOM as DOMC, STREAKS, TEAM_COLORS, WEAPONS, keyName } from '../config.js';
 import { gainXP, setText, toast, updateScoreTop } from '../hud.js';
 import { botHost, checkWinOnline, net, netEvent, num, r2 } from '../netsync.js';
@@ -264,12 +266,11 @@ export function updateCodHud() {
     const key = [player.streak, KS.ready.join(), binds.streak, perk(player, 'rush')].join('|');
     if (sh.dataset.k !== key) {
       sh.dataset.k = key; sh.textContent = '';
-      for (const s of STREAKS) {
-        const need = streakNeed(s), row = document.createElement('div'), ready = KS.ready.includes(s.id);
-        row.className = 'ks' + (ready ? ' ready' : player.streak >= need ? ' used' : '');
-        const n = document.createElement('b'); n.textContent = s.name;
-        const c = document.createElement('small'); c.textContent = ready ? `${keyName(binds.streak)} to use` : `${Math.min(player.streak, need)}/${need}`;
-        row.append(n, c); sh.append(row);
+      // the costliest on top; a tick for each kill it takes. The next one to use says which key (or that it's ready)
+      for (const s of [...STREAKS].reverse()) {
+        const need = streakNeed(s), ready = KS.ready.includes(s.id), row = document.createElement('div'); row.className = 'ks' + (ready ? ' ready' : ''); row.title = s.name;
+        row.innerHTML = (KS.ready[0] === s.id ? `<em>${touchUI() ? '' : `<span class="key">${keyName(binds.streak)}</span>`}${s.name}</em>` : '') + ic(s.id) + `<span class="tk">${Array.from({ length: need }, (_, i) => `<i class="${ready || i < player.streak ? 'f' : ''}"></i>`).join('')}</span>`;
+        sh.append(row);
       }
     }
   }
@@ -283,8 +284,8 @@ export function updateCodHud() {
     if (dh.children.length !== DOM.flags.length) { dh.textContent = ''; for (const f of DOM.flags) { const d = document.createElement('div'); d.className = 'flag'; const i = document.createElement('i'); const b = document.createElement('b'); b.textContent = f.name; d.append(i, b); dh.append(d); } }
     DOM.flags.forEach((f, i) => {
       const d = dh.children[i], own = f.own, me = player.team | 0;
-      d.style.setProperty('--own', own < 0 ? '#d9d2c2' : TEAM_COLORS[own]);
-      d.style.setProperty('--cap', TEAM_COLORS[f.v < 0 ? 0 : 1]); d.style.setProperty('--k', String(Math.abs(f.v)));
+      d.style.setProperty('--own', own < 0 ? '#eef2f5' : own === me ? '#59b4f8' : '#f2574a');
+      d.style.setProperty('--cap', (f.v < 0 ? 0 : 1) === me ? '#59b4f8' : '#f2574a'); d.style.setProperty('--k', String(Math.abs(f.v)));
       d.classList.toggle('mine', own === me); d.classList.toggle('theirs', own >= 0 && own !== me);
     });
     const here = DOM.flags.find(f => player.alive && inZone(player, f));

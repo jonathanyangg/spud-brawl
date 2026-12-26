@@ -115,15 +115,15 @@ export function updatePings() {
   }
 }
 // on the map: a diamond for each ping (red for an enemy), and the cursor while the full map is open
-export function drawPings(g, X, u) {
+export function drawPings(g, P, pin, u) {
   for (const p of pings.values()) {
-    const x = X(p.x), z = X(p.z), s = 6 * u;
-    g.fillStyle = p.enemy ? '#ff5a4a' : '#ffd23f'; g.strokeStyle = '#1b1208'; g.lineWidth = 2 * u;
+    const [x, z] = pin(p.x, p.z, 8 * u), s = 5 * u;
+    g.fillStyle = p.enemy ? '#ff5a4a' : '#ffd564'; g.strokeStyle = '#0b1116'; g.lineWidth = 2 * u;
     g.beginPath(); g.moveTo(x, z - s); g.lineTo(x + s, z); g.lineTo(x, z + s); g.lineTo(x - s, z); g.closePath(); g.fill(); g.stroke();
   }
   if (MM.big && MM.cur) {
-    const x = X(MM.cur.x), z = X(MM.cur.z), s = 10 * u;
-    g.strokeStyle = '#fff6e0'; g.lineWidth = 2 * u; g.beginPath();
+    const [x, z] = P(MM.cur.x, MM.cur.z), s = 10 * u;
+    g.strokeStyle = '#f1f5f8'; g.lineWidth = 2 * u; g.beginPath();
     g.moveTo(x - s, z); g.lineTo(x - s / 3, z); g.moveTo(x + s / 3, z); g.lineTo(x + s, z);
     g.moveTo(x, z - s); g.lineTo(x, z - s / 3); g.moveTo(x, z + s / 3); g.lineTo(x, z + s); g.stroke();
   }
