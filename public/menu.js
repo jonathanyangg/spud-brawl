@@ -8,6 +8,7 @@ import { setText } from './hud.js';
 import { cleanRoom, net, netSend, sendLock } from './netsync.js';
 import { $, clamp } from './util.js';
 import { MAPS } from './world.js';
+import { botOptions, recommendedBots } from './maps.js';
 import {
   alliesOn, beginMatch, deathToLobby, maxTeams, mode, oneLife, playAgain, player, plWorks, requestLock,
   saveSettings, setState, settings, SQUAD_NAMES, startGame, state, toMenu
@@ -138,6 +139,16 @@ export function applyInvite() {
 
 // the wiring: game.js calls this once its own state is set up
 export function initMenu() {
+  // Prepare a solo match before the menu warms the world. Starting still
+  // requires a user gesture for audio and pointer lock. Room invites win.
+  const url = new URL(location.href);
+  if (url.searchParams.get('map') === 'alcatraz' && !roomFromLink()) {
+    const saved = settings.botChoices?.rock;
+    Object.assign(settings, { mode: 'bots', game: 'br', map: 'rock', sq: 1,
+      bots: botOptions('rock', 'br').includes(saved) ? saved : recommendedBots('rock', 'br') });
+    url.searchParams.delete('map');
+    history.replaceState(history.state, '', url);
+  }
   if (settings.mode !== 'online') settings.mode = 'bots';
   initFront();
   $('lobbyBtn').addEventListener('click', () => { if (mode === 'online') { net.ready = false; enterLobby(); } });

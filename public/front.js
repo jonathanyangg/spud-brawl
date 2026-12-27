@@ -16,7 +16,7 @@ import { loadoutChanged } from './hud.js';
 import { cleanRoom, net, netSend } from './netsync.js';
 import { $, clamp } from './util.js';
 import { passScreen, passUnlock, plateFor, toClaim, turnWorn, wornRows } from './passview.js';
-import { botOptions, recommendedBots, suggestedTeams } from './maps.js';
+import { BR_ONLY, botOptions, recommendedBots, suggestedTeams } from './maps.js';
 import { currentMap, mapFor, MAPS } from './world.js';
 import { copyInvite, freshCode, GAME_HELP, joinCode, lobbyGroups, lobbyStatus, renderLobbyUI, roomInfo, roomList } from './menu.js';
 import { actionFor, applyQuality, binds, cfg, game, maxTeams, player, prog, saveSettings, settings, squadsOn, startGame, state, teamsOn, toMenu } from './game.js';
@@ -51,6 +51,9 @@ function setup() {
   const c = lobby ? { ...cfg(), pub: net.pub !== false } : settings;
   function put(key, value) {
     const patch = { [key]: value };
+    // Picking an island is an explicit request to switch modes. Send both
+    // fields together so a room never sees an invalid game/map pair.
+    if (key === 'map' && BR_ONLY.includes(value)) patch.game = 'br';
     const nextGame = patch.game || g, nextMap = mapFor(nextGame, patch.map || map);
     if (map !== nextMap || g !== nextGame) {
       // Keep manual picks local to that map. A lobby always starts a new map
@@ -70,6 +73,8 @@ function setup() {
   return { g, map, c, online, put };
 }
 const mapsFor = g => Object.keys(MAPS).filter(k => mapFor(g, k) === k), gamesFor = online => Object.keys(GAMES).filter(k => !(k === 'aim' && online) && !(k === EVENT.game && !eventOn()));
+// Arrows cycle compatible maps. The full picker also offers one-click mode switches.
+const pickerMaps = ['rock', 'island', ...Object.keys(MAPS).filter(k => !BR_ONLY.includes(k))];
 const MAP_HELP = { depot: 'Rail depot with sheds and long roofs.', yard: 'Walled market square and tall houses.', dunes: 'Desert outpost with open ground.', frost: 'Frozen base with icy lanes.', stack: 'Tight container yard. Close and fast.', highrise: 'Rooftops with a long drop between.', drydock: 'A ship under repair, open cargo hold and crane walks.', island: 'Open fields and six landing zones.', rock: 'Prison island. Cell blocks, cliffs and docks.' };
 const DIFF_HELP = { easy: 'Slow to react, soft hits.', normal: 'A fair fight.', hard: 'Quick, accurate and pushing you.' };
 // [setting, label, choices, value, what it does]
@@ -112,6 +117,8 @@ function flys() { // the lists of game types and maps
   const hint = k => S.g === 'br' && S.c.sq > 1 ? suggestedTeams(S.c.sq, k) + ' squads' : recommendedBots(k, S.g) + ' bots';
   const fly = (p, list, on, name, help) => `<div class="col fly">${list.map(k => {
     const selected = k === on ? dot : '';
+    if (p === 'p_' && S.g !== 'br' && BR_ONLY.includes(k))
+      return row(p + k, name[k], val(GAMES.br), 'Switch to Battle Royale. ' + help[k]);
     if (p === 'p_' && showBots) {
       const count = hint(k);
       return row(p + k, name[k], val(count + (selected ? '<span class="chosenMap">' + dot + '</span>' : '')), help[k] + ' Recommended · ' + count);
@@ -119,7 +126,7 @@ function flys() { // the lists of game types and maps
     const badge = k === EVENT.game && p === 'm_' ? ' <b class="new">Event</b>' : '';
     return row(p + k, name[k] + badge, selected, help[k]);
   }).join('')}</div>`;
-  return sub === 'mode' ? fly('m_', gamesFor(S.online), S.g, GAMES, GAME_HELP) : sub === 'map' ? fly('p_', mapsFor(S.g), S.map, MAPS, MAP_HELP) : '';
+  return sub === 'mode' ? fly('m_', gamesFor(S.online), S.g, GAMES, GAME_HELP) : sub === 'map' ? fly('p_', pickerMaps, S.map, MAPS, MAP_HELP) : '';
 }
 const step = (list, v, d) => list[(Math.max(0, list.indexOf(v)) + d + list.length) % list.length];
 // left and right on one of those rows; false: not one of them
@@ -145,7 +152,13 @@ export function fix() {
 const mapPic = m => `/ui/map-${m}.v${m === 'rock' ? 2 : 1}.webp`, playMap = S => (S.g === EVENT.game ? EVENT.map : S.map);
 const card = (S, can = true) => `<button type="button" id="card" ${can && S.g !== EVENT.game ? 'data-f="card"' : ''}><span class="ph" style="background-image:url(${mapPic(playMap(S))})"></span><span class="ov">${MAPS[playMap(S)]}</span><span class="cp"><span>${GAMES[S.g]}</span>${can && S.g !== EVENT.game ? `${key('M')}Change` : ''}</span></button>`;
 function peek(id) { // looking down the lists changes the picture
-  const c = qs('#card'); if (!c) return; if (id.startsWith('p_')) { qs('.ph', c).style.backgroundImage = `url(${mapPic(id.slice(2))})`; qs('.ov', c).textContent = MAPS[id.slice(2)]; } else if (id.startsWith('m_')) qs('.cp span', c).textContent = GAMES[id.slice(2)];
+  const c = qs('#card'); if (!c) return;
+  if (id.startsWith('p_')) {
+    const map = id.slice(2);
+    qs('.ph', c).style.backgroundImage = `url(${mapPic(map)})`;
+    qs('.ov', c).textContent = MAPS[map];
+    qs('.cp span', c).textContent = GAMES[BR_ONLY.includes(map) ? 'br' : setup().g];
+  } else if (id.startsWith('m_')) qs('.cp span', c).textContent = GAMES[id.slice(2)];
 }
 
 const V = {};

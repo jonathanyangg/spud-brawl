@@ -163,10 +163,13 @@ test('a player can pick Alcatraz from the BR menu and start a real drop', { skip
   await page.goto(origin);
   await page.waitForFunction(() => window.__spud?.state === 'menu');
   await page.click('[data-f="map"]');
-  assert.equal(await page.locator('[data-f="p_rock"], [data-f="p_island"]').count(), 0);
-  await page.click('[data-f="p_depot"]');
-  await page.click('[data-f="mode"]');
-  await page.click('[data-f="m_br"]');
+  const island = page.locator('[data-f="p_rock"]');
+  assert.match(await island.innerText(), /Battle Royale/);
+  await island.hover();
+  assert.equal(await page.textContent('#card .cp span'), GAMES.br);
+  await island.click();
+  assert.equal(await page.textContent('[data-f="mode"] .v'), GAMES.br);
+  assert.equal(await page.textContent('#card .ov'), MAPS.rock);
   await page.click('[data-f="map"]');
   assert.equal(await page.locator('[data-f="p_island"]').count(), 1);
   assert.match(await page.locator('[data-f="p_rock"] .v').innerText(), /19 bots/);
@@ -253,5 +256,34 @@ test('a player can pick Alcatraz from the BR menu and start a real drop', { skip
     return { botFirst, uphill, downhill: player.pos.y, grounded: player.onGround };
   });
   assert.deepEqual(play, { botFirst: true, uphill: 9, downhill: 0, grounded: true });
+  assert.deepEqual(errors, []);
+});
+
+test('the shared Alcatraz link prepares a playable solo match even after an online session', { skip: !chromium }, async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ reducedMotion: 'reduce', viewport: { width: 800, height: 500 } });
+  if (!await page.evaluate(() => !!document.createElement('canvas').getContext('webgl2')))
+    return t.skip('WebGL 2 unavailable in this browser');
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.addInitScript(() => localStorage.setItem('spudbrawl', JSON.stringify({
+    mode: 'online', game: 'tdm', map: 'yard', bots: 0, sq: 4, quality: 'performance', music: false,
+  })));
+  await page.goto(origin + '/?map=alcatraz&keep=1');
+  await page.waitForSelector('#playBtn');
+  assert.equal(new URL(page.url()).search, '?keep=1');
+  assert.match(await page.textContent('#playBtn'), /Battle Royale on Alcatraz/);
+  await page.click('#playBtn');
+  const landed = await page.evaluate(async () => {
+    const s = window.__spud;
+    const { currentMap } = await import('/world.js');
+    const bots = s.ents.filter(e => e.ai).length;
+    const start = [currentMap, s.game, s.settings.mode, s.settings.sq, bots, s.state, s.player.drop?.stage];
+    // Advance the real match through automatic ejection and descent.
+    for (let n = 0; n < 100 && s.player.drop; n++) s.step(10, false);
+    return [start, !s.player.drop, Number.isFinite(s.player.pos.y)];
+  });
+  assert.deepEqual(landed, [['rock', 'br', 'bots', 1, 19, 'playing', 'ride'], true, true]);
   assert.deepEqual(errors, []);
 });
