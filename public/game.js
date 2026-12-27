@@ -48,7 +48,7 @@ import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlay
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
-import { sil } from './icons.js';
+import { ic, sil } from './icons.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
@@ -85,6 +85,7 @@ if (settings.binds && typeof settings.binds === 'object') {
     if (sb.mute === 'KeyM') delete sb.mute;
   }
   for (const k in DEFAULT_BINDS) if (validCode(sb[k])) binds[k] = sb[k];
+  if (!sb.dropItem && Object.entries(binds).some(([k, c]) => k !== 'dropItem' && c === binds.dropItem)) binds.dropItem = 'KeyH'; // F is already one of your own keys
 }
 settings.bindsV = 2;
 
@@ -1230,6 +1231,7 @@ function showTip(g, ev) {
 }
 function moveTip(ev) { const t = $('invTip'); t.style.left = Math.min(innerWidth - t.offsetWidth - 8, ev.clientX + 14) + 'px'; t.style.top = Math.max(4, Math.min(innerHeight - t.offsetHeight - 8, ev.clientY + 14)) + 'px'; }
 function updateInv() {
+  drawDropBar();
   if (!invOpen) return;
   if (state !== 'playing' || !player.alive || !oneLife()) { closeInv(false); return; }
   if (invDrag < 0 && invSig() !== invKey) renderInv();
@@ -1361,8 +1363,10 @@ export function spillItems(key, list, x, y, z) {
 function dropItems(e, list) {
   if (!list.length) return;
   const x = r2(e.pos.x), y = r2(e.pos.y), z = r2(e.pos.z);
-  if (mode === 'online') { spillItems(net.myPeer + ':' + (net.seq + 1), list, x, y, z); netEvent('dp', x, y, z, ...encItems(list)); }
-  else spillItems('l' + ++CH.seq, list, x, y, z);
+  const id = mode === 'online' ? net.myPeer + ':' + (net.seq + 1) : 'l' + ++CH.seq;
+  spillItems(id, list, x, y, z);
+  if (mode === 'online') netEvent('dp', x, y, z, ...encItems(list));
+  list.forEach((_, k) => { const it = CH.byId.get(id + ':' + k); if (it) it.left = e; }); // yours to leave there: see autoPickup
 }
 // battle royale: put some of what you carry at your feet: a pack of ammo (or what's left of one), a heal or a frag
 function dropStuff(e, kind, type) {
@@ -1372,8 +1376,33 @@ function dropStuff(e, kind, type) {
   else if (kind === 'heal') { qty = e.heals[type] > 0 ? 1 : 0; e.heals[type] -= qty; if (qty && e.useT && e.useT.type === type && !e.heals[type]) e.useT = null; }
   else if (kind === 'frag') { qty = e.frags > 0 ? 1 : 0; e.frags -= qty; }
   if (!qty) return;
-  dropItems(e, [kind === 'frag' ? { kind, qty } : { kind, type, qty }]);
-  if (e.isPlayer) sfx.pick();
+  const it = kind === 'frag' ? { kind, qty } : { kind, type, qty };
+  dropItems(e, [it]);
+  if (e.isPlayer) { sfx.pick(); if (!invOpen) toast('Dropped <em></em>', lootName(it), false); }
+}
+// the drop key: a tap puts down the supply you last chose (at first, ammo for the gun in your hands). Hold it to see
+// what you carry, scroll or press a number to choose. It never stops you moving
+export const dropBar = { on: false, at: 0, sel: '', used: false, key: '' };
+const DROPS = [...AMMO_KEYS.map(k => ['ammo', k]), ...HEAL_KEYS.map(k => ['heal', k]), ['frag', 'frag']];
+const carried = p => DROPS.filter(([kind, k]) => (kind === 'ammo' ? p.res[k] : kind === 'heal' ? p.heals[k] : p.frags) > 0);
+function dropSel(p, list = carried(p)) { const has = k => list.some(s => s[1] === k), am = AMMO_OF[p.guns[p.weapon].id]; if (!has(dropBar.sel)) dropBar.sel = has(am) ? am : list[0]?.[1] || ''; return list.findIndex(s => s[1] === dropBar.sel); }
+export function openDropBar() {
+  if (!oneLife() || !player.alive || player.drop || player.knock || player.vehicle) return;
+  if (!carried(player).length) { toast('Nothing to drop'); return; }
+  Object.assign(dropBar, { on: true, at: now, used: false, key: '' }); dropSel(player);
+}
+export function scrollDrop(d) { const l = carried(player), i = dropSel(player, l); if (l.length) { dropBar.sel = l[(i + d + l.length) % l.length][1]; dropBar.used = true; } }
+const dropNow = () => { const l = carried(player), i = dropSel(player, l); if (i >= 0) dropStuff(player, l[i][0], l[i][1]); };
+export function dropNth(n) { const s = carried(player)[n]; if (!s) return; dropBar.sel = s[1]; dropNow(); dropBar.used = false; dropBar.at = -99; }
+// letting go drops it, unless you only held the key to look
+export function closeDropBar(cancel) { if (!dropBar.on) return; dropBar.on = false; if (!cancel && (dropBar.used || now - dropBar.at < 0.3)) dropNow(); drawDropBar(); }
+export function drawDropBar() {
+  const p = player, box = $('dropBar'); if (dropBar.on && (!p.alive || p.knock || p.drop || invOpen || state !== 'playing')) { dropBar.on = false; }
+  const show = dropBar.on && (dropBar.used || now - dropBar.at > 0.15); if (!show) { box.hidden = true; dropBar.key = ''; return; }
+  const l = carried(p), i = dropSel(p, l); if (!l.length) { dropBar.on = false; box.hidden = true; return; }
+  const have = ([kind, k]) => (kind === 'ammo' ? p.res[k] : kind === 'heal' ? p.heals[k] : p.frags), key = i + l.map(s => s[1] + have(s)).join(); box.hidden = false; if (key === dropBar.key) return; dropBar.key = key;
+  const [kind, k] = l[i], n = kind === 'ammo' ? Math.min(p.res[k], AMMO[k].pack) : 1;
+  box.innerHTML = `<div>${l.map((s, j) => `<span class="${j === i ? 'on' : ''}"><kbd class="key">${j + 1}</kbd>${ic(s[0] === 'ammo' ? 'a_' + s[1] : s[1])}<b>${have(s)}</b></span>`).join('')}</div><p>Drop ${lootName({ kind, type: k, qty: n })}</p>`;
 }
 // a gun you carry, as something on the ground: it keeps its rarity and parts
 const gunItem = (g, ammo) => ({ kind: 'gun', w: g.id, qty: Math.max(1, ammo), r: g.rar | 0, b: g.build | 0 });
@@ -1424,7 +1453,9 @@ export const lootName = it => (it.kind === 'kit' ? 'Parts kit' : it.kind === 'fr
 function autoPickup(e) {
   for (let i = CH.items.length - 1; i >= 0; i--) {
     const it = CH.items[i];
-    if (now - it.born < 0.45 || Math.abs(it.y - e.pos.y) > 1.6 || Math.hypot(it.x - e.pos.x, it.z - e.pos.z) > (e.isPlayer ? 1.3 : 2)) continue;
+    // what you put down stays down until you've walked away from it once
+    if (it.left === e && (Math.abs(it.y - e.pos.y) > 1.6 || Math.hypot(it.x - e.pos.x, it.z - e.pos.z) > 2.4)) it.left = null;
+    if (it.left === e || now - it.born < 0.45 || Math.abs(it.y - e.pos.y) > 1.6 || Math.hypot(it.x - e.pos.x, it.z - e.pos.z) > (e.isPlayer ? 1.3 : 2)) continue;
     let took = null;
     if (e.isPlayer && (it.kind === 'gun' || it.kind === 'kit')) continue; // you pick guns up, and choose which gets a kit, yourself (E)
     if (it.kind === 'kit') { const k = kitGun(e); if (k >= 0) fitKit(e, k, it); continue; }

@@ -794,7 +794,11 @@ if (chromium) {
         }
         // a drop goes out and comes back the same; nonsense comes back as nothing
         const gun = { kind: 'gun', w: 3, qty: 7, r: 4, b: 3 }, kit = { kind: 'kit', qty: 1 }, sent = s.decItems(s.encItems([gun, kit])), bad = s.decItems([0, 5, 1, 0, 53, 9, 0, 403, 9, 0, 999, 9, 0, -3, 9, 0, 3.5, 9, 9, 0, 1]), big = s.decItems([0, 3, 999]);
-        s.boom(p, 50); return { menu, start, loot, guns, sent, bad, big, hp: p.hp, nade: s.throws(p) };
+        // the drop key: what you put down stays there until you've walked away and come back
+        const key = (t, c) => document.dispatchEvent(new KeyboardEvent(t, { code: c })), light = () => p.res.light, drops = [], stand = (x, z) => { p.pos.set(x, 0, z); p.vel.set(0, 0, 0); }, [cx, cz] = [s.SPAWNS[0][0], s.SPAWNS[0][1]]; stand(cx, cz); s.step(30);
+        p.res = { light: 90, shells: 0, heavy: 0, rockets: 0 }; p.weapon = 0; s.CH.items.length = 0; key('keydown', 'KeyF'); key('keyup', 'KeyF'); drops.push(light(), s.CH.items.length);
+        const at = p.pos.clone(), it = s.CH.items[0]; s.ents.forEach(e => { if (e !== p) e.alive = false; }); s.step(40); drops.push(light()); it.x += 9; s.step(2); it.x -= 9; p.pos.copy(at); s.step(4); drops.push(light());
+        s.boom(p, 50); return { menu, start, loot, guns, sent, bad, big, drops, hp: p.hp, nade: s.throws(p) };
       });
       assert.deepEqual(q.errors, [], 'no page errors'); await q.context().close(); return out;
     };
@@ -805,6 +809,7 @@ if (chromium) {
     assert.equal(fresh.guns[0].reload, +brGun(3, 2, 2).reload.toFixed(4), 'no perk speeds a reload'); assert.deepEqual(fresh.guns[0].g.att, ['sup', 'vert', 'holo']);
     assert.deepEqual([fresh.guns[1].rar, fresh.guns[1].att], [3, ['sup', 'vert', 'holo', 'ext']], 'a kit adds the next part');
     assert.deepEqual(fresh.sent, [{ kind: 'gun', w: 3, r: 4, b: 3, qty: 7 }, { kind: 'kit', qty: 1 }]); assert.deepEqual(fresh.bad, [], 'guns that cannot exist are dropped'); assert.equal(fresh.big[0].qty, 30, 'no more rounds than its magazine');
+    assert.deepEqual(fresh.drops, [60, 1, 60, 90], 'a dropped pack stays down until you come back for it');
     console.log('battle royale fairness ok');
 
     // accounts on (mock Supabase): magic link, balance, spin, buy, sign out

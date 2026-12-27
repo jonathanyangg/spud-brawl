@@ -12,7 +12,7 @@ import { driveVehicle } from './vehicles.js';
 import { initTouch, TOUCH, touchUI } from './touch.js';
 import { KS, perk, streaksOn, useStreak } from './modes/cod.js';
 import {
-  _o, actionFor, binds, bound, camera, canStand, canvas, closeInv, deathPos, dropCamera, dropGun, endSlide, game, grip, hideSelf, invOpen,
+  _o, actionFor, binds, bound, camera, canStand, canvas, closeDropBar, closeInv, deathPos, dropBar, dropCamera, dropGun, dropNth, endSlide, game, grip, hideSelf, invOpen, openDropBar, scrollDrop,
   killer, mode, moveEntity, moveSlot, nextSpec, now, oneLife, openInv, playAgain, player, poseK, rayWorld, reduceMotion, refreshVM, respawn, setState,
   settings, shake, slotIdx, slotOrder, spec, spectate, startHeal, startReload, state, switchWeapon, throwNade, tryFire, useKey, vm
 } from './game.js';
@@ -49,6 +49,7 @@ export function relockAfterDeath() {
 function pressCode(code) {
   keys[code] = true;
   const a = actionFor(code);
+  if (dropBar.on && /^Digit[1-7]$/.test(code)) { dropNth(+code[5] - 1); return; }
   if (a === 'shoot') { fireLatch = true; triggerUsed = false; }
   if (a === 'scores') { buildTable($('boardTbl')); $('board').hidden = false; }
   if (a === 'map') { toggleBigMap(); return; } // these two work dead too, while you spectate
@@ -62,6 +63,7 @@ function pressCode(code) {
   else if (a === 'w4') switchWeapon(player, slotIdx(player, 3));
   else if (a === 'use') useKey(player);
   else if (a === 'dropGun') dropGun(player, player.weapon);
+  else if (a === 'dropItem') openDropBar();
   else if (a === 'bandage' || a === 'medkit') startHeal(player, a);
   else if (a === 'inv') openInv();
   else if (a === 'swap') switchWeapon(player, player.prevWeapon);
@@ -242,16 +244,17 @@ export function initInput() {
     pressCode('Mouse' + e.button);
   });
   canvas.addEventListener('auxclick', e => e.preventDefault());
-  document.addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; });
+  document.addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; if ('Mouse' + e.button === binds.dropItem) closeDropBar(); });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('wheel', e => { // next or previous gun, in slot order
     if (state !== 'playing' || !player.alive || player.drop || player.knock || invOpen) return;
+    if (dropBar.on) { scrollDrop(e.deltaY > 0 ? 1 : -1); return; }
     const order = slotOrder(player), n = order.length, k = order.indexOf(player.weapon);
     switchWeapon(player, order[(k + (e.deltaY > 0 ? 1 : n - 1)) % n]);
   }, { passive: true });
   // Ctrl+W/T/N can't be blocked in a page, so a crouch bound to Ctrl could close the tab: ask first while in a match
   addEventListener('beforeunload', e => { if (state === 'playing') e.preventDefault(); });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; $('board').hidden = true; });
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; $('board').hidden = true; closeDropBar(true); });
   document.addEventListener('keydown', e => {
     if (rebinding || (e.target && e.target.tagName === 'INPUT')) return;
     if (e.code === binds.mute && !e.repeat) { toast(toggleMute() ? 'Sound off' : 'Sound on'); }
@@ -274,5 +277,5 @@ export function initInput() {
     if (e.repeat) return;
     pressCode(e.code);
   });
-  document.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === binds.scores) $('board').hidden = true; });
+  document.addEventListener('keyup', e => { keys[e.code] = false; if (e.code === binds.dropItem) closeDropBar(); if (e.code === binds.scores) $('board').hidden = true; });
 }
