@@ -10,10 +10,11 @@ import Stripe from 'stripe';
 import * as P from './public/progress.js';
 import * as E from './public/economy.js';
 import * as Pass from './public/pass.js';
+import { GAMES } from './public/config.js';
 import { paintPattern } from './public/patterns.js';
 import { cardUrl, emblemUrl, plateHtml } from './public/emblems.js';
 import { buildNav, navToward } from './public/nav.js';
-import { GAMES, WEAPONS, WNAMES } from './public/config.js';
+import { WEAPONS, WNAMES } from './public/config.js';
 
 // ---------- progression ----------
 {

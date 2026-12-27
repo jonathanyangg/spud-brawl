@@ -262,10 +262,10 @@ td .emb{height:1.900rem;width:1.900rem;vertical-align:-.45rem;margin-right:.7rem
 .worn{position:absolute;left:var(--x);bottom:11rem;width:42rem;display:flex;flex-direction:column;gap:.5rem}.worn .plq{width:100%}.worn .row .n{text-transform:none;font-size:max(13px,1.45rem);letter-spacing:.02em}
 #front[data-s=pass] #say{bottom:28.500rem!important}
 #passNote{position:absolute;right:calc(var(--h) + var(--sr));top:3.4rem;text-align:right;padding:.9rem 1.4rem;background:linear-gradient(270deg,rgba(8,20,30,.82),rgba(8,20,30,.4));border-right:2px solid var(--a);opacity:0;transform:translateX(1.2rem);transition:opacity .25s,transform .25s}#passNote.show{opacity:1;transform:none}#passNote small{display:block;font-size:max(12px,1.2rem);color:var(--ah)}#passNote b{display:block;font-weight:500;font-size:max(13px,1.5rem)}#passNote span{color:var(--y);font-weight:500;font-size:max(12px,1.25rem)}
+@media (min-height:481px) and (max-width:1100px){#tabs button{min-width:9.6rem;padding:0 1rem}}
 #overPass{display:flex;flex-direction:column;gap:.7rem;margin-top:.6rem}#overPass b{font-weight:500;color:#e3eef5}#overPass .bar{height:3px}#overPass .bar div{height:100%;background:var(--a)}#overPass ul{display:flex;flex-wrap:wrap;gap:.6rem}#overPass li{background:rgba(34,56,73,.6);color:#dbe6ee;padding:.4rem 1.2rem}#overPass li.up{background:rgba(34,82,115,.85);color:#fff}#overPass em{font-style:normal;color:var(--y)}
 
 /* ---------- small windows, then phones ---------- */
-@media (max-width:1100px){#tabs button{min-width:9.6rem;padding:0 1rem}}
 @media (max-aspect-ratio:17/10) and (min-height:481px){#front[data-s=guns]:not(.thr) #stage{inset:50% 3% 14rem 40rem}}
 @media (max-width:1100px){.desc{background:rgba(6,11,16,.8);box-shadow:0 0 0 1.2rem rgba(6,11,16,.8)}.info{left:42rem}.plate{width:14.6rem;min-width:146px;padding-left:4.2rem;padding-right:2rem}.plate .ic{left:.6rem;width:2.8rem;height:2.8rem}.set{width:45rem}.desc{width:21rem}#ft .tip{display:none}}
 @media (max-height:480px){
