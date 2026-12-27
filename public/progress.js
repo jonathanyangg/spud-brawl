@@ -3,6 +3,7 @@
 // Signed-in players also keep a cloud copy; coins and owned shop items live only on the server.
 import { PERKS, PERK_DEFAULT, WEAPONS, THROWABLES } from './config.js';
 import { ATTACH, CARRY, applyParts, attachFits } from './attachments.js';
+import { ITEMS, cleanPass, count, gotOf, hasItem, joinPass, newPass, passOn, passTier } from './pass.js';
 export { ATTACH };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const N = WEAPONS.length;
@@ -41,13 +42,34 @@ export const LOOKS = {
   lucky:    { name: 'Lucky',      pattern: 'blotch',  colors: ['#2f8f3a', '#1d5e26', '#f6d26b', '#7fd36b'] },
   // event looks: earned by playing the event (see EVENT_LOOKS)
   frostfest: { name: 'Frost Fest', pattern: 'digital', colors: ['#dff3ff', '#7cc4ef', '#2f6fb0', '#ffffff'] },
+  // battle pass looks (see pass.js): finer patterns, drawn in skins.js under the same names
+  ridge:      { name: 'Ridgeline',       pattern: 'ridge',      colors: ['#6d6a4b', '#4a5237', '#8b7c58', '#2b2c23', '#3a4130'] },
+  marsh:      { name: 'Marshland',       pattern: 'marsh',      colors: ['#7b7a5a', '#575f41', '#393f2e', '#a39a76'] },
+  reed:       { name: 'Reedbed',         pattern: 'reed',       colors: ['#6f5f3f', '#b59d6a', '#8c7547', '#4b4129', '#2c281b', '#d2bf8c'] },
+  scree:      { name: 'Scree',           pattern: 'scree',      colors: ['#8d8a82', '#6b6962', '#a9a498', '#4a4a47', '#7b705f'] },
+  ashfall:    { name: 'Ashfall',         pattern: 'ashfall',    colors: ['#3a3b3c', '#27282a', '#55565a', '#8f8f8d'] },
+  firstlight: { name: 'First Light',     pattern: 'firstlight', colors: ['#141c28', '#1f2b3b', '#0c1119', '#ff9a3d', '#ffd07a'] },
+  rattle:     { name: 'Rattlecan',       pattern: 'rattle',     colors: ['#8f8261', '#4d5439', '#2c2c27', '#b3a783'] },
+  weave:      { name: 'Ballistic Weave', pattern: 'weave',      colors: ['#5c5a49', '#3f3e33', '#76725c'] },
+  dapple:     { name: 'Dapple',          pattern: 'dapple',     colors: ['#7f7a5c', '#4c5638', '#2d3024', '#6a4a30', '#9c9470'] },
+  shear:      { name: 'Shear',           pattern: 'shear',      colors: ['#7b8478', '#4e5a50', '#2f3835', '#a4a692'] },
+  maproom:    { name: 'Map Room',        pattern: 'maproom',    colors: ['#c4b78e', '#8a6f45', '#6f8a76', '#7a3524'] },
+  salvage:    { name: 'Salvage',         pattern: 'salvage',    colors: ['#59615f', '#7a4424', '#3d2416', '#a8683a'] },
+  stonewash:  { name: 'Stonewash',       pattern: 'stonewash',  colors: ['#6c7074', '#3b3e42', '#a3a8ac'] },
+  casehard:   { name: 'Case Hardened',   pattern: 'casehard',   colors: ['#8d9499', '#35587f', '#5e4a70', '#a5814f', '#26323f'] },
+  layered:    { name: 'Layered Steel',   pattern: 'layered',    colors: ['#c3c8cb', '#4c5257', '#23272b'] },
+  cinder:     { name: 'Cinder',          pattern: 'cinder',     colors: ['#1a1817', '#2b2725', '#ff6a1e', '#ffd27a'] },
 };
 // Event uniforms: [look, how to get it]. Finishing a match of the event adds the look to the save's ev list, and it
 // stays unlocked after the event ends. Like level unlocks, the game grants it, so it's cosmetic trust among friends.
 export const EVENT_LOOKS = [['frostfest', 'Win a Frost Fest match (7 hard bots)']];
 const cleanEv = v => (Array.isArray(v) ? [...new Set(v)].filter(id => EVENT_LOOKS.some(([e]) => e === id)) : []);
-// two saves' event looks together, so a cloud sync never takes one away
-export const unionEv = (a, b) => cleanEv([...(a?.ev || []), ...(b?.ev || [])]);
+// what one save has earned besides XP (event looks, the battle pass) added to another, so a cloud sync never takes any
+// of it away whichever save wins. Changes p; true if p gained something
+export function joinEarned(p, other) {
+  const n = p.ev.length; p.ev = cleanEv([...p.ev, ...(other.ev || [])]);
+  return joinPass(p, other) || p.ev.length > n;
+}
 // Premium looks never unlock by level or kills: they are bought with coins (server-side) or won on the free daily spin.
 // price 0 = spin only, never for sale. Owned ids come from the server's profile.
 export const PREMIUM = {
@@ -67,7 +89,10 @@ export const CAMOS = [['factory', 0, 0], ['woodland', 10, 0], ['desert', 25, 0],
 
 const fill = v => Array.from({ length: N }, () => (typeof v === 'function' ? v() : v));
 export const newProgress = () => ({ xp: 0, wk: fill(0), wh: fill(0), uniform: 'olive', camo: fill('factory'), att: fill(() => []),
-  loadout: [0, 1, 2], nade: 'frag', perks: [...PERK_DEFAULT], matches: 0, wins: 0, fresh: 0, bestAim: 0, owned: [], ev: [] });
+  loadout: [0, 1, 2], nade: 'frag', perks: [...PERK_DEFAULT], matches: 0, wins: 0, fresh: 0, bestAim: 0, owned: [], ev: [],
+  pass: newPass(), got: [], title: null, emblem: null, card: null }); // the battle pass: progress, everything earned on it, and what's worn
+// what you wear beside your name
+export const WORN = ['title', 'emblem', 'card'];
 const cleanOwned = v => (Array.isArray(v) ? [...new Set(v)].filter(id => Object.hasOwn(PREMIUM, id)) : []);
 // localStorage is user-editable: keep only well-formed values.
 // owned: the server's list of premium items; when given it replaces whatever the save claims.
@@ -79,7 +104,9 @@ export function loadProgress(raw, owned) {
   if (owned === undefined) p.owned = cleanOwned(o.owned); // a local cache of what the server said; cosmetic only
   const n = v => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   p.ev = cleanEv(o.ev);
-  p.xp = n(o.xp); p.matches = n(o.matches); p.wins = n(o.wins); p.fresh = n(o.fresh); p.bestAim = n(o.bestAim);
+  p.xp = n(o.xp); Object.assign(p, cleanPass(o, p.xp, p.owned)); // before the looks below: some come from the pass
+  for (const k of WORN) if (hasItem(p, o[k], k)) p[k] = o[k];
+  p.matches = n(o.matches); p.wins = n(o.wins); p.fresh = n(o.fresh); p.bestAim = n(o.bestAim);
   for (let i = 0; i < N; i++) { p.wk[i] = n(o.wk?.[i]); p.wh[i] = n(o.wh?.[i]); }
   for (let i = 0; i < N; i++) { // after all kill counts: nebula depends on other weapons
     if (camoUnlocked(p, i, o.camo?.[i])) p.camo[i] = o.camo[i];
@@ -97,7 +124,7 @@ export function loadProgress(raw, owned) {
 
 export const level = p => levelInfo(p.xp).level;
 const owns = (p, id, kind) => Object.hasOwn(PREMIUM, id) && PREMIUM[id].kind === kind && (p.owned || []).includes(id);
-export const uniformUnlocked = (p, id) => UNIFORMS.some(([u, l]) => u === id && level(p) >= l) || owns(p, id, 'uniform') || ((p.ev || []).includes(id) && EVENT_LOOKS.some(([e]) => e === id));
+export const uniformUnlocked = (p, id) => UNIFORMS.some(([u, l]) => u === id && level(p) >= l) || owns(p, id, 'uniform') || ((p.ev || []).includes(id) && EVENT_LOOKS.some(([e]) => e === id)) || hasItem(p, id, 'uniform');
 // an attachment is earned per gun (kills and headshots with it), or by player level for the first few
 export function attachUnlocked(p, id, wi) {
   if (!attachFits(id, wi)) return false; const u = ATTACH[id].unlock;
@@ -122,7 +149,7 @@ export const throwableUnlocked = (p, id) => Object.hasOwn(THROWABLES, id) && lev
 const hsNeed = (wi, hs) => (WEAPONS[wi].noHead ? 0 : hs);
 const isGold = (p, wi) => p.wk[wi] >= 250 && p.wh[wi] >= hsNeed(wi, 50);
 export function camoUnlocked(p, wi, id) {
-  if (owns(p, id, 'camo')) return true; // a bought camo fits every weapon
+  if (owns(p, id, 'camo') || hasItem(p, id, 'camo')) return true; // a bought camo, or one off the battle pass, fits every weapon
   const c = CAMOS.find(c => c[0] === id); if (!c) return false;
   if (id === 'nebula') return WEAPONS.filter((w, i) => isGold(p, i)).length >= 3;
   return p.wk[wi] >= c[1] && p.wh[wi] >= hsNeed(wi, c[2]);
@@ -169,6 +196,10 @@ export function capGain(mine, cloud, at, now, owned) {
   return { save: loadProgress(JSON.stringify(o), owned), capped: true, at: next }; // unlocks checked again at the lower numbers
 }
 
+// battle pass looks of a kind (uniform, camo): all there are, and the ones you've earned
+export const passLooks = k => Object.keys(ITEMS).filter(id => ITEMS[id].kind === k);
+export const passGot = (p, k) => gotOf(p, k);
+
 function unlockLabels(p) {
   const out = new Map();
   for (const [u] of [...UNIFORMS, ...EVENT_LOOKS]) if (uniformUnlocked(p, u)) out.set('u' + u, `${LOOKS[u].name} uniform`);
@@ -180,17 +211,21 @@ function unlockLabels(p) {
   return out;
 }
 // Add XP (and a kill or match result); returns the new level, if any, and what just unlocked.
-// kill: { w: weapon index (anything past the weapons, like a frag, counts toward no camo), head }; event: an event look earned
-export function award(p, xp, { kill, match, win, event } = {}) {
-  const before = unlockLabels(p), lvl = level(p);
-  p.xp += Math.max(0, Math.round(xp));
+// kill: { w: weapon index (anything past the weapons, like a frag, counts toward no camo), head, streak, medals }; event: an
+// event look earned; cap: a flag taken; game: the game type. The battle pass counts all of it too, while a season runs;
+// pass: the challenges that finished, and the tier before and after
+export function award(p, xp, { kill, match, win, event, cap, game } = {}, now = Date.now()) {
+  const before = unlockLabels(p), lvl = level(p), tier = passTier(p), done = [];
+  p.xp += Math.max(0, Math.round(xp)); if (passOn(now)) p.pass.xp += Math.max(0, Math.round(xp));
+  if (kill) done.push(...count(p, { t: 'kill', game, ...kill }, now));
+  for (const [t, on] of [['match', match], ['win', win], ['cap', cap]]) if (on) done.push(...count(p, { t, game }, now));
   if (kill && kill.w >= 0 && kill.w < N) { p.wk[kill.w]++; if (kill.head) p.wh[kill.w]++; }
   if (match) p.matches++;
   if (win) p.wins++;
   if (event) p.ev = cleanEv([...(p.ev || []), event]);
   const unlocks = [...unlockLabels(p)].filter(([k]) => !before.has(k)).map(([, v]) => v);
   p.fresh += unlocks.length;
-  return { levelUp: level(p) > lvl ? level(p) : null, unlocks };
+  return { levelUp: level(p) > lvl ? level(p) : null, unlocks, pass: { done, from: tier, to: passTier(p) } };
 }
 
 // one weapon with your equipped attachments applied (a copy; WEAPONS is never changed)

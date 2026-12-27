@@ -154,6 +154,15 @@ Pick them in the **Armory** from the main menu. A preview beside the list shows 
 
 Progress is saved in this browser's localStorage (key `spudbrawl-progress`). Without an account, a different browser or device starts from level 1, and clearing site data resets it.
 
+## Battle pass
+
+`public/pass.js` holds the whole season in one object: its name, dates, 50 tiers, 10 weeks of challenges and every reward. It touches no page, so `npm test` checks it. The screen is `public/passview.js`, the emblems and player cards are drawn in `public/emblems.js`, and the camo patterns in `public/patterns.js`.
+
+- XP earned in matches counts toward the pass, and each week adds 7 challenges worth 20,000 XP. A week stays open until the season ends.
+- Rewards only change looks: uniforms, gun camos, titles, emblems and player cards. They stay yours when the season ends, and anything you reached but did not claim is handed over at the start of the next one.
+- There is no paid track. `PASS.premium` is off, and while it is off nothing about buying shows. Coins are not rewards either, because only the server may give coins.
+- For a new season, move the old object into `PAST`, write a new one with a new `id`, and add its rewards to `ITEMS`.
+
 ## Accounts, coins and the shop
 
 Off by default; [SETUP.md](SETUP.md) lists the steps and env vars that switch them on. Once on:

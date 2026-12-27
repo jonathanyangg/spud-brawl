@@ -1,12 +1,14 @@
 // Camo patterns drawn on a canvas, used as three.js textures (uniforms, guns) and as swatches in the menus.
 import * as THREE from 'three';
 import { LOOKS } from './progress.js';
+import { PATTERNS, paintPattern } from './patterns.js';
 
 function rng(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 2147483646, 7) + 1;
 
 function draw(g, id, S) {
   const L = LOOKS[id], c = L.colors, r = rng(hash(id));
+  if (PATTERNS[L.pattern]) { const im = g.createImageData(S, S); paintPattern(L.pattern, c, S, im.data); g.putImageData(im, 0, 0); return; }
   g.fillStyle = c[0]; g.fillRect(0, 0, S, S);
   if (L.pattern === 'blotch') {
     for (let k = 1; k < c.length; k++) for (let i = 0; i < 12; i++) {
@@ -47,11 +49,11 @@ function draw(g, id, S) {
 const texCache = new Map(), urlCache = new Map();
 function canvasFor(id, S) { const cv = document.createElement('canvas'); cv.width = cv.height = S; draw(cv.getContext('2d'), id, S); return cv; }
 export function lookTexture(id) {
-  if (!texCache.has(id)) { const t = new THREE.CanvasTexture(canvasFor(id, 128)); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; texCache.set(id, t); }
+  if (!texCache.has(id)) { const t = new THREE.CanvasTexture(canvasFor(id, PATTERNS[LOOKS[id].pattern] ? 256 : 128)); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; texCache.set(id, t); }
   return texCache.get(id);
 }
 export function lookSwatch(id) {
-  if (!urlCache.has(id)) urlCache.set(id, id === 'factory' ? '' : canvasFor(id, 64).toDataURL());
+  if (!urlCache.has(id)) urlCache.set(id, id === 'factory' ? '' : canvasFor(id, PATTERNS[LOOKS[id].pattern] ? 96 : 64).toDataURL());
   return urlCache.get(id);
 }
 // Paint a material with a look; 'factory' (or an unknown id) restores its original color.

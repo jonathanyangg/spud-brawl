@@ -9,6 +9,10 @@ import WebSocket from 'ws';
 import Stripe from 'stripe';
 import * as P from './public/progress.js';
 import * as E from './public/economy.js';
+import * as Pass from './public/pass.js';
+import { GAMES } from './public/config.js';
+import { paintPattern } from './public/patterns.js';
+import { cardUrl, emblemUrl, plateHtml } from './public/emblems.js';
 import { buildNav, navToward } from './public/nav.js';
 import { WEAPONS, WNAMES } from './public/config.js';
 import { ATTACH, SLOTS, attachFits, withPart } from './public/attachments.js';
@@ -158,6 +162,79 @@ import { check as balance } from './tools/balance.mjs';
   assert.equal(cg.save.wk[0], 0); assert.equal(cg.save.camo[0], 'factory', 'unlocks from trimmed kills come off');
   assert.equal(P.capGain(saveOf(900), saveOf(900), T, T + 1).capped, false, 'no gain: an Armory edit goes through');
   console.log('progress ok');
+}
+
+// ---------- battle pass ----------
+{
+  const S = Pass.PASS, DAY = 86400000, T = S.start + 3 * DAY, week = w => S.start + w * 7 * DAY + DAY, js = JSON.stringify, load = (o, owned) => P.loadProgress(js(o), owned);
+  // the season: 50 tiers, one new thing on each, and only looks. No coins, no guns, no parts, no perks
+  assert.equal(S.tiers, 50); assert.equal(S.free.length, 50); assert.equal(new Set(S.free).size, 50, 'nothing twice'); assert.equal(S.premium, false); assert.deepEqual(S.paid, []);
+  for (const id of S.free) { const it = Pass.ITEMS[id]; assert.ok(it && ['uniform', 'camo', 'title', 'emblem', 'card'].includes(it.kind), `${id} is cosmetic`); assert.ok(!P.ATTACH[id] && !P.PREMIUM[id], id); }
+  const n = k => S.free.filter(id => Pass.ITEMS[id].kind === k).length;
+  assert.ok(n('uniform') >= 5 && n('camo') >= 6 && n('title') >= 12 && n('emblem') >= 12, 'the promised rewards');
+  for (const id in Pass.ITEMS) {
+    const it = Pass.ITEMS[id];
+    if (it.kind === 'uniform' || it.kind === 'camo') { assert.equal(P.LOOKS[id].name, it.name); const a = paintPattern(P.LOOKS[id].pattern, P.LOOKS[id].colors, 32, new Uint8ClampedArray(32 * 32 * 4)); assert.ok(new Set(a).size > 12, `${id} draws a pattern`); }
+    else if (it.kind === 'emblem') assert.match(emblemUrl(id), /^data:image\/svg/); else if (it.kind === 'card') assert.match(cardUrl(id), /^data:image\/svg/);
+  }
+  assert.equal(S.weeks.length, 10); assert.equal(S.end - S.start, 70 * DAY);
+  for (const w of S.weeks) { assert.equal(w.length, 7); assert.equal(w.reduce((t, c) => t + c[2], 0), 20000, 'every week pays the same'); }
+
+  // tiers
+  const tier = xp => Pass.tierInfo(xp);
+  assert.deepEqual(tier(0), { tier: 1, into: 0, need: 9000 }, 'the first tier is open from the start'); assert.deepEqual(tier(8999), { tier: 1, into: 8999, need: 9000 }); assert.deepEqual(tier(9000), { tier: 2, into: 0, need: 9000 });
+  assert.equal(tier(440999).tier, 49); assert.deepEqual(tier(441000), { tier: 50, into: 0, need: 0 }); assert.equal(tier(1e12).tier, 50);
+  // the pace: 4 hours a week at 8,000 XP an hour, with three quarters of the challenges, is enough
+  assert.ok(40 * 8000 + 0.75 * 200000 >= 441000);
+
+  // match XP counts, inside the season only
+  const p = P.newProgress(); P.award(p, 500, {}, S.start - 1); assert.equal(p.pass.xp, 0); P.award(p, 500, {}, S.end); assert.equal(p.pass.xp, 0); assert.equal(p.xp, 1000);
+  let r = P.award(p, 9000, {}, T); assert.equal(p.pass.xp, 9000); assert.deepEqual(r.pass, { done: [], from: 1, to: 2 });
+  // claiming: only what's reached, once
+  assert.deepEqual(Pass.claimable(p), S.free.slice(0, 2)); assert.ok(!Pass.claim(p, S.free[2])); assert.ok(!Pass.claim(p, '__proto__')); assert.ok(Pass.claim(p, S.free[0])); assert.ok(!Pass.claim(p, S.free[0]), 'once'); assert.deepEqual(p.got, [S.free[0]]);
+  p.pass.xp = p.xp = 441000; for (const id of Pass.claimable(p)) assert.ok(Pass.claim(p, id)); assert.equal(p.got.length, 50); assert.equal(Pass.claimable(p).length, 0);
+  assert.ok(P.uniformUnlocked(p, 'firstlight') && !P.camoUnlocked(p, 0, 'firstlight')); assert.ok(WEAPONS.every((w, i) => P.camoUnlocked(p, i, 'cinder')), 'a pass camo fits every gun');
+  // what they do to a match: nothing
+  Object.assign(p, { uniform: 'firstlight', title: 't_front', emblem: 'e_wolf', card: 'k_dawn' }); p.camo.fill('cinder'); const plain = P.newProgress(); plain.xp = p.xp; assert.deepEqual(P.loadoutWeapons(p), P.loadoutWeapons(plain));
+  // shop changes and saving leave them alone
+  P.setOwned(p, []); assert.equal(p.uniform, 'firstlight'); assert.equal(p.camo[3], 'cinder'); assert.deepEqual(load(p), p, 'round trip');
+
+  // counting challenges
+  const c = P.newProgress(), kill = (w, x = {}, at = T) => P.award(c, 100, { kill: { w, head: false, streak: 1, medals: [], ...x }, game: x.game || 'ffa' }, at);
+  for (let i = 0; i < 24; i++) kill(0); assert.equal(c.pass.ch['1a'], 24); assert.equal(c.pass.ch['1g'], 24); kill(3); assert.equal(c.pass.ch['1a'], 24, 'an AR kill is not an SMG kill'); assert.equal(c.pass.ch['2a'], undefined, 'week 2 is not open yet');
+  r = kill(0); assert.deepEqual(r.pass.done.map(d => d.id), ['1a']); assert.equal(Pass.passXp(c.pass), 2600 + 2500, 'match XP and the challenge'); kill(0); assert.equal(c.pass.ch['1a'], 25, 'stops at the target');
+  kill(3, { head: true }); assert.equal(c.pass.ch['1b'], 1); kill(3, { medals: ['Longshot'], streak: 5 }, week(3)); assert.deepEqual([c.pass.ch['2a'], c.pass.ch['2c'], c.pass.ch['4b'], c.pass.ch['5f']], [1, 1, 1, undefined], 'open weeks, medals and streaks'); kill(0, {}, week(9)); assert.equal(c.pass.ch['1g'], 30, 'week 1 is still open in week 10');
+  P.award(c, 150, { cap: true, game: 'dom' }, T); assert.equal(c.pass.ch['1d'], 1); P.award(c, 200, { match: true, game: 'aim' }, T); assert.equal(c.pass.ch['1f'], undefined, 'the Aim Trainer is not a match'); P.award(c, 700, { match: true, win: true, game: 'dom' }, week(3)); assert.deepEqual([c.pass.ch['1f'], c.pass.ch['2b'], c.pass.ch['4d']], [1, 1, 1]);
+  Pass.count(c, { t: 'wave', n: 5 }, T); Pass.count(c, { t: 'wave', n: 3 }, T); assert.equal(c.pass.ch['1e'], 5, 'the best wave'); assert.deepEqual(Pass.count(c, { t: 'wave', n: 9 }, T).map(d => d.id), ['1e']); assert.equal(c.pass.ch['1e'], 8);
+  Pass.count(c, { t: 'chest' }, T); assert.equal(c.pass.ch['1c'], 1); assert.deepEqual(Pass.count(c, { t: 'chest' }, S.end), [], 'nothing counts once it is over'); assert.equal(c.pass.ch['1c'], 1);
+  // every challenge can be finished by something the game reports
+  const games = Object.keys(GAMES).filter(g => g !== 'aim');
+  for (const q of Pass.challenges()) { const f = q.filter, e = { t: q.on, n: q.need, game: [f.game || games[0]].flat()[0], w: [f.w ?? 3].flat()[0], head: !!f.head, streak: f.streak || 1, medals: f.medal ? [f.medal] : [] }, z = P.newProgress(); assert.ok(games.includes(e.game) && WNAMES[e.w]); for (let i = 0; i < q.need; i++) Pass.count(z, e, S.end - 1); assert.equal(z.pass.ch[q.id], q.need, q.name); assert.ok(q.name.includes(String(q.need)) || /twice/.test(q.name), q.name); }
+
+  // saves: old ones load, junk is dropped, and nothing past the reached tier
+  const old = load({ xp: 5000, matches: 4 }); assert.deepEqual(old.pass, Pass.newPass()); assert.deepEqual([old.got, old.title, old.emblem, old.card], [[], null, null, null]);
+  const bad = load({ xp: 20000, pass: { s: 's1', xp: 1e9, ch: { '1a': 9999, '1b': -4, '1d': '3', zz: 5, __proto__: 1 } }, got: ['t_ground', 't_ground', 'firstlight', 'gold', 'toString', 7, null], title: 'firstlight', emblem: 'e_wolf', uniform: 'firstlight', camo: ['cinder'] });
+  assert.equal(bad.pass.xp, 20000, 'no more than the save earned in all'); assert.deepEqual(bad.pass.ch, { '1a': 25 }); assert.deepEqual(bad.got, ['t_ground']); assert.equal(bad.title, null); assert.equal(bad.emblem, null); assert.equal(bad.uniform, 'olive'); assert.equal(bad.camo[0], 'factory');
+  for (const v of [null, 5, 'x', [], { s: 's1', ch: 7 }]) assert.deepEqual(load({ pass: v, got: v }).pass, Pass.newPass(), `pass ${js(v)}`);
+
+  // two devices: whichever save wins, everything both earned is kept
+  const save = (xp, px, ch, got, x = {}) => load({ xp, pass: { s: 's1', xp: px, ch }, got, ...x }), a = save(90000, 20000, { '1a': 25, '1b': 3 }, ['t_ground', 'e_stripes'], { title: 't_ground' }), b = save(80000, 40000, { '1b': 9 }, ['t_ground', 'rattle', 'k_ridge', 'ridge'], { uniform: 'ridge' });
+  assert.ok(P.joinEarned(a, b)); assert.deepEqual([...a.got].sort(), ['e_stripes', 'k_ridge', 'rattle', 'ridge', 't_ground']); assert.equal(a.pass.xp, 40000); assert.deepEqual(a.pass.ch, { '1a': 25, '1b': 9 }); assert.equal(a.title, 't_ground'); assert.deepEqual(load(a), a, 'and the joined save is valid'); assert.ok(!P.joinEarned(a, b), 'nothing new the second time');
+  // the cloud's XP limit trims the pass with it, and what the cloud already had stays
+  const jump = save(5e6, 441000, {}, S.free), cg = P.capGain(jump, a, 1e12, 1e12 + 1); assert.ok(cg.capped); assert.ok(cg.save.xp < 91000 && !cg.save.got.includes('firstlight')); P.joinEarned(cg.save, a); assert.ok(a.got.every(id => cg.save.got.includes(id)));
+
+  // the next season: progress starts again, earned things stay, and anything reached but unclaimed is handed over
+  const S2 = { ...S, id: 's2', start: S.end, end: S.end + 70 * DAY, free: ['t_ground'], list: undefined, tiers: 1 }, end = { pass: { s: 's1', xp: 20000, ch: { '1a': 25 } }, got: ['t_ground'] };
+  let q = Pass.cleanPass(end, 20000, [], S2, [S]); assert.deepEqual(q.pass, { s: 's2', xp: 0, ch: {} }); assert.deepEqual(q.got, ['t_ground', 'e_stripes', 'rattle'], '22,500 XP was tier 3');
+  assert.deepEqual(Pass.cleanPass({ ...end, pass: { s: 'nope', xp: 5 } }, 9, [], S2, [S]), { pass: { s: 's2', xp: 0, ch: {} }, got: ['t_ground'] });
+  assert.deepEqual(Pass.cleanPass({ pass: q.pass, got: ['cinder'] }, 0, [], S2, [S]).got, ['cinder'], 'past rewards stay in later saves');
+  // the paid track: does nothing while it's off, and needs the server's word when it's on
+  const pay = { ...S, paid: ['firstlight'], free: S.free.slice(0, 49), list: undefined }, z = P.newProgress(); z.owned = ['pass-s1']; assert.ok(!Pass.claimable(z, pay).includes('firstlight')); pay.premium = true; assert.ok(Pass.claimable(z, pay).includes('firstlight')); z.owned = []; assert.ok(!Pass.claimable(z, pay).includes('firstlight'));
+  // the season's clock
+  assert.deepEqual([S.start - 1, S.start, T, week(1), S.end].map(t => Pass.openWeeks(t)), [0, 1, 1, 2, 10]); assert.equal(Pass.daysLeft(S.start), 70); assert.equal(Pass.daysLeft(S.end + 1), 0); assert.equal(Pass.opensIn(1, S.start), 7);
+  // plates carry a name as text, never as markup
+  assert.ok(!plateHtml({ title: 't_front', emblem: 'e_wolf', card: 'k_dawn' }, '<img src=x>').includes('<img src=x'));
+  console.log('battle pass ok');
 }
 
 // ---------- economy ----------
@@ -631,6 +708,11 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
   assert.equal(r.json.kept, 'cloud'); assert.deepEqual(r.json.progress.ev, ['frostfest']); assert.deepEqual(db.get(UA).progress.ev, ['frostfest']);
   r = await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress: { xp: db.get(UA).progress.xp + 100 } } });
   assert.notEqual(r.json.kept, 'cloud'); assert.deepEqual(r.json.progress.ev, ['frostfest'], 'a winning save without it keeps it'); assert.deepEqual(db.get(UA).progress.ev, ['frostfest']);
+  // the battle pass joins the same way: what the losing save claimed and counted is kept, and nothing it hadn't reached
+  r = await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress: { xp: 500, pass: { s: Pass.PASS.id, xp: 500, ch: { '1a': 25 } }, got: ['t_ground', 'cinder'] } } });
+  assert.equal(r.json.kept, 'cloud'); assert.deepEqual(r.json.progress.got, ['t_ground']); assert.deepEqual(db.get(UA).progress.pass, { s: Pass.PASS.id, xp: 500, ch: { '1a': 25 } });
+  r = await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress: { xp: db.get(UA).progress.xp + 100 } } });
+  assert.notEqual(r.json.kept, 'cloud'); assert.deepEqual([r.json.progress.got, r.json.progress.pass.ch], [['t_ground'], { '1a': 25 }], 'a winning save keeps them too');
   assert.ok(!('at' in r.json.progress) && !('at' in (await call(AP, 'GET', '/api/me', { token: 'tok-a' })).json.progress), 'at is never sent back');
 
   // daily spin: server picks, once per 24h, and two clicks at once only pay once
@@ -747,11 +829,22 @@ if (chromium) {
     await pg.waitForLoadState('networkidle');
     for (const id of ['acct', 'spinOv', 'coinOv']) assert.equal(await pg.isHidden('#' + id), true, `#${id} hidden with no env vars`);
     assert.equal(await pg.isVisible('#playBtn'), true);
-    for (const t of ['op', 'guns', 'set', 'play']) { // every tab opens its own screen, and none of them sells anything
+    for (const t of ['op', 'guns', 'pass', 'set', 'play']) { // every tab opens its own screen, and none of them sells anything
       await pg.click('#tab-' + t); assert.equal(await pg.getAttribute('#front', 'data-s'), t, `the ${t} tab opens`);
       assert.ok(!/coins|shop/i.test(await pg.innerText('#ui')), `nothing for sale on ${t}`);
     }
     await pg.click('#tab-op'); assert.equal(await pg.locator('#ui [data-key="hazard"]').count(), 0, 'shop looks are not listed');
+    // the battle pass: a new player's first tier is theirs to claim, and the rest is locked
+    await pg.click('#tab-pass'); assert.equal(await pg.locator('#trk .tier').count(), 50); assert.equal(await pg.locator('#trk .ready').count(), 1);
+    assert.ok(!/buy|premium|price|\$/i.test(await pg.innerText('#ui')), 'nothing about paying');
+    await pg.click('[data-f="act"]'); assert.deepEqual(await pg.evaluate(() => window.__spud.prog.got), ['t_ground'], 'claimed');
+    assert.deepEqual(await pg.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).got), ['t_ground'], 'and saved'); assert.equal(await pg.locator('#trk .ready').count(), 0);
+    await pg.click('[data-f="act"]'); assert.equal(await pg.evaluate(() => window.__spud.prog.title), 't_ground', 'the title goes on');
+    await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowRight'); assert.match(await pg.innerText('#pabout'), /Rattlecan/i, 'the arrow keys walk the tiers'); await pg.keyboard.press('Enter'); assert.equal(await pg.evaluate(() => window.__spud.prog.got.length), 1, 'a locked tier stays locked');
+    await pg.keyboard.press('c'); assert.equal(await pg.locator('.chal').count(), 7, "the week's challenges"); await pg.keyboard.press('Escape'); assert.equal(await pg.isVisible('#trk'), true);
+    // another player's title and emblem: known ones only
+    const worn = await pg.evaluate(() => { const s = window.__spud, m = { v: 1, n: 'Pat', c: '#112233', m: 0, p: [0, 0, 0], a: 1 }; const f = x => { s.applyRemote('pppp1', { ...m, ...x }); return s.net.remotes.get('pppp1'); }; const out = [{}, { tt: 't_front', em: 'e_owl', cd: 'k_dawn', sk: 'reed', cm: 'cinder' }, { tt: '<b>', em: '__proto__', cd: ['k_dawn'], sk: 'cinder', cm: { a: 1 } }].map(x => { const r = f(x); return [r.worn.title, r.worn.emblem, r.worn.card, r.sk, r.cm]; }); s.applyRemote('pppp1', {}); return out; });
+    assert.deepEqual(worn, [[null, null, null, 'olive', 'factory'], ['t_front', 'e_owl', 'k_dawn', 'reed', 'cinder'], [null, null, null, 'olive', 'factory']]);
     await pg.click('#me'); assert.equal(await pg.isVisible('#nameIn'), true); assert.equal(await pg.isHidden('#acct'), true, 'no account panel on the profile');
     await pg.click('#tab-play'); await pg.click('#playBtn'); await pg.waitForFunction(() => window.__spud.state !== 'menu');
     assert.deepEqual(pg.errors, [], 'no page errors');
