@@ -83,7 +83,7 @@ export function addBox(x, z, w, d, h, y, mat, solid = true) {
   if (solid) boxes.push({ min: new V3(x - w / 2, y, z - d / 2), max: new V3(x + w / 2, y + h, z + d / 2) });
   return m;
 }
-export const crate = (x, z, y = 0, s = 2) => addBox(x, z, s, s, s, y, lambert('crate', () => ({ map: T.crate() })));
+export const crate = (x, z, y = 0, s = 2) => addBox(x, z, s, s, s, y, lambert('crate', () => ({ map: T.crate(), userData: { set: 'planks' } })));
 export function ground(tex) {
   const m = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshLambertMaterial({ map: tex }));
   m.rotation.x = -Math.PI / 2; m.receiveShadow = true; world.add(m);

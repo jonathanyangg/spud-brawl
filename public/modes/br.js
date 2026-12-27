@@ -4,6 +4,7 @@ import { stormMaterial, updateStorm as stormLook } from '../effects.js';
 import { lootBeam } from '../loot.js';
 import * as THREE from 'three';
 import { sfx } from '../audio.js';
+import { underfoot } from '../footing.js';
 import { blimpMesh, flyBlimp } from '../blimp.js';
 import { brGun, rollBuild } from '../brguns.js';
 import { AMMO, AMMO_OF, CHEST_GUNS, KNIFE, SKY, diveOf } from '../config.js';
@@ -177,7 +178,7 @@ export function updateSupply(dt) {
   const S = SUPPLY;
   if (S.state === 'off') return;
   if (S.state === 'wait') {
-    if (!S.warned && now >= S.at - SUPPLY_WARN) { S.warned = true; if (state === 'playing') { toast('Supply drop incoming: <em></em>', 'top-tier loot, marked on your map', false); sfx.pad(); } MM.at = 0; }
+    if (!S.warned && now >= S.at - SUPPLY_WARN) { S.warned = true; if (state === 'playing') { toast('Supply drop incoming: <em></em>', 'top-tier loot, marked on your map', false); sfx.ping(); } MM.at = 0; }
     if (now < S.at) return;
     S.state = 'fly';
   }
@@ -198,7 +199,7 @@ export function updateSupply(dt) {
     sway(c.chute, now);
     if (c.y <= c.gy) {
       c.falling = false; c.mesh.rotation.z = 0; c.mesh.remove(c.chute); c.beam.visible = true;
-      if (state === 'playing') sfx.land(distVol(c.mesh.position));
+      if (state === 'playing') sfx.crash(distVol(c.mesh.position));
       if (S.pendingOpen) openChest(c.i, null, true); // someone else's screen already opened it
     }
   }
@@ -230,7 +231,7 @@ function leaveFlight(e) {
   const d = e.drop; d.stage = 'fall'; d.at = now;
   if (FLIGHT.on && flightT() <= 1) e.vel.set((FLIGHT.bx - FLIGHT.ax) / FLIGHT.dur * 0.25, 0, (FLIGHT.bz - FLIGHT.az) / FLIGHT.dur * 0.25);
   if (e.mesh) e.mesh.visible = true;
-  if (e.isPlayer) sfx.toss();
+  if (e.isPlayer) sfx.toss(false);
   if (e.ai) { // a bot claims one of the closest chests below it, keeping clear of chests other bots already claimed
     const near = CH.list.filter(c => !c.open).map(c => [c, Math.hypot(c.x - e.pos.x, c.z - e.pos.z)]).filter(a => a[1] < 70).sort((a, b) => a[1] - b[1]).slice(0, 10).map(a => a[0]);
     const claimed = CH.list.filter(c => c.claim && c.claim !== e && c.claim.alive);
@@ -248,7 +249,7 @@ export const LOOT_WINDOW = 25; // seconds after landing that a bot ignores other
 function land(e) {
   e.drop = null; setCanopy(e, false); e.landedAt = now; e.hurtBy = null;
   if (e.mesh) e.mesh.visible = true;
-  if (e.isPlayer) sfx.slide();
+  if (e.isPlayer) { sfx.land(0.8, underfoot(e.pos)); sfx.slide(); }
 }
 // one step of a drop for anyone I run: wish is the way they steer
 export function updateDrop(e, dt, wish) {

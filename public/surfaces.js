@@ -21,7 +21,7 @@ export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain 
   tint = new THREE.Color(tint); if (PAINT.has(set)) { const q = tint.getHSL({}, THREE.SRGBColorSpace); tint.setHSL(q.h, q.s * 0.86, q.l * 0.86, THREE.SRGBColorSpace); } // weathered paint, not toy-bright
   tint.multiplyScalar(lift); // over 1 brightens a dark scan
   const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(PLAIN[set]).multiply(tint), roughness: rough, metalness: metal });
-  m.userData = { tile, grain }; m.normalScale.set(bump, -bump); // v runs downward here, so the normal map's green does too
+  m.userData = { tile, grain, set }; m.normalScale.set(bump, -bump); // v runs downward here, so the normal map's green does too
   m.onBeforeCompile = s => {
     s.vertexShader = 'varying vec3 vAt;\nvarying float vUp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAt = (modelMatrix * vec4(position, 1.0)).xyz; vUp = abs(normal.y);');
     // the same texture again, much larger, breaks up the repeat; damp and dirt climb the foot of walls

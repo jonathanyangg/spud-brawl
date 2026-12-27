@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { R } from './config.js';
 import { mutedSRGB, lerpSRGB } from './look.js';
 import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap, mergeWorld, separateFaces } from './kit.js';
+import { readFooting } from './footing.js';
 import depot from './maps/depot.js';
 import yard from './maps/yard.js';
 import dunes from './maps/dunes.js';
@@ -59,6 +60,7 @@ export function loadMap(scene, name) {
   separateFaces(); // no two surfaces in the same place (they flicker)
   HALF = m.half || 29; mapLook = m.look || null;
   scene.add(world);
+  readFooting(); // before the pieces are merged
   grade(world);
   mergeWorld();
   // a muted, hazy sky: the map's own colour pulled toward overcast grey, and the fog closer in
