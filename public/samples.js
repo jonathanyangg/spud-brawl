@@ -2,15 +2,30 @@
 // or click starts the audio. play() returns null until its file is ready, so callers can fall back to a made sound.
 import { audioOut } from './audio.js';
 // name: how many takes there are (snd/<name>-1.v1.mp3, -2 ...). A random take plays each time, never the same twice running
-export const TAKES = {};
+export const TAKES = {
+  // guns: the shot up close, its open-air tail, the same shot from far off, through a suppressor
+  'gun-smg': 4, 'gun-smg-tail': 2, 'gun-smg-far': 2, 'gun-smg-sup': 3, 'gun-ar': 4, 'gun-ar-tail': 2, 'gun-ar-far': 2, 'gun-ar-sup': 3,
+  'gun-shotgun': 4, 'gun-shotgun-tail': 2, 'gun-shotgun-far': 2, 'gun-shotgun-sup': 3, 'gun-sniper': 3, 'gun-sniper-tail': 2, 'gun-sniper-far': 2, 'gun-sniper-sup': 3,
+  'gun-sup-tail': 2, 'gun-rpg': 3, 'gun-rpg-far': 1, 'gun-knife': 4,
+  // guns: loading and working them
+  'gun-mag-out': 3, 'gun-mag-in': 4, 'gun-bolt-catch': 2, 'gun-rack': 3, 'gun-shell': 4, 'gun-pump-back': 2, 'gun-pump-fwd': 2, 'gun-bolt-up': 2, 'gun-bolt-back': 2,
+  'gun-bolt-fwd': 2, 'gun-bolt-down': 2, 'gun-tube': 2, 'gun-latch': 2, 'gun-dry': 2,
+};
 const bufs = new Map(), last = new Map(); let started = false;
 export function loadSamples() {
   const out = audioOut(); if (started || !out) return; started = true;
   for (const [name, n] of Object.entries(TAKES)) for (let i = 1; i <= n; i++) fetch(`/snd/${name}-${i}.v1.mp3`).then(r => (r.ok ? r.arrayBuffer() : Promise.reject(new Error(r.status))))
     .then(b => out.ac.decodeAudioData(b)).then(buf => { // mp3 pads the start with silence: skip it, or shots come late
-      const d = buf.getChannelData(0); let k = 0; while (k < d.length && Math.abs(d[k]) < 0.012) k++;
-      if (!bufs.has(name)) bufs.set(name, []); bufs.get(name).push({ buf, from: k < d.length ? Math.max(0, k / buf.sampleRate - 0.001) : 0 });
+      const k = startOf(buf.getChannelData(0), buf.sampleRate);
+      if (!bufs.has(name)) bufs.set(name, []); bufs.get(name).push({ buf, from: Math.max(0, k / buf.sampleRate - 0.001) });
     }).catch(e => console.warn(`sound ${name}-${i}:`, e.message));
+}
+// where a sound really starts. mp3 also smears a faint echo in front of a sharp hit: if the hit comes within 25 ms, start at the hit
+function startOf(d, sr) {
+  let pk = 0, k = 0, h; for (let i = 0; i < d.length; i++) pk = Math.max(pk, Math.abs(d[i]));
+  while (k < d.length && Math.abs(d[k]) < 0.012) k++; if (k === d.length) return 0;
+  h = k; while (Math.abs(d[h]) < pk * 0.3) h++;
+  return h - k < sr * 0.025 ? h : k;
 }
 export const ready = name => !!bufs.get(name)?.length;
 // v: loudness 0..1+; rate: pitch and speed; at: seconds from now; low: a low-pass in Hz, for far away or behind walls;
