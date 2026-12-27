@@ -130,7 +130,6 @@ export function updateTouch() {
   if (!show) return;
   const br = api.oneLife();
   for (const b of root.querySelectorAll('.tBand, .tMed')) b.hidden = !br;
-  for (const b of root.querySelectorAll('[data-k=inv]')) b.hidden = !br;
   for (const b of root.querySelectorAll('[data-k=map]')) b.hidden = !br;
   for (const b of root.querySelectorAll('.tStreak')) b.hidden = !api.streakReady(); // a killstreak waiting to be used
 }
