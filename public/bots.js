@@ -1,21 +1,36 @@
 // Bots: their brains (offline, and on the bot host online), the roster, and drawing the host's bots on everyone else's screen.
 import { BOT_NAMES, DIFF, H, HATS, JUMP, KNOCK, R, STEP, TEAM_COLORS, WEAPONS } from './config.js';
-import { HALF, LIMIT, PADS, PAD_R, STAIRS, boxes, currentMap } from './world.js';
+import { HALF, LIMIT, PADS, PAD_R, STAIRS, boxes, currentMap, groundAt } from './world.js';
 import { buildNav, navToward } from './nav.js';
+import { botCap, maxTeams } from './maps.js';
+import { inland, stayInland } from './maps/ridge.js';
 import { sfxShot } from './audio.js';
+import { dropModel } from './soldier.js';
 import { V3, clamp, rand } from './util.js';
 import {
-  DROP_ST, FLIGHT, HEAL_KEYS, LOOT_WINDOW, _f, _h, _o, angDiff, botArm, botDrop, botLoot, botThrow, botSquads, cfg, squadBotCount, distVol, ents, eyePos, fwdVec, grip, headC, moveEntity,
-  idOf, isUp, muzzleOf, newEntity, now, oneLife, panOf, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, soldierMesh, squadsOn,
+  DROP_ST, FLIGHT, HEAL_KEYS, _f, _h, _o, angDiff, botArm, botDrop, botLoot, botThrow, botSquads, cfg, squadBotCount, distVol, ents, eyePos, fwdVec, grip, headC, moveEntity,
+  game, idOf, isUp, muzzleOf, newEntity, now, oneLife, panOf, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, soldierMesh, squadsOn,
   startHeal, startReload, startRevive, state, storm, teams, teamsOn, tracer, tryFire, versus
 } from './game.js';
 import { botHost, cleanName, net, num, quiet, r2, remoteDrop, remoteReload } from './netsync.js';
 import { scoresChanged } from './hud.js';
 import { domGoal, domOn } from './modes/cod.js';
 
+function discardBot(mesh) {
+  scene.remove(mesh);
+  dropModel(mesh);
+  const { tag, vestM, skinM, uniM, gunM } = mesh.userData;
+  tag?.material.map.dispose();
+  tag?.material.dispose();
+  for (const material of [vestM, skinM, uniM, gunM]) material.dispose();
+}
+
 // teams: the team of each bot (team deathmatch), or nothing
 export function setupBots(n, diff, teams) {
-  for (const e of ents) if (e.mesh) scene.remove(e.mesh);
+  for (const e of ents) if (e.mesh) {
+    if (e.ai) discardBot(e.mesh);
+    else scene.remove(e.mesh);
+  }
   ents.length = 0; ents.push(player);
   for (let i = 0; i < n; i++) makeBot(teams ? teams[i] : undefined, diff);
 }
@@ -39,14 +54,44 @@ function freeBotName() {
 }
 function removeBot(b) {
   if (teamsOn() && b.team !== undefined) teams.bank[b.team] += b.kills; // their kills still count for the team
-  scene.remove(b.mesh); ents.splice(ents.indexOf(b), 1); scoresChanged();
+  discardBot(b.mesh); ents.splice(ents.indexOf(b), 1); scoresChanged();
 }
 
 // ---------- bot brains ----------
-function canSee(b, t) {
-  eyePos(b, _o); headC(t, _h);
-  const d = _h.clone().sub(_o); const dist = d.length(); d.divideScalar(dist);
-  return rayWorld(_o, d, dist) >= dist - 0.05;
+// Rank nearby enemies before testing cover. On a busy drop, the nearest visible
+// opponent commonly needs just one ray through the entire level. Store indices
+// so the scratch arrays never keep a departed player's mesh alive.
+const candidates = [], costs = [], sight = new V3();
+const nearestFirst = (a, b) => costs[a] - costs[b];
+function canSee(t) {
+  sight.subVectors(headC(t, _h), _o);
+  const dist = sight.length();
+  return dist <= 0.05 || rayWorld(_o, sight.divideScalar(dist), dist) >= dist - 0.05;
+}
+function nearestVisible(b) {
+  candidates.length = 0;
+  let nearest = -1;
+  const team = teamsOn() || squadsOn() ? b.team : undefined;
+  for (let i = 0; i < ents.length; i++) {
+    const t = ents[i];
+    if (t === b || !t.alive || t.drop || (team !== undefined && team === t.team)) continue;
+    const cost = t.pos.distanceToSquared(b.pos) * (t.knock ? 2.5 ** 2 : 1);
+    if (cost >= 55 ** 2) continue;
+    costs[i] = cost;
+    candidates.push(i);
+    if (nearest === -1 || cost < costs[nearest]) nearest = i;
+  }
+  if (nearest === -1) return null;
+  eyePos(b, _o);
+  if (canSee(ents[nearest])) return ents[nearest];
+  // Only order the rest when the nearest opponent is behind cover. Stable
+  // sorting preserves the existing tie break when two opponents are equidistant.
+  candidates.sort(nearestFirst);
+  for (let i = 1; i < candidates.length; i++) {
+    const t = ents[candidates[i]];
+    if (canSee(t)) return t;
+  }
+  return null;
 }
 // Multi-floor maps: when the goal is a floor up or down, walk to the nearest stairs that start on this floor
 // (preferring ones that end nearest the goal's height), then up or down them.
@@ -55,16 +100,19 @@ export function stairWaypoint(e, goal) {
     if (now < e.climb.until && Math.hypot(e.climb.x - e.pos.x, e.climb.z - e.pos.z) > 0.7) return e.climb;
     e.climb = null;
   }
-  const dy = goal.y - e.pos.y; if (Math.abs(dy) < 1.5) return null;
+  // Compare storeys above the local terrain. Walking up the hill needs no stairs.
+  const here = e.pos.y - groundAt(e.pos.x, e.pos.z), there = goal.y - groundAt(goal.x, goal.z);
+  const dy = there - here; if (Math.abs(dy) < 1.5) return null;
   const up = dy > 0; let best = null, bs = Infinity;
   for (const st of STAIRS) {
     if (st.pad && !up) continue; // jump pads only go up; to get down, walk off the edge
-    if (up && st.y1 > goal.y + 1.5) continue; // overshoots: we'd only have to come back down
-    if (Math.abs(e.pos.y - (up ? st.y0 : st.y1)) > 1) continue;
-    if (up && goal.y - st.y1 > 1.5 && !STAIRS.some(o => o !== st && Math.abs(o.y0 - st.y1) < 0.3)) continue; // dead end below the goal
+    const foot = st.y0 - groundAt(...st.foot), top = st.y1 - groundAt(...st.top);
+    if (up && top > there + 1.5) continue; // overshoots: we'd only have to come back down
+    if (Math.abs(here - (up ? foot : top)) > 1) continue;
+    if (up && there - top > 1.5 && !STAIRS.some(o => o !== st && Math.abs(o.y0 - st.y1) < 0.3)) continue; // dead end below the goal
     // the walk to these stairs plus the walk from where they come out to the goal (so we take the flight that leads there)
     const [ex, ez] = up ? st.foot : st.top, [ox, oz] = up ? st.top : st.foot;
-    const score = Math.hypot(ex - e.pos.x, ez - e.pos.z) + Math.hypot(goal.x - ox, goal.z - oz) + 10 * Math.abs(goal.y - (up ? st.y1 : st.y0));
+    const score = Math.hypot(ex - e.pos.x, ez - e.pos.z) + Math.hypot(goal.x - ox, goal.z - oz) + 10 * Math.abs(there - (up ? top : foot));
     if (score < bs) { bs = score; best = st; }
   }
   if (!best) return null;
@@ -80,11 +128,17 @@ export function stairWaypoint(e, goal) {
 }
 // on the ground with something in the way: follow the ground grid round it
 let nav = null, navMap = null;
+const onIsland = (x, z) => inland(x, z, 1.5);
 export function navPoint(e, wp) {
   // the grid keeps a body's width off walls, so follow it unless the spot is right there (a straight ray can
   // slip past a corner that the body then snags on)
-  if (e.climb || e.pos.y > 0.6 || (Math.hypot(wp.x - e.pos.x, wp.z - e.pos.z) < 2 && clearTo(e, wp.x, wp.z))) return wp;
-  if (navMap !== currentMap) { nav = buildNav(boxes.filter(b => !b.dyn), LIMIT, R, STEP, H, PADS.filter(p => p.y < 0.6).map(p => ({ x: p.x, z: p.z, r: PAD_R }))); navMap = currentMap; }
+  if (currentMap === 'rock' && !onIsland(wp.x, wp.z)) wp = stayInland({ x: wp.x, z: wp.z }, 1.5);
+  if (e.climb || e.pos.y > groundAt(e.pos.x, e.pos.z) + 0.6 || (Math.hypot(wp.x - e.pos.x, wp.z - e.pos.z) < 2 && clearTo(e, wp.x, wp.z))) return wp;
+  if (navMap !== currentMap) {
+    const pads = PADS.filter(p => p.y < groundAt(p.x, p.z) + 0.6).map(p => ({ x: p.x, z: p.z, r: PAD_R }));
+    nav = buildNav(boxes.filter(b => !b.dyn), LIMIT, R, STEP, H, pads, currentMap === 'rock' ? onIsland : null);
+    navMap = currentMap;
+  }
   return navToward(nav, e.pos.x, e.pos.z, wp.x, wp.z) || wp;
 }
 // nothing solid between e and (x, z) at knee height
@@ -93,20 +147,30 @@ function clearTo(e, x, z) {
   const d = _h.length(); if (d < 0.01) return true;
   _h.divideScalar(d); return rayWorld(_o, _h, d) >= d;
 }
+function groundGoal(x, z) {
+  const p = new V3(x, 0, z);
+  if (currentMap === 'rock') stayInland(p, 1.5);
+  p.y = groundAt(p.x, p.z);
+  return p;
+}
+function openGround(x, z) {
+  return (currentMap !== 'rock' || onIsland(x, z)) &&
+    !boxes.some(b => x + 1 > b.min.x && x - 1 < b.max.x && z + 1 > b.min.z && z - 1 < b.max.z);
+}
 function randomGoal() {
   if (oneLife() && storm.on) { // somewhere inside the next circle
     for (let i = 0; i < 20; i++) {
       const a = Math.random() * Math.PI * 2, d = Math.sqrt(Math.random()) * storm.tr * 0.8, x = storm.tx + Math.cos(a) * d, z = storm.tz + Math.sin(a) * d;
-      if (Math.abs(x) < HALF && Math.abs(z) < HALF && !boxes.some(b => x + 1 > b.min.x && x - 1 < b.max.x && z + 1 > b.min.z && z - 1 < b.max.z)) return new V3(x, 0, z);
+      if (Math.abs(x) < HALF && Math.abs(z) < HALF && openGround(x, z)) return groundGoal(x, z);
     }
-    return new V3(storm.tx, 0, storm.tz);
+    return groundGoal(storm.tx, storm.tz);
   }
   if (STAIRS.length && Math.random() < 0.25) { const st = pick(STAIRS); return new V3(st.top[0], st.y1, st.top[1]); } // roam upstairs too
   for (let i = 0; i < 20; i++) {
     const x = rand(-HALF, HALF), z = rand(-HALF, HALF);
-    if (!boxes.some(b => x + 1 > b.min.x && x - 1 < b.max.x && z + 1 > b.min.z && z - 1 < b.max.z)) return new V3(x, 0, z);
+    if (openGround(x, z)) return groundGoal(x, z);
   }
-  return new V3(rand(-4, 4), 0, rand(-4, 4));
+  return groundGoal(rand(-4, 4), rand(-4, 4));
 }
 export function updateBot(b, dt) {
   if (!b.alive) { if (now >= b.respawnAt) respawn(b); return; }
@@ -116,14 +180,12 @@ export function updateBot(b, dt) {
   const blind = now < b.blindUntil, stunned = now < b.stunUntil;
   if (blind) ai.visible = false; // flashed: can't pick anyone out, just wanders
   else if (now >= ai.nextScan) {
-    ai.nextScan = now + 0.22;
-    let best = null, bd = Infinity;
-    for (const t of ents) {
-      if (t === b || !t.alive || t.drop || sameTeam(t, b)) continue;
-      if (t.ai && oneLife() && now - b.landedAt < LOOT_WINDOW && b.hurtBy !== t) continue; // fresh off the blimp: loot, leave other bots be
-      let d = t.pos.distanceTo(b.pos) * (t.isPlayer ? 0.85 : 1) * (t.knock ? 2.5 : 1); // someone already down can wait
-      if (d < 55 && d < bd && canSee(b, t)) { bd = d; best = t; }
-    }
+    // See threats immediately after landing. Spread subsequent scans across
+    // the 220 ms cycle and preserve their phase across uneven frame intervals.
+    if (ents.length <= 12) ai.nextScan = now + 0.22;
+    else if (!ai.nextScan || now - ai.nextScan > 0.11) ai.nextScan = now + 0.11 + (b.bid * 5 % 13) * (0.22 / 12);
+    else ai.nextScan += 0.22;
+    const best = nearestVisible(b);
     if (best) {
       if (ai.target !== best || !ai.visible) {
         const toT = Math.atan2(-(best.pos.x - b.pos.x), -(best.pos.z - b.pos.z));
@@ -261,9 +323,11 @@ export function botState() {
 export function syncBots(list) {
   if (!Array.isArray(list)) return;
   const seen = new Set();
-  for (const a of list.slice(0, 12)) {
+  const cap = botCap(currentMap, game), teamLimit = currentMap === 'rock' ? maxTeams(cfg().sq, currentMap) : 12;
+  for (let i = 0; i < list.length && i < cap; i++) {
+    const a = list[i];
     if (!Array.isArray(a)) continue;
-    const id = 'b' + (a[0] | 0), team = teamsOn() ? (a[2] === 0 || a[2] === 1 ? a[2] : undefined) : squadsOn() && Number.isInteger(a[2]) && a[2] >= 0 && a[2] < 12 ? a[2] : undefined; seen.add(id);
+    const id = 'b' + (a[0] | 0), team = teamsOn() ? (a[2] === 0 || a[2] === 1 ? a[2] : undefined) : squadsOn() && Number.isInteger(a[2]) && a[2] >= 0 && a[2] < teamLimit ? a[2] : undefined; seen.add(id);
     let b = net.bots.get(id);
     if (!b) {
       const name = cleanName(a[1]) || 'Bot';
@@ -296,7 +360,7 @@ function botShotFx(b) {
   sfxShot(w.id, distVol(b.pos), { sup: !!b.su, by: b, pan: panOf(b.pos) });
 }
 export function removeNetBot(b) {
-  scene.remove(b.mesh); net.bots.delete(b.peer);
+  discardBot(b.mesh); net.bots.delete(b.peer);
   const i = ents.indexOf(b); if (i >= 0) ents.splice(i, 1);
   scoresChanged();
 }
@@ -310,7 +374,7 @@ export function updateRoster() {
   const c = cfg(), hum = humansInMatch(), want = new Map();
   if (teamsOn()) { for (const t of [0, 1]) want.set(t, Math.max(0, c.ts - hum.filter(h => (h.team | 0) === t).length)); }
   else if (squadsOn()) { for (const t of botSquads(hum, c.sq, squadBotCount(hum, c), c.fill !== 0)) want.set(t, (want.get(t) || 0) + 1); }
-  else want.set(undefined, Math.max(0, Math.min(c.bots, 12 - hum.length)));
+  else want.set(undefined, Math.max(0, Math.min(c.bots, currentMap === 'rock' ? botCap(currentMap, game) : 12 - hum.length)));
   const bots = ents.filter(e => e.ai);
   for (const b of bots) if (!want.has(b.team)) removeBot(b); // left over from another game type
   for (const [t, n] of want) {

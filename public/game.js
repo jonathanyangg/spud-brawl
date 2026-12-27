@@ -1,3 +1,6 @@
+import { botCap, maxTeams, suggestedTeams } from './maps.js';
+export { maxTeams };
+import { updateContacts } from './contact.js';
 // Spud Brawl: an arena shooter. The game itself: rendering, physics, combat, loot, matches and the main loop.
 import { chestLight, chestParts, chestSpent } from './chest.js';
 import * as THREE from 'three';
@@ -7,7 +10,8 @@ import {
   ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
 } from './config.js';
-import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
+import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, collisions, currentMap, groundAt, loadMap, mapFor, mapLook } from './world.js';
+import { groundHit, stayInland } from './maps/ridge.js';
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
 import { underfoot } from './footing.js';
@@ -41,7 +45,7 @@ import {
   startDrop, storm, SUPPLY, supplyLoot, updateDrop, updateFlight, updateStorm, updateSupply
 } from './modes/br.js';
 export {
-  botDrop, brAlive, DROP_ST, FLIGHT, flightT, LOOT_WINDOW, setCanopy, storm, stormState, stormText, SUPPLY, supplyStatus, syncStorm, updateSupply
+  botDrop, brAlive, DROP_ST, FLIGHT, flightT, setCanopy, storm, stormState, stormText, SUPPLY, supplyStatus, syncStorm, updateSupply
 } from './modes/br.js';
 import {
   applyInvite, enterLobby, initMenu, inviteLink, outOfMatch, readyOutFrame, renderLobbyUI, toggleReadyOut, updateLobby, updateReadyOut
@@ -138,7 +142,7 @@ initVM(vmScene);
 
 let sizeKey = '', frameNo = 0;
 function resize() {
-  const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = pixelRatio(w, h, devicePixelRatio || 1);
+  const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = pixelRatio(w, h, devicePixelRatio || 1) * Q.scale;
   const key = w + 'x' + h + '@' + dpr; if (key === sizeKey) return; sizeKey = key;
   renderer.setDrawingBufferSize(w, h, dpr);
   camera.aspect = vmCam.aspect = w / h;
@@ -159,24 +163,11 @@ export function applyQuality(step = false) {
 }
 
 // ---------- geometry helpers ----------
-function rayBox(o, d, b) {
-  let tmin = 0, tmax = Infinity;
-  for (const a of 'xyz') {
-    if (Math.abs(d[a]) < 1e-9) { if (o[a] < b.min[a] || o[a] > b.max[a]) return null; }
-    else {
-      let t1 = (b.min[a] - o[a]) / d[a], t2 = (b.max[a] - o[a]) / d[a];
-      if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
-      if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
-      if (tmin > tmax) return null;
-    }
-  }
-  return tmin;
-}
 export function rayWorld(o, d, maxT) {
   let best = maxT;
   if (d.y < -1e-6) { const t = -o.y / d.y; if (t < best) best = t; }
-  for (const b of boxes) { const t = rayBox(o, d, b); if (t !== null && t < best) best = t; }
-  return best;
+  best = collisions.ray(o, d, best);
+  return currentMap === 'rock' ? groundHit(o, d, best) : best;
 }
 function raySphere(o, d, c, r) {
   const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
@@ -206,15 +197,20 @@ export const bodyC = (e, out = new V3()) => out.set(e.pos.x, e.pos.y + 1.25 * po
 function overlaps(e, b, h = H * poseK(e)) {
   return e.pos.x + R > b.min.x && e.pos.x - R < b.max.x && e.pos.z + R > b.min.z && e.pos.z - R < b.max.z && e.pos.y + h > b.min.y && e.pos.y < b.max.y;
 }
-export const canStand = e => !boxes.some(b => overlaps(e, b, H));
+export const canStand = e => !collisions.nearby(e.pos).some(b => overlaps(e, b, H));
 // Moon Knives plays in low gravity
 export const grav = () => (game === 'moon' ? G * 0.38 : G);
 export function moveEntity(e, dt) {
   e.vel.y -= grav() * dt;
   e.bumped = false;
   for (const ax of ['x', 'z']) {
+    const walking = currentMap === 'rock' && e.onGround && e.vel.y <= 0 && Math.abs(e.pos.y - groundAt(e.pos.x, e.pos.z)) < 0.05;
     e.pos[ax] += e.vel[ax] * dt;
-    for (const b of boxes) {
+    if (currentMap === 'rock') {
+      stayInland(e.pos);
+      if (walking) e.pos.y = groundAt(e.pos.x, e.pos.z);
+    }
+    for (const b of collisions.nearby(e.pos)) {
       if (!overlaps(e, b)) continue;
       if (b.max.y - e.pos.y <= STEP && e.onGround) { e.pos.y = b.max.y; continue; }
       const c = (b.min[ax] + b.max[ax]) / 2;
@@ -224,18 +220,19 @@ export function moveEntity(e, dt) {
   }
   const y0 = e.pos.y;
   e.pos.y += e.vel.y * dt; e.onGround = false;
-  if (e.pos.y <= 0) { e.pos.y = 0; if (e.vel.y < 0) e.vel.y = 0; e.onGround = true; }
+  const floorY = groundAt(e.pos.x, e.pos.z);
   // falling: land on the highest floor the feet passed through this frame. A fast fall (off a roof at a low frame
   // rate, out of the blimp) can move more than a thin floor's thickness in one frame, which used to drop you through it
   if (e.vel.y < 0) {
     let top = -Infinity;
-    for (const b of boxes) {
+    for (const b of collisions.nearby(e.pos)) {
       if (b.max.y > y0 + 0.001 || b.max.y <= e.pos.y || b.max.y <= top) continue;
       if (e.pos.x + R > b.min.x && e.pos.x - R < b.max.x && e.pos.z + R > b.min.z && e.pos.z - R < b.max.z) top = b.max.y;
     }
     if (top > -Infinity) { e.pos.y = top; e.vel.y = 0; e.onGround = true; }
   }
-  for (const b of boxes) {
+  if (e.pos.y <= floorY) { e.pos.y = floorY; if (e.vel.y < 0) e.vel.y = 0; e.onGround = true; }
+  for (const b of collisions.nearby(e.pos)) {
     if (!overlaps(e, b)) continue;
     if (e.vel.y <= 0 && e.pos.y > b.max.y - 0.7) { e.pos.y = b.max.y; e.vel.y = 0; e.onGround = true; }
     else if (e.vel.y > 0) { e.pos.y = b.min.y - H * poseK(e) - 0.001; e.vel.y = 0; }
@@ -244,7 +241,7 @@ export function moveEntity(e, dt) {
   // the top): step out sideways the shortest way. Left inside, the camera sat in the box and the view glitched through it
   for (let pass = 0; pass < 3; pass++) {
     let moved = false;
-    for (const b of boxes) {
+    for (const b of collisions.nearby(e.pos)) {
       if (!overlaps(e, b)) continue;
       const px = [b.min.x - R - 0.001 - e.pos.x, b.max.x + R + 0.001 - e.pos.x], pz = [b.min.z - R - 0.001 - e.pos.z, b.max.z + R + 0.001 - e.pos.z];
       const dx = Math.abs(px[0]) < Math.abs(px[1]) ? px[0] : px[1], dz = Math.abs(pz[0]) < Math.abs(pz[1]) ? pz[0] : pz[1];
@@ -254,6 +251,7 @@ export function moveEntity(e, dt) {
     if (!moved) break;
   }
   const lim = LIMIT - R; e.pos.x = clamp(e.pos.x, -lim, lim); e.pos.z = clamp(e.pos.z, -lim, lim); // never over the boundary wall
+  if (currentMap === 'rock') stayInland(e.pos);
   if (e.onGround) {
     e.launched = false;
     for (const pd of PADS) if (Math.abs(e.pos.y - pd.y) < 0.3 && Math.hypot(e.pos.x - pd.x, e.pos.z - pd.z) < PAD_R) { launch(e, pd); break; }
@@ -447,7 +445,8 @@ function updateParts(dt) {
     if (!p.m.visible) continue;
     p.life -= dt; if (p.life <= 0) { p.m.visible = false; continue; }
     p.vel.y -= 16 * dt; p.m.position.addScaledVector(p.vel, dt);
-    if (p.m.position.y < 0.04) { p.m.position.y = 0.04; p.vel.multiplyScalar(0.4); p.vel.y = Math.abs(p.vel.y) * 0.3; }
+    const ground = groundAt(p.m.position.x, p.m.position.z) + 0.04;
+    if (p.m.position.y < ground) { p.m.position.y = ground; p.vel.multiplyScalar(0.4); p.vel.y = Math.abs(p.vel.y) * 0.3; }
     p.m.scale.setScalar(p.size * Math.min(1, p.life / p.max * 2));
   }
 }
@@ -533,13 +532,14 @@ export function respawn(e) {
   const s = pickSpawn(e);
   clearWeaponShot(e);
   e.pos.set(s[0] + rand(-0.5, 0.5), 0, s[1] + rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
+  e.pos.y = groundAt(e.pos.x, e.pos.z);
   e.guns = gunsFor(e); e.weapon = e.isPlayer ? 0 : (Math.random() * e.guns.length) | 0; e.prevWeapon = e.guns.length > 1 ? 1 : 0;
   e.nade = e.isPlayer ? prog.nade : 'frag'; e.stunUntil = e.blindUntil = 0;
   e.hp = 100; e.alive = true; e.reloading = false; e.ammo = e.guns.map(w => w.mag); e.streak = 0; e.armor = 0;
   e.crouch = e.slideK = e.slide = 0; e.sprint = e.crouchOn = false;
   e.yaw = Math.atan2(e.pos.x, e.pos.z) + rand(-0.4, 0.4); e.pitch = 0; e.protectUntil = now + 1.5; e.lastHurt = -99;
   if (e.vehicle) exitVehicle(e);
-  e.res = { light: 0, shells: 0, heavy: 0, rockets: 0 }; e.heals = { bandage: 0, medkit: 0 }; e.frags = 0; e.useT = null; e.drop = null; e.landedAt = -99; e.hurtBy = null;
+  e.res = { light: 0, shells: 0, heavy: 0, rockets: 0 }; e.heals = { bandage: 0, medkit: 0 }; e.frags = 0; e.useT = null; e.drop = null; e.hurtBy = null;
   e.knock = null; e.rev = null;
   if (e.isPlayer) endSpec();
   if (!e.isPlayer) {
@@ -580,14 +580,12 @@ export function botSquads(hum, sq, n, fill = true) {
   return out;
 }
 export const SQUAD_NAMES = ['', 'Solo', 'Duos', 'Trios', 'Squads'];
-// squads: the match holds up to 12 soldiers, so up to 12 / sq squads; the room (or menu) picks how many squads play
-export const maxTeams = sq => Math.max(2, Math.floor(12 / Math.max(1, sq)));
 // how many bots a squads match needs: bots fill the players' squads (unless fill is off) and make up the other squads
 export function squadBotCount(hum, c) {
-  const sq = clamp(c.sq | 0, 2, 4), mt = maxTeams(sq), want = clamp(c.teams | 0 || mt, 2, mt);
+  const sq = clamp(c.sq | 0, 2, 4), mt = maxTeams(sq, currentMap), want = clamp(c.teams | 0 || suggestedTeams(sq, currentMap), 2, mt);
   const hs = new Set(hum.map(h => h.team)).size, squads = Math.max(want, hs);
   const n = c.fill !== 0 ? squads * sq - hum.length : (squads - hs) * sq;
-  return clamp(n, 0, 12 - hum.length);
+  return clamp(n, 0, botCap(currentMap, 'br') + 1 - hum.length);
 }
 // the match settings: the room's online, the menu's offline
 export const cfg = () => {
@@ -956,7 +954,8 @@ function updateNades(dt) {
     n.vel.y -= grav() * dt;
     const prev = n.pos.clone();
     n.pos.addScaledVector(n.vel, dt);
-    if (n.pos.y < 0.17) { n.pos.y = 0.17; n.vel.y = Math.abs(n.vel.y) * 0.4; n.vel.x *= 0.7; n.vel.z *= 0.7; }
+    const bounceY = groundAt(n.pos.x, n.pos.z) + 0.17;
+    if (n.pos.y < bounceY) { n.pos.y = bounceY; n.vel.y = Math.abs(n.vel.y) * 0.4; n.vel.x *= 0.7; n.vel.z *= 0.7; }
     for (const b of boxes) {
       const r = 0.17;
       if (n.pos.x > b.min.x - r && n.pos.x < b.max.x + r && n.pos.y > b.min.y - r && n.pos.y < b.max.y + r && n.pos.z > b.min.z - r && n.pos.z < b.max.z + r) {
@@ -1117,7 +1116,9 @@ export function dropCamera(p, dt = 0) {
   fwdVec(p.yaw, p.pitch, _f);
   if (p.drop && p.drop.stage === 'ride' && FLIGHT.mesh) {
     hideSelf();
-    camera.position.copy(FLIGHT.mesh.position).addScaledVector(_f, -26); camera.position.y += 5;
+    const island = currentMap === 'rock';
+    camera.position.copy(FLIGHT.mesh.position).addScaledVector(_f, island ? -38 : -26);
+    camera.position.y += island ? -8 : 5;
   } else if (p.drop) {
     const rush = clamp((-p.vel.y - 3) / 19, 0, 1); airStreaks(p, dt, p.drop.stage === 'fall' ? rush : 0); wind(0.25 + 0.75 * rush);
     if (!selfMesh) selfMesh = soldierMesh('', p.color, true, { uniform: prog.uniform, camo: prog.camo[p.guns[p.weapon].id] });
@@ -1293,10 +1294,10 @@ export const CH = { list: [], items: [], byId: new Map(), seq: 0 };
 export const AMMO_KEYS = Object.keys(AMMO), HEAL_KEYS = Object.keys(HEALS);
 export function chestMesh(c) {
   const g = new THREE.Group();
-  const { base, lid, light } = chestParts(!!c.supply), trims = [light]; g.add(base, lid, light);
+  const { base, low, lid, light } = chestParts(!!c.supply), trims = [light]; g.add(base, low, lid, light);
   const beam = lootBeam(0xffc35a, 6, 0.16); beam.position.y = 0.6; g.add(beam);
   g.position.set(c.x, c.y, c.z); g.rotation.y = c.rot; scene.add(g);
-  Object.assign(c, { mesh: g, lid, trims, beam });
+  Object.assign(c, { mesh: g, base, low, lid, trims, beam });
 }
 function fallbackChests() {
   return SPAWNS.map(s => [s[0], s[1], 0]).filter(([x, z, y]) => !boxes.some(b => x + 0.6 > b.min.x && x - 0.6 < b.max.x && z + 0.6 > b.min.z && z - 0.6 < b.max.z && y + 0.5 > b.min.y && y < b.max.y - 0.05));
@@ -1646,9 +1647,19 @@ function finishReload(e) {
 function updateLoot(dt) {
   if (!CH.list.length && !CH.items.length) return;
   chestLight.emissiveIntensity = 1.4 + 0.7 * Math.sin(now * 3);
-  for (const c of CH.list) if (c.open && c.lid.rotation.x < 1.85) c.lid.rotation.x += (1.9 - c.lid.rotation.x) * Math.min(1, dt * 10);
+  const scale = 75 / camera.fov;
+  const chestRange = Math.max(12, Q.far) * scale;
+  for (const c of CH.list) {
+    // Hysteresis keeps the detail stable while strafing on the threshold.
+    const near = camera.position.distanceToSquared(c.mesh.position) < (chestRange * (c.base.visible ? 1.1 : 1)) ** 2;
+    c.base.visible = c.lid.children[0].visible = near;
+    c.low.visible = c.lid.children[1].visible = !near;
+    if (c.open && c.lid.rotation.x < 1.85) c.lid.rotation.x += (1.9 - c.lid.rotation.x) * Math.min(1, dt * 10);
+  }
   for (const it of CH.items) {
     const k = clamp((now - it.born) / 0.4, 0, 1);
+    // Keep rarity beacons and glows at range. Reinstate the detailed pickup when aiming.
+    it.spin.visible = camera.position.distanceToSquared(it.mesh.position) < (chestRange * 1.5) ** 2;
     if (it.set) continue; // lying where it landed
     it.mesh.position.set(it.fx + (it.x - it.fx) * k, it.y + Math.sin(k * Math.PI) * 0.8, it.fz + (it.z - it.fz) * k); it.spin.rotation.y = it.ph + (1 - k) * 5; it.set = k === 1;
   }
@@ -1728,7 +1739,10 @@ export function setLook(name) {
 }
 export function setMap(name) {
   if (name === currentMap) return;
-  loadMap(scene, name); setLook(mapLook); resetVehicles();
+  loadMap(scene, name);
+  camera.far = currentMap === 'rock' ? 750 : 300;
+  camera.updateProjectionMatrix();
+  setLook(mapLook); resetVehicles();
   for (const n of nades) scene.remove(n.m); nades.length = 0;
   for (const pl of piles) clearPile(pl); piles.length = 0;
 }
@@ -1736,7 +1750,7 @@ export function setMap(name) {
 let loadT = 0;
 function showLoading() {
   const L = $('loading'), g = GAMES[settings.game] ? settings.game : 'ffa', m = g === EVENT.game ? EVENT.map : mapFor(g, settings.map); if (settings.mode === 'online') return;
-  L.querySelector('.ph').style.backgroundImage = `url(/ui/map-${m}.v1.webp)`; L.querySelector('b').textContent = MAPS[m]; L.querySelector('i').textContent = GAMES[g];
+  L.querySelector('.ph').style.backgroundImage = `url(/ui/map-${m}.v${m === 'rock' ? 2 : 1}.webp)`; L.querySelector('b').textContent = MAPS[m]; L.querySelector('i').textContent = GAMES[g];
   L.classList.add('show'); clearTimeout(loadT); loadT = setTimeout(() => L.classList.remove('show'), 650);
 }
 // fromLink: joined by opening an invite link. Browsers only grab the mouse after a click,
@@ -1764,7 +1778,7 @@ export function startGame(fromLink = false) {
   if (mode === 'online' || !versus()) setupBots(0, settings.diff);
   else if (teamsOn()) { const ts = clamp(settings.ts | 0, 1, 6); setupBots(ts * 2 - 1, settings.diff, [...Array(ts - 1).fill(0), ...Array(ts).fill(1)]); } // you plus ts - 1 bots, against ts bots
   else if (squadsOn()) { const sq = cfg().sq, n = squadBotCount([player], cfg()); setupBots(n, settings.diff, botSquads([player], sq, n, cfg().fill !== 0)); } // your squad first, then bot squads
-  else { const c = cfg(); setupBots(c.bots, c.diff); } // (Frost Fest: always 7 hard bots)
+  else { const c = cfg(); setupBots(clamp(c.bots | 0, 0, botCap(currentMap, game)), c.diff); } // (Frost Fest: always 7 hard bots)
   player.kills = player.deaths = 0; player.nadeReady = 0;
   respawn(player); dressVM(); refreshVM();
   if (game === 'aim') startAim();
@@ -1867,10 +1881,33 @@ function updateHitDebug() {
   }
 }
 // F3: a readout of where you are and what the camera is inside, so a screenshot of a glitch says where it happened
-let debugOn = false, debugAt = 0;
-addEventListener('keydown', e => { if (e.code === 'F3' && !e.repeat) { e.preventDefault(); debugOn = !debugOn; $('dbg').hidden = !debugOn; } });
+let debugOn = false, debugAt = 0, graphicsLabel;
+let cpuStart = 0, simTotal = 0, simFrames = 0;
+// Record browser callback spacing only while F3 is visible. Artificial ticks
+// and time spent in a hidden tab must not inflate the frame-time percentile.
+const frameTimes = new Float32Array(300);
+let frameCount = 0, lastSample;
+function clearSamples() { frameCount = 0; lastSample = undefined; }
+document.addEventListener('visibilitychange', clearSamples);
+function graphicsPath() {
+  const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = ext && gl.getParameter(ext.UNMASKED_RENDERER_WEBGL);
+  if (!gpu) return 'WebGL 2 · renderer unknown';
+  if (/swiftshader|llvmpipe|softpipe|software rasterizer|microsoft basic render/i.test(gpu)) return 'Software WebGL';
+  return /apple|nvidia|intel|radeon|adreno|mali|geforce|amd/i.test(gpu) ? 'GPU WebGL' : 'WebGL 2 · renderer unknown';
+}
+addEventListener('keydown', e => { if (e.code === 'F3' && !e.repeat) { e.preventDefault(); debugOn = !debugOn; clearSamples(); simFrames = simTotal = 0; $('dbg').hidden = !debugOn; } });
 function updateDebug() {
-  if (!debugOn || performance.now() < debugAt) return; debugAt = performance.now() + 150;
+  if (!debugOn) return;
+  const end = performance.now();
+  simTotal += end - cpuStart; simFrames++;
+  if (end < debugAt) return;
+  debugAt = end + 500;
+  graphicsLabel ??= graphicsPath();
+  const cpu = (simTotal / simFrames).toFixed(1);
+  const samples = frameTimes.slice(0, frameCount).sort();
+  const p95 = samples.length < 20 ? '…' : samples[Math.ceil(samples.length * 0.95) - 1].toFixed(1);
+  simTotal = simFrames = 0;
   const p = player, c = camera.position, f = v => v.toFixed(2);
   const inCam = boxes.filter(b => c.x > b.min.x && c.x < b.max.x && c.y > b.min.y && c.y < b.max.y && c.z > b.min.z && c.z < b.max.z).length;
   const link = mode === 'online' && net.room?.diagnostics();
@@ -1878,6 +1915,8 @@ function updateDebug() {
   const rigged = actors.filter(e => hasModel(e.mesh)).length;
   const modelState = MODELS.files.get(SOLDIER_URL)?.state || 'pending';
   $('dbg').textContent = `${fps} FPS · ${Q.name} · ${canvas.width}×${canvas.height}\n` +
+    `Frame p95 ${p95} ms · ${samples.length} frames\n` +
+    `${graphicsLabel} · update ${cpu} ms · ${renderer.info.render.calls} draws\n` +
     `Soldier ${modelState} · ${rigged}/${actors.length} rigged\n` +
     (link ? `${link.compact ? 'Snapshot' : 'JSON'} · RTT ${link.rtt ?? '…'} ms · ↓ ~${link.kbps} kbps · ${link.packets} msg/s\n` : '') +
     `${currentMap} ${state}${p.alive ? '' : ' dead'}${spec.who ? ' spectating ' + spec.who.name : ''}\n` +
@@ -1889,6 +1928,10 @@ function updateDebug() {
 let last = performance.now(), sampleStart = last, frames = 0, fps = 0;
 function frame(t) {
   requestAnimationFrame(frame);
+  if (debugOn && state === 'playing' && !document.hidden) {
+    if (lastSample !== undefined && t > lastSample) frameTimes[frameCount++ % frameTimes.length] = t - lastSample;
+    lastSample = t;
+  } else if (lastSample !== undefined) clearSamples();
   if (t - sampleStart >= 500) {
     fps = Math.round(frames * 1000 / (t - sampleStart));
     frames = 0; sampleStart = t;
@@ -1904,8 +1947,15 @@ function menuWarm(t) {
   if (warm > 0 && Q.shadow) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
 }
 export function tick(t, draw = true) {
+  if (debugOn) cpuStart = performance.now();
   if (devicePixelRatio !== lastDpr) { lastDpr = devicePixelRatio; resize(); }
-  if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
+  if (state === 'playing' && t > last) {
+    const tier = Q.name;
+    if (watchFrames((t - last) / 1000)) {
+      if (tier === Q.name) resize(); // keep the same materials, lights and compiled programs
+      else applyQuality(true);
+    }
+  }
   const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
   if (state === 'playing' || (state === 'menu' && camHold) || (state === 'paused' && mode === 'online')) {
@@ -1957,11 +2007,11 @@ export function tick(t, draw = true) {
   renderer.info.reset(); renderer.clear();
   if (state === 'menu' && !camHold) menuWarm(t);
   if (front) drawFront(renderer, menuDt); // the menus have their own 3D scene (stage.js)
-  else renderer.render(scene, camera);
+  else { updateContacts(scene, ents, player); renderer.render(scene, camera); }
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }
 
-if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50, i === n - 1); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
+if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: (n, draw = true, ms = 50) => { for (let i = 0; i < n; i++) tick(last + ms, draw && i === n - 1); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },

@@ -2,6 +2,7 @@
 // Most maps are 64 x 64 inside the perimeter wall. Battle Royale also has two larger islands.
 // HALF is how far from the center the playable ground reaches, for bots and spawns that pick random spots.
 import * as THREE from 'three';
+import { indexBoxes } from './collision.js';
 import { R } from './config.js';
 import { mutedSRGB, lerpSRGB } from './look.js';
 import { world, boxes, SPAWNS, CHESTS, VEHICLES, clearMap, mergeWorld, separateFaces } from './kit.js';
@@ -14,12 +15,17 @@ import stack from './maps/stack.js';
 import highrise from './maps/highrise.js';
 import island from './maps/island.js';
 import rock from './maps/rock.js';
+import { terrainY } from './maps/ridge.js';
+import { applyLightmap } from './lightmap.js';
+import drydock from './maps/drydock.js';
 import { MAPS } from './maps.js';
 export { BR_ONLY, MAPS, mapFor } from './maps.js';
 export { boxes, SPAWNS, STAIRS, PADS, PAD_R, ICE, CHESTS, VEHICLES, boxGeo, LIMIT } from './kit.js';
 
-const BUILD = { depot, yard, dunes, frost, stack, highrise, island, rock };
+const BUILD = { depot, yard, dunes, frost, stack, highrise, drydock, island, rock };
+export let collisions = indexBoxes(boxes);
 export let currentMap = null;
+export const groundAt = (x, z) => currentMap === "rock" ? terrainY(x, z) : 0;
 // ---------- the realistic grade ----------
 // every map material once: colours desaturated and a touch darker (military drab, not toy-bright), and plain surfaces
 // get a faint weathering texture so nothing looks freshly painted. Glowing and see-through things keep their colour.
@@ -56,6 +62,9 @@ export function loadMap(scene, name) {
   clearMap(scene);
   const m = BUILD[name]();
   separateFaces(); // no two surfaces in the same place (they flicker)
+  currentMap = name;
+  collisions = indexBoxes(boxes);
+  applyLightmap(name);
   HALF = m.half || 29; mapLook = m.look || null;
   scene.add(world);
   readFooting(); // before the pieces are merged
@@ -65,10 +74,9 @@ export function loadMap(scene, name) {
   const sky = lerpSRGB(muted(new THREE.Color(m.sky), 0.35, 0.92), new THREE.Color(0xa9b0b4), 0.35);
   scene.background = sky;
   scene.fog = new THREE.Fog(sky, m.fog[0] * 0.7, m.fog[1] * 0.85);
-  for (const [x, z] of m.spawns) if (!boxes.some(b => b.min.y < 1 && x + R > b.min.x && x - R < b.max.x && z + R > b.min.z && z - R < b.max.z)) SPAWNS.push([x, z]);
+  for (const [x, z] of m.spawns) if (!boxes.some(b => b.min.y < groundAt(x, z) + 1 && x + R > b.min.x && x - R < b.max.x && z + R > b.min.z && z - R < b.max.z)) SPAWNS.push([x, z]);
   if (Array.isArray(m.chests)) CHESTS.push(...m.chests);
   if (Array.isArray(m.vehicles)) VEHICLES.push(...m.vehicles);
   console.assert(SPAWNS.length >= 8, `map ${name} has only ${SPAWNS.length} clear spawns`);
-  currentMap = name;
   return name;
 }

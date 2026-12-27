@@ -91,8 +91,8 @@ async function start(t, count) {
     for (const socket of sockets) socket.terminate();
     await new Promise(resolve => server.close(resolve));
   });
-  async function open(room, id, snap = true, key = 'test-key-12345678') {
-    const query = new URLSearchParams({ room, id, key, pub: 1, snap: Number(snap) });
+  async function open(room, id, snap = true, key = 'test-key-12345678', settings = {}) {
+    const query = new URLSearchParams({ ...settings, room, id, key, pub: 1, snap: Number(snap) });
     const ws = new WebSocket('ws://127.0.0.1:' + server.address().port + '/ws?' + query);
     sockets.push(ws);
     ws.messages = [];
@@ -107,6 +107,63 @@ async function start(t, count) {
   }
   return { open, gateway, url: 'http://127.0.0.1:' + server.address().port, list: () => JSON.parse(gateway.list()) };
 }
+
+test('Alcatraz bot limits survive party changes, both transports, late joins and a switch to a smaller map', async t => {
+  const { open, list } = await start(t, 0);
+  const host = await open('rockbots', 'leader', true, undefined, { map: 'rock', game: 'br', bots: 99, teams: 99, sq: 2 });
+  assert.equal(host.messages[0].cfg.bots, 50);
+  assert.equal(host.messages[0].cfg.teams, 25);
+  assert.equal(list()[0].max, 12, 'bot seats do not expand the human connection limit');
+  const snap = await open('rockbots', 'snap1');
+  const legacy = await open('rockbots', 'plain1', false);
+  await until(() => host.messages.at(-1).cfg.sq === 3);
+  assert.equal(host.messages.at(-1).cfg.teams, 17);
+  const bots = Array.from({ length: 50 }, (_, i) =>
+    [i, 'Bot number ' + i, i % 17, -72.42, 12.81, -57.14, 3.14, 0.81, 3, 1, 3, 0, 1, 0.84, 100, 0, 1.54, 80, 1, 0.22, 'friend', 0.18, 1]);
+  const state = { ...pose, bt: bots, ev: Array.from({ length: 24 }, (_, i) => [i+1, 's', 1, 2, 3, 4]) };
+  assert.ok(Buffer.byteLength(JSON.stringify(state)) < 16 * 1024);
+  send(host, state);
+  const latest = ws => ws.messages.filter(m => m.t === 'p').at(-1)?.pr;
+  await until(() => latest(snap) && latest(legacy));
+  assert.deepEqual(latest(snap).bt, bots);
+  assert.deepEqual(latest(legacy).bt, bots);
+  assert.equal(snap.binary, 1);
+  assert.equal(legacy.binary, 0);
+  const late = await open('rockbots', 'late1');
+  await until(() => latest(late));
+  assert.deepEqual(latest(late).bt, bots);
+  assert.equal(late.messages[0].cfg.teams, 12);
+  send(host, { ...pose, k: 1, bt: [...bots, [100, 'Extra']] });
+  await until(() => latest(snap)?.k === 1 && latest(legacy)?.k === 1);
+  assert.equal(latest(snap).bt.length, 50);
+  assert.equal(latest(legacy).bt.length, 50);
+  send(host, { t: 'set', map: 'island' });
+  await until(() => host.messages.at(-1).map === 'island');
+  assert.equal(host.messages.at(-1).cfg.bots, 11);
+  assert.equal(host.messages.at(-1).cfg.teams, 3);
+  assert.equal(list()[0].bots, 11);
+  const after = await open('rockbots', 'after1', false);
+  send(host, { ...pose, k: 2, bt: bots });
+  await until(() => latest(after)?.k === 2 && latest(snap)?.k === 2);
+  assert.equal(latest(snap).bt.length, 11);
+  assert.ok(after.messages.every(m => !m.pr?.bt || m.pr.bt.length <= 11), 'no stale large roster at catch-up');
+  send(host, { t: 'set', map: 'rock', bots: 50, sq: 2, teams: 25 });
+  await until(() => host.messages.at(-1).map === 'rock');
+  assert.equal(host.messages.at(-1).cfg.bots, 50);
+  assert.equal(host.messages.at(-1).cfg.teams, 25);
+  send(host, { t: 'lead', k: 'snap1' });
+  await until(() => snap.messages.at(-1).t === 'host' && snap.messages.at(-1).k === 'snap1');
+  send(host, { ...pose, k: 3, bt: bots });
+  await until(() => latest(legacy)?.k === 3);
+  assert.equal(latest(legacy).bt.length, 0, 'previous host cannot publish bots');
+  send(snap, { ...pose, k: 4, bt: bots });
+  await until(() => latest(legacy)?.k === 4);
+  assert.deepEqual(latest(legacy).bt, bots);
+  send(snap, { t: 'set', game: 'ffa' });
+  await until(() => host.messages.at(-1).game === 'ffa');
+  assert.equal(host.messages.at(-1).map, 'depot');
+  assert.equal(host.messages.at(-1).cfg.bots, 11);
+});
 
 for (const workers of [0, 2]) test('mixed versions, catch-up, filtering, reconnect and team isolation, workers=' + workers, async t => {
   const { open, list, gateway } = await start(t, workers);

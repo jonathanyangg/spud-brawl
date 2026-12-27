@@ -1,26 +1,11 @@
 import * as THREE from 'three';
-import { addBox as box, canvasTex, lambert, perimeter, slab, stairs, wall, win } from '../kit.js';
+import { addBox as box, canvasTex, lambert, world, boxes, WALLS, STAIRS, setLimit, slab, stairs, wall, win } from '../kit.js';
 import { as, cable, deco, dress, floor, frameWood, glass, iron, lampOn, lampPost, put, tag, wallLamp } from '../dress.js';
-import { crownGeo, leaves, plain, surface } from '../surfaces.js';
-
-// Keep the horizon inside the camera's 300 m clip distance, even from the opposite corner.
-// A low, folded strip of headland rises at the bridge approaches and dips across the bay.
-function headlands() {
-  const count = 112, terrain = new THREE.PlaneGeometry(1, 1, count, 3);
-  const vertices = terrain.attributes.position;
-  for (let i = 0; i <= count; i++) {
-    const a = 2 * Math.PI * i / count, x = Math.cos(a), z = Math.sin(a);
-    const rise = 14 + 7 * Math.sin(a * 5) + 5 * Math.cos(a * 12) + 2 * Math.cos(a * 28);
-    const anchorage = x < -0.5 && Math.abs(z) > 0.56;
-    const coast = x < -0.78 ? 167 : 141 + 8 * Math.sin(a * 8);
-    const ridge = anchorage ? 13 + rise * 0.4 : rise;
-    const profile = [[coast, -6], [coast + 10, ridge * 0.6], [coast + 18, ridge], [193, -5]];
-    profile.forEach(([radius, y], j) => vertices.setXYZ(i + (count + 1) * j, radius * x, y, radius * z));
-  }
-  terrain.computeVertexNormals();
-  const hills = put(terrain, plain('rock_hills', { color: 0x827868, side: THREE.DoubleSide, flatShading: true }), 0, 0, 0);
-  hills.castShadow = hills.receiveShadow = false;
-}
+import { terrain, switchback } from './terrain.js';
+import { terrainY } from './ridge.js';
+import { bay } from './bay.js';
+import { cypress } from './cypress.js';
+import { plain, surface, leaves, crownGeo } from '../surfaces.js';
 
 // An original, compact interpretation of the federal prison island. West faces the Golden Gate.
 // Keep all collision geometry and chest order deterministic across clients.
@@ -65,24 +50,10 @@ export default function rock() {
     put(new THREE.PlaneGeometry(w, w / 5), mat, x, y, z).rotation.y = angle;
   }
 
-  // A low seawall keeps the bay visible at eye level. The uneven rocks underneath are scenery.
-  perimeter(stone, 0.78, 74);
-  floor(150, 150, 0, tex('grass', 'grass', 3.8, 0xb3b88b));
-  floor(400, 400, -4, plain('rock_ocean', { color: 0x286175, roughness: 0.18, metalness: 0.12 }));
-  headlands();
-  const path = tex('path', 'path', 3.5, 0xe8d9c0);
-  for (const s of [-1, 1]) {
-    floor(7, 126, 0.012, path, 26 * s, 0);
-    floor(131, 7, 0.018, path, 0, s * 32);
-    for (let i = -70; i <= 70; i += 10) {
-      const depth = 8 + 4 * Math.sin(0.33 * i + s);
-      for (const side of [true, false]) {
-        const x = side ? 75 * s : i, z = side ? i : 75 * s;
-        as(deco(x, z, side ? depth : 12, side ? 12 : depth, 5.3 + 0.6 * Math.cos(i), -6, cliff),
-          'crag', { amp: 0.24, cell: 3 });
-      }
-    }
-  }
+  setLimit(98);
+  terrain();
+  switchback();
+  bay();
   // Two suspension towers, a truss deck and catenary silhouette across the western horizon.
   const bridge = plain('rock_bridge', { color: 0xb34226 });
   deco(-138, 0, 10, 240, 2, 8, bridge).castShadow = false;
@@ -100,7 +71,24 @@ export default function rock() {
     for (let z = -56; z <= 56; z += 7) deco(x, z, 0.15, 0.15, 4 + 26 * (z / 62) ** 2, 10, bridge);
   }
 
-  // Cellhouse mesa. Two cross tunnels stay at sea level so a late circle never forces
+  // Build each block in local coordinates. Lift the static art, colliders, wall
+  // trim, bot routes and loot together before the detail and batching passes.
+  let objects = world.children.length, solids = boxes.length, walls = WALLS.length;
+  let flights = STAIRS.length, drops = chests.length;
+  function lift(y) {
+    for (; objects < world.children.length; objects++) world.children[objects].position.y += y;
+    for (; solids < boxes.length; solids++) {
+      const b = boxes[solids];
+      b.min.y += y; b.max.y += y; b.base = y;
+    }
+    for (; walls < WALLS.length; walls++) WALLS[walls].y += y;
+    for (; flights < STAIRS.length; flights++) {
+      STAIRS[flights].y0 += y; STAIRS[flights].y1 += y;
+    }
+    for (; drops < chests.length; drops++) chests[drops][2] += y;
+  }
+
+  // Cellhouse mesa. Two cross tunnels stay at ridge level so a late circle never forces
   // a climb. Four independent stairs reach the watch walk around the cellhouse.
   for (const s of [-1, 1]) {
     for (const t of [-1, 1]) box(10.75 * s, 14.75 * t, 16.5, 24.5, 3.7, 0, stone);
@@ -208,6 +196,8 @@ export default function rock() {
   slab(-11.5, 11.5, -20.5, 20.5, 12, stone, [-2.7, 2.7, -4, 4]);
   for (const z of [-10, 10]) deco(0, z, 0.35, 2.4, 0.12, 11.55, lampOn);
 
+  lift(9);
+
   // Rec yard. A central handball wall breaks long sight lines between the gates.
   floor(32, 42, 0.025, tex('court', 'asphalt', 4, 0x95bcb7), -47, 0);
   for (const s of [-1, 1]) {
@@ -233,8 +223,10 @@ export default function rock() {
   box(-68.5, -3.8, 7, 0.3, 1, 4, green);
   chest(-68, -2, 4);
 
+  lift(5);
+
   // Industries. A brick machine shop with loading bays, an office mezzanine and a boiler chimney.
-  floor(42, 29, 0.025, stone, -13, -52);
+  floor(42, 24, 0.025, stone, -13, -52);
   for (const s of [-1, 1]) {
     wall('x', -30, 4, -52 + 10 * s, 0, 6.5, brick, [door(-22, 5), win(-16), win(-10), door(-4, 5)]);
     wall('z', -62, -42, -13 + s * 17, 0, 6.5, brick, [door(-52, 4), win(-59), win(-45)]);
@@ -277,7 +269,21 @@ export default function rock() {
   crate(38, -50);
 
   // Ferry apron. Crane jib, hanging tackle, cargo maze and a moored launch beyond the quay.
-  floor(37, 66, 0.025, stone, 56, 3);
+  floor(36, 64, 0.025, stone, 56, 2);
+  // Worn concrete quay with timber fenders and paired mooring bitts.
+  deco(74.96, 2.5, 1.75, 65, 5.2, -5, stone);
+  deco(75.64, 2.5, 0.62, 65.3, 0.34, -0.14, wallM);
+  for (let z = -29; z < 35; z += 4) {
+    deco(76, z, 0.42, 0.55, 4.8, -4.45, dark);
+    deco(76, z, 0.44, 0.57, 0.24, 0.07, paint);
+    if ((z + 29) % 12 === 0) {
+      deco(74.7, z, 0.85, 1.6, 0.2, 0.2, dark);
+      for (const t of [-0.43, 0.43]) {
+        cylinder(74.7, z + t, 0.4, 0.42, 0.2, 0.2, dark);
+        cylinder(74.7, z + t, 0.82, 0.1, 0.29, 0.29, red);
+      }
+    }
+  }
   const cargo = [tex('reef', 'ribs', 2.2, 0x296b74), tex('rust', 'ribs', 2.2, 0xc05337), tex('ochre', 'ribs', 2.2, 0xd1a240)];
   function container(x, z, i, long, y = 0) {
     as(box(x, z, long ? 9 : 3, long ? 3 : 9, 3, y, cargo[i]), 'container');
@@ -296,6 +302,23 @@ export default function rock() {
   for (const x of [62, 82]) cable(new THREE.Vector3(69, 15, 4), new THREE.Vector3(x, 11, 4), 0, dark, 0.12, 1);
   deco(81, 4, 0.11, 0.11, 7, 3, dark);
   deco(81, 4, 0.9, 0.9, 0.9, 2.1, red);
+  // Pilot boat, with a tapered prow, gunwales, radar mast and tyre fenders.
+  for (let i = 0; i < 5; i++) {
+    const w = 5.7 - i * 1.06;
+    deco(81, 9.2 - 0.55 * i, w, 0.55, 2, -4.3, green);
+    deco(81, 9.2 - 0.55 * i, w, 0.55, 0.55, -2.3, paint);
+  }
+  for (const side of [-1,1]) {
+    for (let z = 10; z <= 26; z += 2) {
+      deco(81 + side * 2.9, z, 0.065, 0.065, 0.75, -1.75, paint);
+      if (z % 4 === 0) put(new THREE.TorusGeometry(0.5, 0.14, 5, 12), dark, 81 + side * 3.07, -2.5, z).rotation.y = Math.PI / 2;
+    }
+    deco(81 + side * 2.9, 18, 0.1, 16.6, 0.1, -1, paint);
+    for (let z = 17; z < 24; z += 1.5) deco(81 + side * 2.06, z, 0.15, 0.1, 1, -1, paint);
+  }
+  cylinder(81, 21, 0.62, 2.3, 0.1, 0.06, dark);
+  deco(81, 21, 2, 0.25, 0.19, 2.4, paint);
+  cylinder(81, 21, 2.91, 0.24, 0.13, 0.13, lampOn);
   deco(81, 18, 6, 17, 2, -4.3, green);
   deco(81, 18, 6, 17, 0.55, -2.3, paint);
   deco(81, 20, 4, 7, 2.1, -1.75, paint);
@@ -303,6 +326,8 @@ export default function rock() {
   deco(81, 20, 4.5, 7.5, 0.3, 0.35, red);
   for (const [x, z] of [[44, -25], [53, -14], [67, -5], [50, 6], [57, 15], [65, 26]]) chest(x, z);
   for (const [x, z] of [[44, -6], [60, -15], [57, 12], [42, 24], [65, 23]]) crate(x, z);
+
+  lift(0);
 
   // The old lighthouse terrace and the roofless shell of the warden's house.
   box(6, 54, 18, 18, 4, 0, stone);
@@ -330,39 +355,74 @@ export default function rock() {
   box(-50, 42, 2, 2, 7.5, 0, brick);
   chest(-50, 55); chest(-34, 44); chest(-38, 54);
 
+  lift(2);
+
   // Exposed shoreline runs alternate with rocky terraces and pockets of cypress.
-  const trees = [[-68, -65], [-61, -57], [-43, -64], [-58, -34], [-34, -30],
-    [-67, 32], [-64, 46], [-58, 59], [-34, 65], [-23, 37], [-14, 62],
-    [24, 55], [40, 66], [50, 54], [64, 60], [70, -37], [53, -58],
-    [17, -65], [21, -49], [9, -36], [30, 24], [32, -13], [-26, 18], [-27, -8]];
-  const leaf = leaves('rock_leaf', 0xa6b685);
-  for (const [x, z] of trees) {
-    const h = 4 + Math.cos(x);
-    as(box(x, z, 0.7, 0.7, h, 0, frameWood()), 'trunk');
-    put(crownGeo(2.6, 36, 9), leaf, x + 0.6, h + 0.6, z, 1.55, 0.85, 1.1);
+  const trees = [[-25, -71], [-15, -68], [-36, -45], [-54, -34], [-34, -30],
+    [-55, 32], [-47, 63], [-33, 72], [-34, 65], [-23, 37], [-14, 62],
+    [-19, 78], [-10, 74], [18, 57], [19, 40], [36, 42], [48, -47],
+    [17, -65], [21, -49], [9, -36], [30, 24], [28, -17], [-26, 18], [-27, -8]];
+  for (const [x,z] of trees) {
+    cypress([[x,z]]);
+    lift(terrainY(x,z));
   }
   for (const [x, z, w, d, h] of [
-    [-66, -53, 11, 14, 4.7], [-49, -45, 9, 7, 2.4], [-47, -69, 16, 6, 3.2],
-    [-68, -27, 9, 6, 1.8], [-68, 23, 7, 9, 2.4], [-61, 50, 6, 12, 2.6],
-    [-53, 67, 13, 7, 3.8], [-22, 56, 6, 14, 2.4], [-6, 68, 12, 6, 1.8],
-    [29, 64, 12, 8, 3], [21, 45, 5, 8, 2.2], [40, 47, 12, 9, 3],
-    [57, 62, 7, 12, 2.5], [67, 48, 10, 10, 4.2], [59, -51, 9, 12, 3.2],
-    [67, -64, 9, 11, 5.3], [42, -67, 17, 6, 3], [14, -56, 8, 7, 2.5],
-    [32, -21, 5, 7, 1.8], [-14, 40, 8, 5, 1.7],
-  ]) outcrop(x, z, w, d, h);
-  for (const [x, z] of [[-54, -54], [-50, -31], [-66, 39], [-18, 49], [32, 52], [55, 44], [59, -40], [18, -43]]) chest(x, z);
-  for (const [x, z, w, d] of [[-41, -31, 5, 1], [-11, -35, 6, 1], [24, -34, 6, 1],
-    [34, 2, 1, 6], [34, 18, 1, 5], [24, 31, 6, 1], [-22, 30, 5, 1], [-25, 6, 1, 5],
-    [57, 38, 6, 1], [50, -36, 6, 1], [-67, -39, 5, 1], [-21, -20, 1, 5]]) {
+    [-39, -39, 10, 6, 3], [-16, -76, 8, 7, 2.4], [8, -79, 9, 6, 3.2],
+    [-52, -26, 9, 6, 1.8], [-59, 27, 7, 9, 2.4], [-32, 68, 6, 12, 2.6],
+    [-22, 56, 6, 14, 2.4], [-6, 68, 12, 6, 1.8], [-18, 84, 6, 5, 2],
+    [21, 45, 5, 8, 2.2], [37, 36, 7, 6, 3], [28, -68, 9, 5, 3],
+    [14, -56, 8, 7, 2.5], [32, -21, 5, 7, 1.8], [-14, 41, 8, 5, 1.7],
+  ]) {
+    outcrop(x, z, w, d, h);
+    lift(terrainY(x,z));
+  }
+  for (const [x, z] of [[0, -80], [-50, -31], [-25, 81], [-18, 49], [18, 51], [30, 42], [47, -40], [18, -43]])
+    chest(x, z, terrainY(x,z));
+  lift(0);
+  for (const [x, z, w, d] of [[-41, -31, 5, 1], [-11, -33, 6, 1], [24, -34, 6, 1],
+    [25, -19, 1, 5], [34, 18, 1, 5], [24, 31, 6, 1], [-22, 30, 5, 1], [-25, 6, 1, 5],
+    [54, 36, 6, 1], [50, -36, 6, 1], [-47, -38, 5, 1], [-21, -20, 1, 5]]) {
     as(box(x, z, w, d, 1.25, 0, stone), 'barrier');
+    lift(terrainY(x,z));
   }
   for (const s of [-1, 1]) {
-    for (const x of [-30, 0, 30]) lampPost(x, s * 29, 5, 0, s);
-    lampPost(39, s * 12, 6, 1, 0);
+    for (const x of [-32, 0, 30]) { lampPost(x, s * 29, 5, 0, s); lift(terrainY(x, s * 29)); }
+    lampPost(39, s * 12, 6, 1, 0); lift(0);
+  }
+  // Bands of fractured sandstone and wind-sheared scrub beneath the ramparts.
+  const ledge = tex('ledge', 'rock', 3.8, 0xffecd6, { bump: 1.4, lift: 1.85 });
+  const bush = leaves('rock_scrub', 0xeaf2c2);
+  let seed = 812;
+  const rand = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (const [cx, cz, span, dx, dz] of [
+    [32, 18, 21, 0, 1], [29, 24, 12, 0, 1], [32, -24, 17, 0, 1],
+    [28, -19, 9, 0, 1], [19, 36, 12, 1, 0], [-20, 36, 11, 1, 0],
+    [-28, 23, 13, 0, 1], [-28, -18, 8, 0, 1], [-18, -37, 12, 1, 0],
+    [17, -37, 13, 1, 0], [-18, 71, 14, 1, 0], [11, -72, 16, 1, 0],
+  ]) {
+    for (let i = 0; i < span; i++) {
+      const d = i - span * 0.5, off = (rand() - 0.5) * 4;
+      const x = cx + dx * d + dz * off, z = cz + dz * d + dx * off;
+      if (i % 2 === 0) {
+        // Keep the exposed caps low enough to walk over. Pitch the strata with the hill.
+        const pitch = terrainY(x + 0.5, z) - terrainY(x - 0.5, z);
+        const roll = terrainY(x, z + 0.5) - terrainY(x, z - 0.5);
+        const geo = new THREE.DodecahedronGeometry(1, 0), p = geo.attributes.position;
+        const radius = 1.2 + rand() * 1.45;
+        for (let j = 0; j < p.count; j++) {
+          const a = p.getX(j) * radius, c = p.getZ(j) * radius;
+          p.setXYZ(j, a, p.getY(j) * 0.82 + a * pitch + c * roll, c);
+        }
+        geo.computeVertexNormals();
+        put(geo, ledge, x, terrainY(x,z) - 0.55, z);
+      }
+      const bx = x + rand() * 2 - 1, bz = z + rand() * 2 - 1;
+      put(crownGeo(0.65 + rand() * 0.82, 9, i + span), bush, bx, terrainY(bx,bz) + 0.19, bz, 1, 0.64, 1);
+    }
   }
   const spawns = [[-47, -33], [-30, -35], [-17, -38], [16, -37], [39, -36], [48, -29],
     [-40, -12], [-34, 6], [-44, 15], [-25, 22], [29, -8], [41, 0], [41, 17], [48, 28],
     [-42, 34], [-25, 41], [-10, 36], [6, 39], [29, 39], [45, 35]];
   dress();
-  return { sky: 0x9ac0d6, fog: [100, 300], look: 'rock', spawns, chests, half: 71 };
+  return { sky: 0x9ac0d6, fog: [100, 300], look: 'rock', spawns, chests, half: 88 };
 }

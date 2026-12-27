@@ -16,6 +16,7 @@ import { loadoutChanged } from './hud.js';
 import { cleanRoom, net, netSend } from './netsync.js';
 import { $, clamp } from './util.js';
 import { passScreen, passUnlock, plateFor, toClaim, turnWorn, wornRows } from './passview.js';
+import { botOptions, recommendedBots, suggestedTeams } from './maps.js';
 import { currentMap, mapFor, MAPS } from './world.js';
 import { copyInvite, freshCode, GAME_HELP, joinCode, lobbyGroups, lobbyStatus, renderLobbyUI, roomInfo, roomList } from './menu.js';
 import { actionFor, applyQuality, binds, cfg, game, maxTeams, player, prog, saveSettings, settings, squadsOn, startGame, state, teamsOn, toMenu } from './game.js';
@@ -44,14 +45,36 @@ const turnHint = () => `<div class="turn"><button type="button" data-turn="-1" t
 
 // ---------- the game's options: the same rows on Play, Create a room and in the lobby ----------
 // what's being set up: your own settings, or in the lobby the room's (the server tells everyone)
-const setup = () => (scr === 'lobby'
-  ? { g: game, map: net.map || currentMap, c: { ...cfg(), pub: net.pub !== false }, online: true, put: (k, v) => { if (net.room) net.room.control({ t: 'set', [k]: v }); } }
-  : { g: settings.game, map: settings.map, c: settings, online: settings.mode === 'online', put: (k, v) => { settings[k] = v; fix(); saveSettings(); } });
+function setup() {
+  const lobby = scr === 'lobby', online = lobby || settings.mode === 'online';
+  const g = lobby ? game : settings.game, map = lobby ? net.map || currentMap : settings.map;
+  const c = lobby ? { ...cfg(), pub: net.pub !== false } : settings;
+  function put(key, value) {
+    const patch = { [key]: value };
+    const nextGame = patch.game || g, nextMap = mapFor(nextGame, patch.map || map);
+    if (map !== nextMap || g !== nextGame) {
+      // Keep manual picks local to that map. A lobby always starts a new map
+      // on its shared recommendation unless the leader turned bots off.
+      const saved = !lobby && settings.botChoices?.[nextMap];
+      patch.bots = online && c.bots === 0 ? 0 :
+        botOptions(nextMap, nextGame, online).includes(saved) ? saved : recommendedBots(nextMap, nextGame);
+    }
+    if (key === 'sq' || map !== nextMap || g !== nextGame)
+      patch.teams = suggestedTeams(patch.sq || c.sq, nextMap);
+    if (lobby) return net.room?.control({ t: 'set', ...patch });
+    if (key === 'bots' && value) settings.botChoices = { ...settings.botChoices, [map]: value };
+    Object.assign(settings, patch);
+    fix();
+    saveSettings();
+  }
+  return { g, map, c, online, put };
+}
 const mapsFor = g => Object.keys(MAPS).filter(k => mapFor(g, k) === k), gamesFor = online => Object.keys(GAMES).filter(k => !(k === 'aim' && online) && !(k === EVENT.game && !eventOn()));
-const MAP_HELP = { depot: 'Rail depot with sheds and long roofs.', yard: 'Walled market square and tall houses.', dunes: 'Desert outpost with open ground.', frost: 'Frozen base with icy lanes.', stack: 'Tight container yard. Close and fast.', highrise: 'Rooftops with a long drop between.', island: 'Open fields and six landing zones.', rock: 'Prison island. Cell blocks, cliffs and docks.' };
+const MAP_HELP = { depot: 'Rail depot with sheds and long roofs.', yard: 'Walled market square and tall houses.', dunes: 'Desert outpost with open ground.', frost: 'Frozen base with icy lanes.', stack: 'Tight container yard. Close and fast.', highrise: 'Rooftops with a long drop between.', drydock: 'A ship under repair, open cargo hold and crane walks.', island: 'Open fields and six landing zones.', rock: 'Prison island. Cell blocks, cliffs and docks.' };
 const DIFF_HELP = { easy: 'Slow to react, soft hits.', normal: 'A fair fight.', hard: 'Quick, accurate and pushing you.' };
 // [setting, label, choices, value, what it does]
-function options({ g, c, online }) {
+function options({ g, c, online, map }) {
+  const rec = recommendedBots(map, g);
   const o = [], team = g === 'tdm' || g === 'dom', br = g === 'br', sq = clamp(c.sq | 0, 1, 4), bots = (n, w = 'bot') => `${n || 'no'} ${w}${n === 1 ? '' : 's'}`;
   if (team) {
     o.push(['ts', 'Teams', [1, 2, 3, 4, 5].map(n => [n, `${n}v${n}`]), c.ts, online ? 'Bots fill the empty seats on both sides.' : `You and ${bots(c.ts - 1)} against ${bots(c.ts)}.`]);
@@ -59,14 +82,18 @@ function options({ g, c, online }) {
     if (online) o.push(['side', 'Players', [['together', 'Together'], ['split', 'Split evenly']], c.side, c.side === 'split' ? 'Players are split between Blue and Red.' : 'Everyone joins Blue against the bots.']);
   }
   if (br) {
-    const party = scr === 'lobby' ? 1 + net.remotes.size : 1, least = party > 1 && party < 5 ? party : 1, mt = maxTeams(sq); // a party of 2 to 4 stays in one squad
+    const party = scr === 'lobby' ? 1 + net.remotes.size : 1, least = party > 1 && party < 5 ? party : 1, mt = maxTeams(sq, map); // a party of 2 to 4 stays in one squad
     o.push(['sq', 'Squads', [[1, 'Solo'], [2, 'Duos'], [3, 'Trios'], [4, 'Squads']].filter(([v]) => v >= least), Math.max(sq, least), sq === 1 ? 'Everyone for themselves.' : 'Down, not out: squadmates can revive you.']);
     if (sq > 1) o.push(['fill', 'Empty seats', [[1, 'Bots'], [0, 'Stay empty']], c.fill === 0 ? 0 : 1, c.fill === 0 ? 'Only your own squad goes without bots.' : 'Bots take the empty seats in your squad.'],
-      ['teams', 'Squads in the match', Array.from({ length: mt - 1 }, (_, i) => [i + 2, i + 2]), clamp(c.teams | 0 || mt, 2, mt), `${clamp(c.teams | 0 || mt, 2, mt) * sq} soldiers in all.`]);
+      ['teams', 'Squads in the match', Array.from({ length: mt - 1 }, (_, i) => [i + 2, i + 2]), clamp(c.teams | 0 || suggestedTeams(sq, map), 2, mt), `${clamp(c.teams | 0 || suggestedTeams(sq, map), 2, mt) * sq} seats. Recommended for ${MAPS[map]} · ${suggestedTeams(sq, map)} squads.`]);
     o.push(['hok', 'Heal on kill', [[0, 'Off'], [25, '+25 HP'], [50, '+50 HP']], c.hok | 0, 'Health back for each elimination.']);
   }
   if (g !== 'zombies' && g !== 'aim' && g !== EVENT.game) {
-    if (!team && !(br && sq > 1)) o.push(['bots', 'Bots', [...(online ? [[0, 'None']] : []), [3, 3], [5, 5], [7, 7], ...(br || scr === 'lobby' ? [[11, 11]] : [])], c.bots, 'How many bots play.']);
+    if (!team && !(br && sq > 1)) {
+      const counts = botOptions(map, g, online);
+      const help = `Recommended for ${MAPS[map]} · ${rec} bots` + (map === 'rock' ? ' · 50 max' : '');
+      o.push(['bots', 'Bots', counts.map(n => [n, n || 'None']), c.bots, help]);
+    }
     o.push(['diff', 'Bot skill', [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard']], c.diff, DIFF_HELP[c.diff] || '']);
   }
   if (online) o.push(['pub', 'Who can join', [[true, 'Anyone'], [false, 'Code only']], c.pub !== false, c.pub !== false ? 'The room is listed under Find a game.' : 'Friends join with the code or your link.']);
@@ -80,7 +107,18 @@ function rows(S = setup(), can = true) {
   return row('mode', 'Game type', val(GAMES[S.g]), can ? GAME_HELP[S.g] : 'Only the leader can change this.', can ? '' : 'off') + (S.g === EVENT.game ? '' : set('map', 'Map', MAPS[S.map], MAP_HELP[S.map], true)) + options(S).map(o => set('o_' + o[0], o[1], optName(o), o[4])).join('');
 }
 function flys() { // the lists of game types and maps
-  const S = setup(), fly = (p, list, on, name, help) => `<div class="col fly">${list.map(k => row(p + k, name[k] + (k === EVENT.game && p === 'm_' ? ' <b class="new">Event</b>' : ''), k === on ? dot : '', help[k])).join('')}</div>`;
+  const S = setup();
+  const showBots = !['zombies','aim','tdm','dom', EVENT.game].includes(S.g);
+  const hint = k => S.g === 'br' && S.c.sq > 1 ? suggestedTeams(S.c.sq, k) + ' squads' : recommendedBots(k, S.g) + ' bots';
+  const fly = (p, list, on, name, help) => `<div class="col fly">${list.map(k => {
+    const selected = k === on ? dot : '';
+    if (p === 'p_' && showBots) {
+      const count = hint(k);
+      return row(p + k, name[k], val(count + (selected ? '<span class="chosenMap">' + dot + '</span>' : '')), help[k] + ' Recommended · ' + count);
+    }
+    const badge = k === EVENT.game && p === 'm_' ? ' <b class="new">Event</b>' : '';
+    return row(p + k, name[k] + badge, selected, help[k]);
+  }).join('')}</div>`;
   return sub === 'mode' ? fly('m_', gamesFor(S.online), S.g, GAMES, GAME_HELP) : sub === 'map' ? fly('p_', mapsFor(S.g), S.map, MAPS, MAP_HELP) : '';
 }
 const step = (list, v, d) => list[(Math.max(0, list.indexOf(v)) + d + list.length) % list.length];
@@ -100,10 +138,11 @@ function enterSetup(id) {
 // keep your own settings to what the chosen game can use
 export function fix() {
   const s = settings; if (!GAMES[s.game] || (s.game === EVENT.game && !eventOn()) || (s.mode === 'online' && s.game === 'aim')) s.game = 'ffa';
-  if (!MAPS[s.map]) s.map = 'depot'; s.map = mapFor(s.game, s.map); s.sq = clamp(s.sq | 0, 1, 4); const mt = maxTeams(s.sq); s.teams = clamp(s.teams | 0 || mt, 2, mt);
-  if (![0, 3, 5, 7, 11].includes(s.bots) || (s.bots === 0 && s.mode !== 'online') || (s.bots === 11 && s.game !== 'br')) s.bots = 5;
+  if (!MAPS[s.map]) s.map = 'depot'; s.map = mapFor(s.game, s.map); s.sq = clamp(s.sq | 0, 1, 4); const mt = maxTeams(s.sq, s.map);
+  s.teams = clamp(s.teams | 0 || suggestedTeams(s.sq, s.map), 2, mt);
+  if (!botOptions(s.map, s.game, s.mode === 'online').includes(s.bots)) s.bots = recommendedBots(s.map, s.game);
 }
-const mapPic = m => `/ui/map-${m}.v1.webp`, playMap = S => (S.g === EVENT.game ? EVENT.map : S.map);
+const mapPic = m => `/ui/map-${m}.v${m === 'rock' ? 2 : 1}.webp`, playMap = S => (S.g === EVENT.game ? EVENT.map : S.map);
 const card = (S, can = true) => `<button type="button" id="card" ${can && S.g !== EVENT.game ? 'data-f="card"' : ''}><span class="ph" style="background-image:url(${mapPic(playMap(S))})"></span><span class="ov">${MAPS[playMap(S)]}</span><span class="cp"><span>${GAMES[S.g]}</span>${can && S.g !== EVENT.game ? `${key('M')}Change` : ''}</span></button>`;
 function peek(id) { // looking down the lists changes the picture
   const c = qs('#card'); if (!c) return; if (id.startsWith('p_')) { qs('.ph', c).style.backgroundImage = `url(${mapPic(id.slice(2))})`; qs('.ov', c).textContent = MAPS[id.slice(2)]; } else if (id.startsWith('m_')) qs('.cp span', c).textContent = GAMES[id.slice(2)];
@@ -382,7 +421,7 @@ export const XHAIR = ['#ffffff', '#7dff6b', '#ffe45c', '#6ff3ff'];
 const SETS = {
   Controls: ['Mouse and aiming.', [['sens', 'Mouse sensitivity', 'How far the view turns for each movement of the mouse.', 1, [0.3, 2.5, 0.1, v => v.toFixed(1)]], ['adsSens', 'Aiming sensitivity', 'The same while you aim down sights.', 1, [0.3, 2, 0.1, v => v.toFixed(1)]]]],
   'Key bindings': ['Every key used in a match. Select one, then press the new key or mouse button.', []],
-  Graphics: ['How the match looks and how smoothly it runs.', [['quality', 'Quality', 'Auto adapts to frame rate. Performance lowers 3D resolution and disables shadows. F3 shows FPS.', 'auto', [['auto', 'Auto'], ['performance', 'Performance'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], () => applyQuality()], ['fov', 'Field of view', 'A wide view shows more at the sides and makes targets smaller.', 75, [60, 100, 1, v => String(v)]]]],
+  Graphics: ['How the match looks and how smoothly it runs.', [['quality', 'Quality', 'Auto targets 60 FPS. Performance lowers 3D resolution and turns off moving shadows. F3 shows frame rate and update time.', 'auto', [['auto', 'Auto'], ['performance', 'Performance'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], () => applyQuality()], ['fov', 'Field of view', 'A wide view shows more at the sides and makes targets smaller.', 75, [60, 100, 1, v => String(v)]]]],
   Audio: ['How loud the game is.', [['vol', 'Volume', 'Everything at once.', 1, [0, 1, 0.05, pct], () => setVolume(settings.vol)], ['music', 'Music', 'The soundtrack in the menus. Matches have none.', true, ONOFF, () => setMusicOn(settings.music)]]],
   Interface: ['What you see during a match.', [['mmTurn', 'Minimap', 'Turn the map so ahead is always up, or keep north up.', true, [[true, 'Turns with you'], [false, 'North up']]], ['compass', 'Compass', 'The heading strip along the top.', true, ONOFF], ['xhair', 'Crosshair colour', 'Pick what stands out most on the maps you play.', 0, [[0, 'White'], [1, 'Green'], [2, 'Yellow'], [3, 'Cyan']]]]],
   Licences: ['Who made the parts of the game we did not.', []],

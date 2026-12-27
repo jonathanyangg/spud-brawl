@@ -11,7 +11,8 @@ import { AMMO, AMMO_OF, CHEST_GUNS, KNIFE, SKY, diveOf } from '../config.js';
 import { fx, MM, toast } from '../hud.js';
 import { botHost, net, num, r2 } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
-import { HALF, LIMIT, SPAWNS } from '../world.js';
+import { HALF, LIMIT, SPAWNS, currentMap, groundAt } from '../world.js';
+import { inland, stayInland } from '../maps/ridge.js';
 import {
   angDiff, CH, chestMesh, damage, distVol, ents, grav, mode, moveEntity, now, oneLife, openChest, pick, player, poseSoldier, rayWorld, scene,
   settings, state, tick
@@ -24,7 +25,7 @@ import {
 const PHASES = [[25, 20, 30, 3], [20, 18, 19, 5], [18, 16, 11, 8], [15, 14, 5, 12], [12, 12, 0, 18]]; // wait s, shrink s, next radius, damage/s
 export const storm = { on: false, x: 0, z: 0, r: 48, fx: 0, fz: 0, fr: 48, tx: 0, tz: 0, tr: 30, phase: 0, waitEnd: 0, shrinkEnd: 0, dps: 2, tick: 0, mesh: null };
 export function resetStorm() {
-  storm.on = oneLife(); storm.phase = -1; storm.x = storm.z = 0; storm.r = LIMIT * 1.45;
+  storm.on = oneLife(); storm.phase = -1; storm.x = storm.z = 0; storm.r = LIMIT * (currentMap === 'rock' ? 1.1 : 1.45);
   if (storm.on) nextPhase();
   if (!storm.mesh) {
     storm.mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 140, 72, 1, true), stormMaterial());
@@ -32,14 +33,31 @@ export function resetStorm() {
   }
   storm.mesh.visible = storm.on;
 }
+// Test the rim between the headlands as well as the centre. Shrinking the offset
+// keeps each new circle inside its predecessor even on the narrow ends of Alcatraz.
+function dryCircle(x, z, r) {
+  if (!inland(x, z, 3)) return false;
+  for (let i = 0; i < 64; i++) {
+    const a = Math.PI * i / 32;
+    if (!inland(x + r * Math.cos(a), z + r * Math.sin(a), 3)) return false;
+  }
+  return true;
+}
 function nextPhase() {
   const ph = PHASES[++storm.phase]; if (!ph) { storm.waitEnd = storm.shrinkEnd = Infinity; return; }
   // bigger maps get bigger circles and a little longer to cross them; the first wait starts once the blimp is done
-  const k = LIMIT / 32, tk = 1 + (k - 1) * 0.45;
+  // The island extends 96 m north but is only 58 m from the coast at its narrowest bearing.
+  const k = (currentMap === 'rock' ? 56 : LIMIT) / 32, tk = 1 + (k - 1) * 0.45;
   const extra = storm.phase === 0 && FLIGHT.on ? Math.max(0, FLIGHT.t0 + FLIGHT.dur * FLIGHT.inEnd - now) + 18 : 0;
   storm.fx = storm.x; storm.fz = storm.z; storm.fr = storm.r; storm.tr = ph[2] * k; storm.dps = PHASES[Math.max(0, storm.phase - 1)][3];
   const a = Math.random() * Math.PI * 2, d = Math.random() * Math.max(0, storm.r - storm.tr) * 0.8, lim = Math.max(0, HALF - storm.tr * 0.5);
   storm.tx = clamp(storm.x + Math.cos(a) * d, -lim, lim); storm.tz = clamp(storm.z + Math.sin(a) * d, -lim, lim);
+  if (currentMap === 'rock') {
+    for (let i = 0; i < 18 && !dryCircle(storm.tx, storm.tz, storm.tr); i++) {
+      storm.tx = storm.x + (storm.tx - storm.x) * 0.7;
+      storm.tz = storm.z + (storm.tz - storm.z) * 0.7;
+    }
+  }
   storm.waitEnd = now + ph[0] * tk + extra; storm.shrinkEnd = storm.waitEnd + ph[1] * tk;
 }
 export function updateStorm(dt) {
@@ -120,7 +138,15 @@ export function resetFlight() {
   FLIGHT.y = blimpY(); FLIGHT.dur = 2 * L / 17; FLIGHT.t0 = now + 2;
   // the stretch of the route over the playable ground: you can only jump there
   let s = -1, e = -1; const lim = HALF * 0.9, p = new V3();
-  for (let i = 0; i <= 200; i++) { flightPos(i / 200, p); if (Math.abs(p.x) < lim && Math.abs(p.z) < lim) { if (s < 0) s = i / 200; e = i / 200; } }
+  for (let i = 0; i <= 200; i++) {
+    flightPos(i / 200, p);
+    const overLand = currentMap === 'rock' ? inland(p.x, p.z, 6) : Math.abs(p.x) < lim && Math.abs(p.z) < lim;
+    if (overLand) {
+      if (s < 0) s = i / 200;
+      e = i / 200;
+    } else if (i < 100) s = e = -1; // ignore any isolated promontory before the main crossing
+    else break;
+  }
   FLIGHT.inStart = s < 0 ? 0.4 : s; FLIGHT.inEnd = s < 0 ? 0.6 : e;
 }
 export function updateFlight() {
@@ -141,16 +167,24 @@ export function resetSupply() {
   Object.assign(SUPPLY, { state: oneLife() && FLIGHT.on ? 'wait' : 'off', crate: null, warned: false, pendingOpen: false, landAt: 0 });
   if (SUPPLY.state === 'off') return;
   const r = rng(hashStr(brKey() + ':supply')), lim = HALF * 0.7;
-  const spots = SPAWNS.filter(s => Math.abs(s[0]) < lim && Math.abs(s[1]) < lim);
+  const spots = SPAWNS.filter(([x, z]) => Math.abs(x) < lim && Math.abs(z) < lim && (currentMap !== 'rock' || inland(x, z, 5)));
   // a spot a few metres off a spawn (maps keep chests by them), short of any wall: the first of a few seeded tries
   // that lands on open ground well clear of every chest
   const list = spots.length ? spots : SPAWNS.length ? SPAWNS : [[0, 0]], dir = new V3();
   let s = list[0];
   for (let k = 0; k < 16; k++) {
     const b = list[(r() * list.length) | 0], ao = r() * Math.PI * 2; dir.set(Math.cos(ao), 0, Math.sin(ao));
-    const od = Math.max(0, Math.min(6, rayWorld(_dp.set(b[0], 1, b[1]), dir, 7) - 1.5)), x = b[0] + dir.x * od, z = b[1] + dir.z * od;
+    const origin = _dp.set(b[0], groundAt(b[0], b[1]) + 1, b[1]);
+    const od = Math.max(0, Math.min(6, rayWorld(origin, dir, 7) - 1.5)), x = b[0] + dir.x * od, z = b[1] + dir.z * od;
+    const floor = floorBelow(x, 60, z);
+    if (currentMap === 'rock') {
+      // Keep the whole crate on a level patch, clear of the cliff and roof overhangs.
+      if (!inland(x, z, 4) || floor > groundAt(x, z) + 0.1) continue;
+      if (Math.abs(groundAt(x + 1, z) - groundAt(x - 1, z)) > 0.2 ||
+          Math.abs(groundAt(x, z + 1) - groundAt(x, z - 1)) > 0.2) continue;
+    }
     s = [x, z];
-    if (floorBelow(x, 60, z) - floorBelow(b[0], 60, b[1]) < 0.6 && CH.list.every(c => Math.hypot(c.x - x, c.z - z) > 4)) break;
+    if (floor - floorBelow(b[0], 60, b[1]) < 0.6 && CH.list.every(c => Math.hypot(c.x - x, c.z - z) > 4)) break;
   }
   const a = r() * Math.PI * 2, L = LIMIT * 1.35, dx = Math.cos(a), dz = Math.sin(a);
   SUPPLY.x = s[0]; SUPPLY.z = s[1]; // the route crosses the island with the drop spot halfway along
@@ -225,10 +259,19 @@ export function startDrop(e) {
   e.drop = { stage: 'ride', at: now, jumpT: FLIGHT.inStart + (FLIGHT.inEnd - FLIGHT.inStart) * rand(0.05, 0.9), goal: null };
   e.vel.set(0, 0, 0); e.onGround = false;
   if (!FLIGHT.on || t > FLIGHT.inEnd) { const s = pick(SPAWNS); e.pos.set(s[0], blimpY(), s[1]); leaveFlight(e); }
-  else flightPos(Math.max(0, t), e.pos).y -= 5;
+  else {
+    flightPos(Math.max(0, t), e.pos).y -= 5;
+    // Start the ride looking down the flight path at the ridge. A random
+    // ground spawn previously left some players looking out to sea.
+    if (e.isPlayer && currentMap === 'rock') {
+      e.yaw = Math.atan2(FLIGHT.ax, FLIGHT.az);
+      e.pitch = -0.82;
+    }
+  }
   if (e.mesh) { e.mesh.visible = e.drop.stage !== 'ride'; setCanopy(e, false); }
 }
 function leaveFlight(e) {
+  if (currentMap === 'rock') stayInland(e.pos);
   const d = e.drop; d.stage = 'fall'; d.at = now;
   if (FLIGHT.on && flightT() <= 1) e.vel.set((FLIGHT.bx - FLIGHT.ax) / FLIGHT.dur * 0.25, 0, (FLIGHT.bz - FLIGHT.az) / FLIGHT.dur * 0.25);
   if (e.mesh) e.mesh.visible = true;
@@ -236,15 +279,16 @@ function leaveFlight(e) {
   if (e.ai) { // a bot claims one of the closest chests below it, keeping clear of chests other bots already claimed
     const candidates = CH.list.filter(c => !c.open).map(c => [c, Math.hypot(c.x - e.pos.x, c.z - e.pos.z)]).filter(a => a[1] < 70).sort((a, b) => a[1] - b[1]);
     const near = [];
+    const crowded = currentMap === 'rock' && ents.length > 12;
     for (const [c] of candidates) {
       // Leave covered chests for looting on foot. A bot aiming for one would land on the roof.
       if (floorBelow(c.x, FLIGHT.y, c.z) <= c.y + 0.1) near.push(c);
-      if (near.length === 10) break;
+      if (!crowded && near.length === 10) break;
     }
     const claimed = CH.list.filter(c => c.claim && c.claim !== e && c.claim.alive);
     const free = near.filter(c => !claimed.includes(c)), clear = free.filter(c => claimed.every(o => Math.hypot(o.x - c.x, o.z - c.z) > 15));
-    const list = clear.length ? clear : free.length ? free : near;
-    if (list.length) { d.goal = pick(list); d.goal.claim = e; } else { const s = pick(SPAWNS); d.goal = { x: s[0], z: s[1], y: 0 }; }
+    const list = clear.length ? clear : (free.length || crowded) ? free : near;
+    if (list.length) { d.goal = pick(list); d.goal.claim = e; } else { const s = pick(SPAWNS); d.goal = { x: s[0], z: s[1], y: groundAt(s[0], s[1]) }; }
   }
 }
 function openGlider(e) {
@@ -252,9 +296,8 @@ function openGlider(e) {
   e.drop.stage = 'glide'; setCanopy(e, true);
   if (e.isPlayer) sfx.glider();
 }
-export const LOOT_WINDOW = 25; // seconds after landing that a bot ignores other bots (unless one shoots it); players are fair game
 function land(e) {
-  e.drop = null; setCanopy(e, false); e.landedAt = now; e.hurtBy = null;
+  e.drop = null; setCanopy(e, false); e.hurtBy = null;
   if (e.mesh) e.mesh.visible = true;
   if (e.isPlayer) { sfx.land(0.8, underfoot(e.pos)); sfx.slide(); }
 }

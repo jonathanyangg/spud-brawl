@@ -36,6 +36,16 @@ function build(shell, rib) {
   l.label('spud', 0.36, 0.36, 0, 0.2115, -0.35, -Math.PI / 2, 0, Math.PI).label('hazard', 0.42, 0.05, 0, 0.12, -D + 0.008, 0, Math.PI, 0);
   return { base: b.done(), lid: l.done() };
 }
+// Distant cases keep the same footprint, latch colour, beam and working hinge.
+// Don't draw individual screws and padding across the bay.
+function distant(shell, rib) {
+  const base = kit().box(shell, W, H, D, 0, H / 2, 0)
+    .box(rib, W + 0.01, 0.046, D + 0.01, 0, 0.072, 0);
+  const lid = kit().box(shell, W, 0.19, D, 0, 0.115, -D/2)
+    .box(rib, W, 0.04, D, 0, 0.02, -D/2);
+  for (const x of [-0.33, 0.33]) base.box(C.steel, 0.09, 0.12, 0.022, x, H - 0.08, -D/2 - 0.005);
+  return { base: base.done(), lid: lid.done() };
+}
 // the strip of light under the lid, and the pull in the middle
 function strip() { const k = kit(); k.box(0xffffff, W - 0.18, 0.018, 0.012, 0, H - 0.015, -D / 2 - 0.004).box(0xffffff, 0.012, 0.018, D - 0.18, -W / 2 - 0.004, H - 0.015, 0).box(0xffffff, 0.012, 0.018, D - 0.18, W / 2 + 0.004, H - 0.015, 0).box(0xffffff, 0.1, 0.05, 0.014, 0, H - 0.07, -D / 2 - 0.004); return k.done().children[0].geometry; }
 export const chestLight = new THREE.MeshStandardMaterial({ color: 0x3a2508, emissive: 0xffa42a, emissiveIntensity: 1.6, roughness: 0.4 }), airLight = new THREE.MeshStandardMaterial({ color: 0x3a1404, emissive: 0xff5a14, emissiveIntensity: 2.2, roughness: 0.4 }), chestSpent = new THREE.MeshStandardMaterial({ color: 0x24211c, roughness: 0.7 });
@@ -43,5 +53,9 @@ export const chestLight = new THREE.MeshStandardMaterial({ color: 0x3a2508, emis
 export function chestParts(air = false) {
   made ||= { strip: strip(), field: build(C.olive, 0x4a5236) }; if (air) made.air ||= build(0x8f8462, C.orange);
   const m = air ? made.air : made.field, light = new THREE.Mesh(made.strip, air ? airLight : chestLight), lid = new THREE.Group(); lid.position.set(0, 0.5, 0.35); lid.add(m.lid.clone());
-  return { base: m.base.clone(), lid, light };
+  const far = m.far ??= air ? distant(0x8f8462, C.orange) : distant(C.olive, 0x4a5236);
+  const base = m.base.clone(), low = far.base.clone(), lowLid = far.lid.clone();
+  low.visible = lowLid.visible = false;
+  lid.add(lowLid);
+  return { base, low, lid, light };
 }

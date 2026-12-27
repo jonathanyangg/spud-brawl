@@ -22,7 +22,7 @@ straight in.
   (`docs/battle-royale-fairness.md`). A chest gun comes in one of four builds (Rush, Marksman, Quiet, Heavy) with one part
   at Common up to five at Legendary, and a parts kit (E, on the gun in your hands) takes it up a rarity. Chests (E) hold a gun, ammo for it and sometimes a bandage
   or medkit (B or N; it takes a few seconds standing still; moving cancels it), and sometimes frags (G to throw). X drops
-  the gun in your hands. Pick Solo, Duos, Trios or Squads, and for team play how many squads are in the match (up to 12 soldiers): online, players in the same room fill squads in the order they
+  the gun in your hands. Pick Solo, Duos, Trios or Squads, and for team play how many squads are in the match. Alcatraz fits up to 25 duos, 17 trios or 12 four-person squads. Other maps fit up to 12 soldiers. Online, players in the same room fill squads in the order they
   join and bots fill the rest (or, with No fill, you play your squad short); a party of 2 to 4 always shares one squad,
   so a room of two can play Duos, Trios or Squads but not Solo. Squadmates can't hurt each other. While a squadmate is
   still standing, what would kill you knocks you down instead: you crawl, can't shoot or heal, and bleed out unless a
@@ -71,11 +71,27 @@ pads (step on the glowing pad and it throws you up onto a ledge or roof).
 - **Stackyard:** a small container yard: stacks two and three high, containers you run through, catwalks, a crane.
 - **Highrise:** a city block: a parking garage, walk-ups with fire escapes, a plaza over an underpass, an elevated
   train line and an office tower.
-- **Alcatraz** is a compact Battle Royale island. Land on the Cellhouse roof, take the tunnels under it or cross the recreation yard. Open **M** for seven named landmarks.
+- **Drydock** is a ship repair yard with a split hull, gantry walks and an open cargo hold.
+- **Alcatraz** is a 189 m long Battle Royale island. Climb the switchback from the ferry quay, take the tunnels through the ridge or cross the recreation yard. Open **M** for seven named landmarks.
 - **Spud Island:** a 240 m island for battle royale (and only battle royale), ringed by sea cliffs: Spudville (houses, a chapel, a bell tower),
   Radio Hill, Mash Farm (a barn with a loft and a silo, and a red tractor anyone can drive:
   walk up and press use to get in, steer with the movement keys, press use again to get out), Peel Fort on a plateau, Fry Port (stacked containers, a crane,
   a lighthouse) and Tater Camp, with woods, fields and lone huts between them.
+
+### Bot recommendations
+
+In the map picker the number beside a map is its suggested bot count. The **Bots** row shows the actual setting.
+Solo Alcatraz supports **50 bots** in addition to human players. The room still accepts at most 12 humans.
+The Play menu remembers manual bot picks per map. When a room leader changes maps, the new map starts at its
+suggestion unless bots are off. Squad games size whole squads and let humans take seats. Other team modes use team size.
+
+| Maps | Suggested bots |
+| --- | ---: |
+| Stackyard | 3 |
+| Depot, Old Town, Drydock | 5 |
+| Dunes, Frostbite, Highrise | 7 |
+| Spud Island | 11 |
+| Alcatraz | 19 |
 
 Bots and zombies find their way round walls on a ground grid (`public/nav.js`), change floors by the stairs and
 jump pads, and zombies climb walls to reach anyone above them.
@@ -95,27 +111,34 @@ node tools/mapcheck.mjs   # every map: spawns, stairs, jump pads, connected grou
 dependency (pinned in `package.json`): the server serves it from `node_modules` at `/vendor/three@<version>/` and fills
 that version into the import map in `index.html`, so no CDN is needed. Run `npm install` after changing its version.
 
-See the [visual study](docs/realism.md) for the character pipeline and rendering references. With Playwright installed, `node tools/rockcard.mjs` renders Alcatraz and the full soldier model to `tools/out/`.
+See the [visual study](docs/realism.md) for the character pipeline and rendering references. With Playwright installed, `node tools/rockcard.mjs` renders Alcatraz and the full soldier model to `tools/out/`. Pass `drydock` to capture the shipyard.
+After changing either map’s geometry or sun direction, run `node tools/bake.mjs rock` or
+`node tools/bake.mjs drydock` and include the updated PNG. The dimension test catches changes
+to atlas size. A moved wall can change shadows without changing dimensions.
 
 ## Checking frame rate
 
 Use **Settings → Graphics → Auto** for adaptive detail or **Performance** for the lowest GPU load.
 The HUD stays at display resolution. High restores full detail. Reload after switching into or out of High
 to also change multisampling and depth-buffer mode, which WebGL fixes when it creates the canvas.
-Press **F3** (Fn + F3 on some Macs) during a match for FPS, active tier and internal resolution. It also shows the soldier load state and rig count, plus WebSocket round-trip time, protocol, download rate and messages per second when online.
+Press **F3** (Fn + F3 on some Macs) during a match for FPS, active tier and internal resolution. The frame p95 line shows the 95th percentile of the last 300 visible gameplay frame intervals, starting at 20 samples. At a steady 60 Hz, expect about 16.7 ms. The renderer label identifies known software or GPU implementations and reports unknown if the browser hides it. Update time covers gameplay and HUD work before rendering. It also shows the soldier load state and rig count, plus WebSocket round-trip time, protocol, download rate and messages per second when online.
 
 With the server running locally and Playwright Chromium available, run these separately from the checkout root.
 
 ```sh
 BASE_REF=cfb29f2 FRAMES=24 node tools/framebench.mjs
 FRAMES=24 node tools/framebench.mjs
+MAP=rock BOTS=19 FRAMES=24 node tools/framebench.mjs
+MAP=rock BOTS=50 FRAMES=24 node tools/framebench.mjs
+node tools/simbench.mjs   # fixed 60 Hz updates with rendering off, starts its own local server
+MAP=drydock FRAMES=24 node tools/framebench.mjs
 ```
 
 The benchmark runs a seeded 960×540 Depot match with five bots, warms up for 12 frames and then
 alternates A and D. It measures browser frame intervals and time from a synthetic key event to
 the next animation callback with movement. That timing excludes physical input, display scanout and
 network delay. Set `DPR=2` for a Retina-sized buffer or `QUALITY=high` to pin a tier. For longer runs
-compare similar gameplay states. Combat, asset loading and browser scheduling can change results.
+compare similar gameplay states. The Alcatraz benchmark skips the ride and places the player on the Cellhouse terrace with bots on foot at chest and spawn sites. Drydock uses a free-for-all spawn. Combat, asset loading and browser scheduling can change results.
 
 ## Layout
 

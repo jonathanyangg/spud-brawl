@@ -3,14 +3,18 @@
 // Only the ground floor: changing floors is still done by heading for a flight of stairs or a jump pad.
 const CELL = 1;
 
-// boxes: [{ min: {x,y,z}, max: {x,y,z} }]. A cell is blocked when a body standing at its center would touch
+// boxes: [{ min: {x,y,z}, max: {x,y,z}, base? }]. A cell is blocked when a body standing at its center would touch
 // something it can't step over (judged at the center, so a 2 m doorway always leaves a free cell in it)
 // avoid: [{ x, z, r }] circles to keep off as well (jump pads: walking across one would launch you)
-export function buildNav(boxes, limit, r = 0.38, step = 0.55, height = 1.85, avoid = []) {
+export function buildNav(boxes, limit, r = 0.38, step = 0.55, height = 1.85, avoid = [], walkable = null) {
   const n = Math.ceil(2 * limit / CELL), free = new Uint8Array(n * n).fill(1);
+  if (walkable) for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    if (!walkable((i + 0.5) * CELL - limit, (j + 0.5) * CELL - limit)) free[j * n + i] = 0;
+  }
   const first = v => Math.max(0, Math.ceil((v + limit) / CELL - 0.5)), last = v => Math.min(n - 1, Math.floor((v + limit) / CELL - 0.5));
   for (const b of boxes) {
-    if (b.max.y <= step || b.min.y >= height) continue;
+    const base = b.base ?? 0;
+    if (b.max.y <= base + step || b.min.y >= base + height) continue;
     const i0 = first(b.min.x - r), i1 = last(b.max.x + r), j0 = first(b.min.z - r), j1 = last(b.max.z + r);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) free[j * n + i] = 0;
   }
@@ -18,7 +22,25 @@ export function buildNav(boxes, limit, r = 0.38, step = 0.55, height = 1.85, avo
     const x = (i + 0.5) * CELL - limit, z = (j + 0.5) * CELL - limit;
     if ((x - a.x) ** 2 + (z - a.z) ** 2 < a.r * a.r) free[j * n + i] = 0;
   }
-  return { n, limit, free, fields: new Map() };
+  // Every goal uses the same edges, including the rule against cutting through corners.
+  // Build them once instead of walking eight pairs of coordinates per cell per destination.
+  const edges = new Int32Array(8 * free.length), degree = new Uint8Array(free.length);
+  for (let c = 0; c < free.length; c++) {
+    if (!free[c]) continue;
+    const i = c % n, east = i < n - 1 && free[c + 1], west = i > 0 && free[c - 1];
+    const south = c + n < free.length && free[c + n], north = c >= n && free[c - n];
+    let k = 8 * c;
+    if (east) edges[k++] = c + 1;
+    if (west) edges[k++] = c - 1;
+    if (south) edges[k++] = c + n;
+    if (north) edges[k++] = c - n;
+    if (east && south && free[c + n + 1]) edges[k++] = c + n + 1;
+    if (east && north && free[c - n + 1]) edges[k++] = c - n + 1;
+    if (west && south && free[c + n - 1]) edges[k++] = c + n - 1;
+    if (west && north && free[c - n - 1]) edges[k++] = c - n - 1;
+    degree[c] = k - 8 * c;
+  }
+  return { n, limit, free, fields: new Map(), edges, degree, queue: new Int32Array(free.length) };
 }
 
 const cellOf = (nav, x, z) => {
@@ -26,7 +48,6 @@ const cellOf = (nav, x, z) => {
   return i < 0 || j < 0 || i >= nav.n || j >= nav.n ? -1 : j * nav.n + i;
 };
 const center = (nav, c) => ({ x: (c % nav.n + 0.5) * CELL - nav.limit, z: (Math.floor(c / nav.n) + 0.5) * CELL - nav.limit });
-const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 
 // the free cell nearest the point (x, z), searching outward from its cell c up to `reach` cells. Nearest to the
 // point itself, not just the first found: someone pressed against a thin wall must not be put on its far side.
@@ -48,26 +69,32 @@ function nearestFree(nav, c, x, z, reach = 6) {
   return -1;
 }
 
-// steps from every cell to `goal` (65535 = can't get there); diagonals only where both sides are open
+// Keep enough destinations for a full Alcatraz match. Recycling the least recently
+// used field avoids losing every bot's route when a single player changes course.
+const MAX_FIELDS = 64;
+// steps from every cell to `goal` (65535 = can't get there)
 function field(nav, goal) {
-  let f = nav.fields.get(goal);
-  if (f) return f;
-  const { n, free } = nav;
-  f = new Uint16Array(n * n).fill(65535); f[goal] = 0;
-  const q = new Int32Array(n * n); let head = 0, tail = 0; q[tail++] = goal;
+  const { fields, free, edges, degree, queue: q } = nav;
+  let f = fields.get(goal);
+  if (f) {
+    fields.delete(goal); fields.set(goal, f);
+    return f;
+  }
+  if (fields.size === MAX_FIELDS) {
+    const oldest = fields.keys().next().value;
+    f = fields.get(oldest); fields.delete(oldest);
+  } else f = new Uint16Array(free.length);
+  f.fill(65535); f[goal] = 0;
+  let head = 0, tail = 0; q[tail++] = goal;
   while (head < tail) {
-    const c = q[head++], i = c % n, j = (c - i) / n;
-    for (const [di, dj] of DIRS) {
-      const a = i + di, b = j + dj;
-      if (a < 0 || b < 0 || a >= n || b >= n) continue;
-      const k = b * n + a;
-      if (!free[k] || f[k] !== 65535) continue;
-      if (di && dj && (!free[j * n + a] || !free[b * n + i])) continue;
+    const c = q[head++], end = 8 * c + degree[c];
+    for (let i = 8 * c; i < end; i++) {
+      const k = edges[i];
+      if (f[k] !== 65535) continue;
       f[k] = f[c] + 1; q[tail++] = k;
     }
   }
-  if (nav.fields.size > 40) nav.fields.clear();
-  nav.fields.set(goal, f);
+  fields.set(goal, f);
   return f;
 }
 
@@ -80,12 +107,10 @@ export function navToward(nav, x, z, tx, tz, ahead = 3) {
   if (f[start] === 65535) return null;
   let c = start, best = start;
   for (let s = 0; s < ahead && f[c] > 0; s++) {
-    const i = c % nav.n, j = (c - i) / nav.n; let next = c;
-    for (const [di, dj] of DIRS) {
-      const a = i + di, b = j + dj;
-      if (a < 0 || b < 0 || a >= nav.n || b >= nav.n) continue;
-      const k = b * nav.n + a;
-      if (f[k] < f[next] && !(di && dj && (!nav.free[j * nav.n + a] || !nav.free[b * nav.n + i]))) next = k;
+    let next = c;
+    for (let i = 8 * c, end = i + nav.degree[c]; i < end; i++) {
+      const k = nav.edges[i];
+      if (f[k] < f[next]) next = k;
     }
     if (next === c) break;
     c = next;

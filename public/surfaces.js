@@ -9,6 +9,38 @@ const PLAIN = { plaster: 0xb7b5ae, tiles: 0x8d5537, slate: 0x716e68, planks: 0x6
 const made = new Map(), scans = new Map(); // material -> its bump and gloss maps
 const PAINT = new Set(['ribs', 'sheet', 'steel']);
 let detail = true;
+
+// Atlas red is sky visibility, green is the visible fraction of the sun.
+// Keep the sky fill in closed rooms high enough to see other players.
+const white = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+white.needsUpdate = true;
+const atlas = { value: white };
+let baked = new Set();
+export function setSurfaceBake(texture, materials = new Set()) {
+  atlas.value = texture || white;
+  if (baked === materials) return;
+  for (const m of baked) m.needsUpdate = true;
+  baked = materials;
+  for (const m of baked) m.needsUpdate = true;
+}
+function applyBake(s) {
+  s.vertexShader = 'attribute vec2 bakeUV; varying vec2 vBakeUV;\n' +
+    s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vBakeUV = bakeUV;');
+  s.fragmentShader = 'uniform sampler2D bakedLight; varying vec2 vBakeUV;\n' +
+    s.fragmentShader.replace('#include <aomap_fragment>', `#include <aomap_fragment>
+    vec2 exposureRG = texture2D(bakedLight, vBakeUV).rg;
+    float skyFill = mix(0.42, 1.0, exposureRG.r);
+    reflectedLight.indirectDiffuse *= skyFill;
+    reflectedLight.indirectSpecular *= skyFill;
+    float sunFill = exposureRG.g;
+    #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+      // Beyond the moving shadow camera, retain the static sun shadows.
+      vec3 shadowAt = vDirectionalShadowCoord[0].xyz / vDirectionalShadowCoord[0].w;
+      if (all(greaterThanEqual(shadowAt, vec3(0.))) && all(lessThanEqual(shadowAt, vec3(1.)))) sunFill = 1.;
+    #endif
+    reflectedLight.directDiffuse *= sunFill;
+    reflectedLight.directSpecular *= sunFill;`);
+}
 // low quality leaves out the bumps and gloss (about half the work per pixel)
 export function surfaceDetail(on) { if (on === detail) return; detail = on; for (const m of scans.keys()) {
   if (m.map) filterScan(m.map);
@@ -29,7 +61,10 @@ export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain 
   tint.multiplyScalar(lift); // over 1 brightens a dark scan
   const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(PLAIN[set]).multiply(tint), roughness: rough, metalness: metal });
   m.userData = { tile, grain, set }; m.normalScale.set(bump, -bump); // v runs downward here, so the normal map's green does too
+  m.defaultAttributeValues = { bakeUV: [0, 0] }; // uncharted props use the neutral texel
   m.onBeforeCompile = s => {
+    s.uniforms.bakedLight = atlas; // retained across cached shader changes
+    if (baked.has(m)) applyBake(s);
     if (!detail) return; // skip the second colour sample and weathering on slow devices
     s.vertexShader = 'varying vec3 vAt;\nvarying float vUp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAt = (modelMatrix * vec4(position, 1.0)).xyz; vUp = abs(normal.y);');
     // the same texture again, much larger, breaks up the repeat; damp and dirt climb the foot of walls
@@ -53,7 +88,7 @@ export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain 
 float vh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(vh(i), vh(i + vec3(1,0,0)), f.x), mix(vh(i + vec3(0,1,0)), vh(i + vec3(1,1,0)), f.x), f.y), mix(mix(vh(i + vec3(0,0,1)), vh(i + vec3(1,0,1)), f.x), mix(vh(i + vec3(0,1,1)), vh(i + 1.0), f.x), f.y), f.z); }`);
   };
-  m.customProgramCacheKey = () => detail ? 'surface' + dirt.toFixed(2) + rust.toFixed(2) : 'surface-simple';
+  m.customProgramCacheKey = () => (detail ? 'surface' + dirt.toFixed(2) + rust.toFixed(2) : 'surface-simple') + (baked.has(m) ? '-baked' : '');
   made.set(key, m);
   scans.set(m, { set, n: null, r: null }); dressSurface(m); scan(set, 'c').then(c => { if (c) { m.map = c; m.color.copy(tint); m.needsUpdate = true; } });
   return m;

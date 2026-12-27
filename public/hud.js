@@ -70,6 +70,17 @@ export function updateScoreTop() {
 }
 const levelOf = e => e.isPlayer ? P.level(prog) : e.remote && !e.netbot ? e.lv : '\u2013';
 export function buildTable(tbl) {
+  // Keep the match result and rematch buttons outside the scrolling roster.
+  let list = tbl.parentElement;
+  if (!list.classList.contains('scoreList')) {
+    list = document.createElement('div');
+    list.className = 'scoreList';
+    list.setAttribute('role', 'region');
+    list.setAttribute('aria-label', 'Match standings');
+    if (tbl.id === 'overTbl') list.tabIndex = 0;
+    tbl.replaceWith(list);
+    list.appendChild(tbl);
+  }
   tbl.innerHTML = '<tr><th>#</th><th>Player</th><th>Lv</th><th>Kills</th><th>Deaths</th></tr>';
   sorted().forEach((e, i) => {
     const tr = document.createElement('tr'); if (e.isPlayer) tr.className = 'me';
@@ -78,6 +89,8 @@ export function buildTable(tbl) {
     n.appendChild(document.createTextNode(e.name)); if (mk.title) { const s = document.createElement('small'); s.className = 'ttl'; s.textContent = mk.title; n.append(s); }
     c(levelOf(e)); c(e.kills); c(e.deaths); tbl.appendChild(tr);
   });
+  const me = tbl.querySelector('tr.me');
+  list.scrollTop = me ? me.offsetTop - (list.clientHeight - me.offsetHeight) / 2 : 0;
 }
 // whose health and guns the HUD shows: mine, or while I'm down, the squadmate I spectate
 function shown() {

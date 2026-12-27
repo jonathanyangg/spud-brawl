@@ -20,6 +20,7 @@ export const CHESTS = [];
 export const WALLS = [];
 export const boxGeo = new THREE.BoxGeometry(1, 1, 1);
 export let LIMIT = 32; // inner face of the boundary wall
+export function setLimit(n) { LIMIT = n; }
 
 export const world = new THREE.Group();
 
@@ -261,6 +262,7 @@ export function mergeWorld() {
     const tile = list[0].material.userData.tile; if (list.length < 2 && !tile) continue;
     let nv = 0, ni = 0; for (const o of list) { const g = o.geometry; nv += g.attributes.position.count; ni += g.index ? g.index.count : g.attributes.position.count; }
     const P = new Float32Array(nv * 3), N = new Float32Array(nv * 3), U = new Float32Array(nv * 2), I = nv > 65535 ? new Uint32Array(ni) : new Uint16Array(ni);
+    const bakeUV = list.some(o => o.userData.bakeUV) ? new Float32Array(nv * 2) : null;
     let a = 0, b = 0;
     for (const o of list) {
       const g = o.geometry, p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv; n3.getNormalMatrix(o.matrixWorld);
@@ -269,11 +271,13 @@ export function mergeWorld() {
         v.fromBufferAttribute(n, i).applyMatrix3(n3).normalize().toArray(N, (a + i) * 3);
         if (u && !tile) { U[(a + i) * 2] = u.getX(i); U[(a + i) * 2 + 1] = u.getY(i); }
       }
+      if (o.userData.bakeUV) bakeUV.set(o.userData.bakeUV, a * 2);
       if (tile) worldUV(o, P, N, U, a, p.count, tile);
       if (g.index) for (let i = 0; i < g.index.count; i++) I[b++] = a + g.index.getX(i); else for (let i = 0; i < p.count; i++) I[b++] = a + i;
       a += p.count; gone.push(o);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setAttribute('uv', new THREE.BufferAttribute(U, 2)); g.setIndex(new THREE.BufferAttribute(I, 1));
+    if (bakeUV) g.setAttribute('bakeUV', new THREE.BufferAttribute(bakeUV, 2));
     const m = new THREE.Mesh(g, list[0].material); m.castShadow = list[0].castShadow; m.receiveShadow = list[0].receiveShadow; world.add(m);
   }
   for (const o of gone) { o.removeFromParent(); if (o.geometry !== boxGeo) o.geometry.dispose(); }

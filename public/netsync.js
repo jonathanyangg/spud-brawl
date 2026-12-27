@@ -1,6 +1,7 @@
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
 import * as THREE from 'three';
 import { AMMO_OF, DIFF, GAMES, HATS, TEAM_COLORS, WEAPONS, WNAMES } from './config.js';
+import { botCap, maxTeams } from './maps.js';
 import { LIMIT, MAPS, currentMap, mapFor } from './world.js';
 import { sfx, sfxReload, sfxShot } from './audio.js';
 import { joinRoom } from './net.js';
@@ -85,8 +86,8 @@ export function startOnline(code) {
       net.map = map; net.pub = pub !== false;
       const changed = GAMES[g] && g !== 'aim' && g !== game;
       if (changed) { setGame(g); resetZombies(); player.kills = player.deaths = 0; toast('This room plays <em></em>', GAMES[g], false); }
-      if (c && typeof c === 'object') net.cfg = { bots: clamp(c.bots | 0, 0, 11), diff: DIFF[c.diff] ? c.diff : 'normal', ts: clamp(c.ts | 0, 1, 6), lim: clamp(c.lim | 0, 5, 100), side: c.side, sq: clamp(c.sq | 0, 1, 4), hok: [0, 25, 50].includes(c.hok) ? c.hok : 0, fill: c.fill === 0 ? 0 : 1, teams: clamp(c.teams | 0, 0, 6) };
-      player.team = teamsOn() ? (team === 1 ? 1 : 0) : squadsOn() ? clamp(team | 0, 0, 11) : undefined;
+      if (c && typeof c === 'object') net.cfg = { bots: clamp(c.bots | 0, 0, botCap(map, g)), diff: DIFF[c.diff] ? c.diff : 'normal', ts: clamp(c.ts | 0, 1, 6), lim: clamp(c.lim | 0, 5, 100), side: c.side, sq: clamp(c.sq | 0, 1, 4), hok: [0, 25, 50].includes(c.hok) ? c.hok : 0, fill: c.fill === 0 ? 0 : 1, teams: clamp(c.teams | 0, 0, maxTeams(c.sq | 0, map)) };
+      player.team = teamsOn() ? (team === 1 ? 1 : 0) : squadsOn() ? clamp(team | 0, 0, botCap(map, g)) : undefined;
       if (squadsOn()) toast('You are in squad <em></em>', String((player.team | 0) + 1), false);
       player.color = teamsOn() ? TEAM_COLORS[player.team] : myHat;
       setHost(host);
@@ -157,7 +158,7 @@ export function applyRemote(id, s, seat) {
   if (cm !== r.cm) { r.cm = cm; applyLook(r.mesh.userData.gunM, cm); }
   if (lv !== r.lv) { r.lv = lv; setTag(r.mesh, r.name, r.color, lv); }
   const tm = Number.isInteger(seat) && seat >= 0 ? seat : s.tm; // the server's seat when it sends one
-  r.team = teamsOn() ? (tm === 0 || tm === 1 ? tm : undefined) : squadsOn() && Number.isInteger(tm) && tm >= 0 && tm < 12 ? tm : undefined;
+  r.team = teamsOn() ? (tm === 0 || tm === 1 ? tm : undefined) : squadsOn() && Number.isInteger(tm) && tm >= 0 && tm <= botCap(currentMap, game) ? tm : undefined;
   if (game === 'zombies' && s.z && r.m === net.m && hostPeer() === id) syncZombies(s.z);
   if (id === net.host && !botHost() && r.m === net.m) {
     syncBots(s.bt); if (oneLife()) syncStorm(s.sto); if (game === 'dom') syncDom(s.dom);

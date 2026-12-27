@@ -1,6 +1,12 @@
 # Realism in Spud Brawl
 
-The most useful next art task is one finished route from the docks through the Cellhouse. At eye level, the entry still has a flat threshold, repeated plaster and large uniformly lit areas. Overhead, paths meet the terrain in hard rectangles, and the distant shore and water have little variation. Those are visible even with the best soldier model loaded.
+The ridge rises nine metres above the ferry apron. The prison roof reaches 21 m. A lower recreation yard, lighthouse terrace, machine shop and water tower break up the shoreline. The layout compresses the real island into a short match. The prison, routes and shipyard are original game designs.
+
+I compared the game against [a waterfront photograph](https://raw.githubusercontent.com/mauriciopgomes/viagem-eua-2027/HEAD/img/activities/alcatraz.jpg) and [a reverse view in low sun](https://raw.githubusercontent.com/jgaravitom/tu-viaje/HEAD/img/recomendaciones/1793563945400-sla-de-Alcatraz-jpg.jpg). Both show buildings stacked up a rocky ridge. A first pass gave the prison the right elevation but left the east face bare. A second pass added rock shelves, low vegetation, a service road, a quay and a less dominant background. The real shore has denser buildings, finer vegetation and less regular landforms.
+
+## Lighting cost
+
+The two new maps use offline sun visibility and ambient occlusion. They give stationary walls, floors and roads shadows even on Performance. Each mapped surface samples a texture. A single batch of soft shadows anchors bodies and boots. Medium and High also render a moving shadow map, which requires drawing shadow casters again. The static light assumes a fixed sun direction and cannot capture moving shadows. Transparent and curved details can have less convincing contact with the ground.
 
 ## Why the screenshots differed
 

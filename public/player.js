@@ -51,13 +51,17 @@ export function relockAfterDeath() {
   requestLock();
   setTimeout(() => { if (!locked && state === 'playing' && player.alive) toast('Click to keep playing'); }, 400);
 }
+function showScores(down) {
+  $('board').hidden = !down;
+  if (down) buildTable($('boardTbl')); // measure the local row after showing the overlay
+}
 // a pressed control: movement is read from `keys` each frame; one-shot actions fire here
 function pressCode(code) {
   keys[code] = true;
   const a = actionFor(code);
   if (dropBar.on && /^Digit[1-7]$/.test(code)) { dropNth(+code[5] - 1); return; }
   if (a === 'shoot') { fireLatch = true; triggerUsed = false; }
-  if (a === 'scores') { buildTable($('boardTbl')); $('board').hidden = false; }
+  if (a === 'scores') showScores(true);
   if (a === 'map') { toggleBigMap(); return; } // these two work dead too, while you spectate
   if (a === 'ping') { if (MM.big) pingMap(); else pingAim(); return; }
   if (!player.alive || !a) return;
@@ -230,7 +234,7 @@ export function initInput() {
     pause: () => { if (state === 'playing') setState('paused'); },
     inv: () => { if (invOpen) closeInv(false); else openInv(); },
     map: () => toggleBigMap(),
-    scores: down => { if (down) { buildTable($('boardTbl')); $('board').hidden = false; } else $('board').hidden = true; },
+    scores: showScores,
     visible: () => state === 'playing' && player.alive && !invOpen,
     streakReady: () => streaksOn() && KS.ready.length > 0,
     oneLife,
@@ -260,9 +264,21 @@ export function initInput() {
     pressCode('Mouse' + e.button);
   });
   canvas.addEventListener('auxclick', e => e.preventDefault());
-  document.addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; if ('Mouse' + e.button === binds.dropItem) closeDropBar(); });
+  document.addEventListener('mouseup', e => {
+    const code = 'Mouse' + e.button;
+    keys[code] = false;
+    if (code === binds.dropItem) closeDropBar();
+    if (code === binds.scores) showScores(false);
+  });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('wheel', e => { // next or previous gun, in slot order
+    if (!$('board').hidden) {
+      // Pointer lock directs wheel events to the canvas. With a free pointer,
+      // leave native scrolling alone when it is already over the list.
+      const list = $('boardTbl').parentElement;
+      if (!list.contains(e.target)) list.scrollTop += e.deltaY * (e.deltaMode === 2 ? list.clientHeight : e.deltaMode === 1 ? 18 : 1);
+      return;
+    }
     if (state !== 'playing' || !player.alive || player.drop || player.knock || invOpen) return;
     if (dropBar.on) { scrollDrop(e.deltaY > 0 ? 1 : -1); return; }
     const order = slotOrder(player), n = order.length, k = order.indexOf(player.weapon);
@@ -276,6 +292,12 @@ export function initInput() {
     if (e.code === binds.mute && !e.repeat) { toast(toggleMute() ? 'Sound off' : 'Sound on'); }
     if (state !== 'playing') return;
     if (e.code.startsWith('Arrow') || actionFor(e.code)) e.preventDefault();
+    if (!$('board').hidden && (e.code === 'PageUp' || e.code === 'PageDown')) {
+      const list = $('boardTbl').parentElement;
+      list.scrollTop += list.clientHeight * (e.code === 'PageUp' ? -0.85 : 0.85);
+      e.preventDefault();
+      return;
+    }
     if (invOpen) {
       if (!e.repeat && (e.code === binds.inv || e.code === 'Escape')) { e.preventDefault(); closeInv(); return; }
       const a = actionFor(e.code);

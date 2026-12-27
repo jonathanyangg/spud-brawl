@@ -38,7 +38,7 @@ export const roomList = { list: undefined, timer: 0, async now() {
 } };
 export function roomInfo(r) {
   const sq = r.game === 'br' && r.sq > 1;
-  return `${GAMES[r.game] || r.game}${r.game === 'tdm' || r.game === 'dom' ? ` ${r.ts}v${r.ts}` : ''}${sq ? ` ${SQUAD_NAMES[r.sq] || ''}` : ''} \u00b7 ${MAPS[r.map] || r.map}${sq ? ` \u00b7 ${clamp(r.teams | 0 || maxTeams(r.sq), 2, maxTeams(r.sq))} squads` : r.bots && r.game !== 'tdm' ? ` \u00b7 ${r.bots} bots` : ''}`;
+  return `${GAMES[r.game] || r.game}${r.game === 'tdm' || r.game === 'dom' ? ` ${r.ts}v${r.ts}` : ''}${sq ? ` ${SQUAD_NAMES[r.sq] || ''}` : ''} \u00b7 ${MAPS[r.map] || r.map}${sq ? ` \u00b7 ${clamp(r.teams | 0 || maxTeams(r.sq, r.map), 2, maxTeams(r.sq, r.map))} squads` : r.bots && r.game !== 'tdm' ? ` \u00b7 ${r.bots} bots` : ''}`;
 }
 export function joinCode(code) {
   code = cleanRoom(code); if (!code) return;

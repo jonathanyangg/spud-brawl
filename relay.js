@@ -1,6 +1,6 @@
 // Room state stays in one process. The gateway manages admission across workers.
 import { WebSocketServer } from 'ws';
-import { MAPS, mapFor } from './public/maps.js';
+import { MAPS, mapFor, botCap, maxTeams } from './public/maps.js';
 import { filterPresence } from './hitcheck.js';
 import { encodeRow, flush, publish, sendBounded } from './snapshots.js';
 
@@ -45,8 +45,8 @@ function join(rooms, update, wss, ws, code, q) {
   // the players go on one team against bots or get split evenly; pub: listed in the server browser
   if (!room) rooms.set(code, room = {
     map: q.get('map') || 'depot', game: GAMES.includes(q.get('game')) ? q.get('game') : GAMES[0],
-    cfg: { bots: int(q.get('bots'), 0, 11, 0), diff: DIFFS.includes(q.get('diff')) ? q.get('diff') : 'normal', ts: int(q.get('ts'), 1, 6, 4),
-      lim: int(q.get('lim'), 5, 100, 25), side: q.get('side') === 'split' ? 'split' : 'together', sq: int(q.get('sq'), 1, 4, 1), hok: [0, 25, 50].includes(+q.get('hok')) ? +q.get('hok') : 0, fill: q.get('fill') === '0' ? 0 : 1, teams: int(q.get('teams'), 0, 6, 0) }, // sq: battle royale squad size; hok: health back per kill; fill: bots fill the players' squads; teams: how many squads (0: as many as fit)
+    cfg: { bots: 0, diff: DIFFS.includes(q.get('diff')) ? q.get('diff') : 'normal', ts: int(q.get('ts'), 1, 6, 4),
+      lim: int(q.get('lim'), 5, 100, 25), side: q.get('side') === 'split' ? 'split' : 'together', sq: int(q.get('sq'), 1, 4, 1), hok: [0, 25, 50].includes(+q.get('hok')) ? +q.get('hok') : 0, fill: q.get('fill') === '0' ? 0 : 1, teams: 0 }, // sq: battle royale squad size; hok: health back per kill; fill: bots fill the players' squads; teams: how many squads (0: as many as fit)
     pub: q.get('pub') === '1', peers: new Map(), compactCount: 0,
     locked: false, inMatch: new Set(), seats: new Map(), // locked: a battle royale is on; inMatch: who was here when it started; seats: their squads
     banned: new Set(), // players the leader kicked out
@@ -58,6 +58,7 @@ function join(rooms, update, wss, ws, code, q) {
   }
   if (FIXED_MAP[room.game]) room.map = FIXED_MAP[room.game];
   fitMap(room);
+  if (!room.peers.size) fitRoster(room, q.get('bots'), q.get('teams'));
   if (FIXED_CFG[room.game]) Object.assign(room.cfg, FIXED_CFG[room.game]);
   if (room.banned.has(id)) { ws.send('{"t":"kicked"}'); ws.close(); return; } // the leader kicked them: not back in this room
   const peers = room.peers, known = room.keys.get(id);
@@ -103,7 +104,7 @@ function join(rooms, update, wss, ws, code, q) {
     if (msgs < 1 || bytes < data.length) { if (++strikes > STRIKES) ws.close(1008, 'too many messages'); return; }
     msgs--; bytes -= data.length;
     if (isBinary || peers.get(id) !== ws) return;
-    const raw = data.toString();
+    let raw = data.toString();
     let o; try { o = JSON.parse(raw); if (!o || typeof o !== 'object' || Array.isArray(o)) return; } catch { return; }
     if (o.t === 'ping') {
       if (ws.compact && Number.isFinite(o.at)) sendBounded(ws, JSON.stringify({ t: 'pong', at: o.at }));
@@ -140,7 +141,13 @@ function join(rooms, update, wss, ws, code, q) {
     }
     // throw out hit reports no real game could make (see hitcheck.js); the rest of the presence goes through as sent
     try {
-      const out = filterPresence(o, raw, ws, k => (k === id ? null : peers.get(k)?.pres), peers.values().next().value, now, room.game);
+      const host = peers.values().next().value;
+      // Bound the host's roster before hit validation, catch-up and both snapshot formats.
+      if (Array.isArray(o.bt)) {
+        const cap = ws === host ? botCap(room.map, room.game) : 0;
+        if (o.bt.length > cap) { o.bt.length = cap; raw = JSON.stringify(o); }
+      }
+      const out = filterPresence(o, raw, ws, k => (k === id ? null : peers.get(k)?.pres), host, now, room.game);
       ws.last = out;
       // Avoid the batching delay when the worker can cheaply relay immediately.
       publish(room, ws, out === raw ? o : JSON.parse(out), wss.clients.size > 36);
@@ -168,14 +175,34 @@ function join(rooms, update, wss, ws, code, q) {
 
 // what a player is told about the room: its map, game, settings, their seat, and who leads
 const roomMsg = (room, ws) => JSON.stringify({ t: 'room', snap: ws.compact ? 1 : undefined, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
+// Recheck both values even if a packet only changed the map, game or squad size.
+// Zero retains its existing meaning of no solo bots or automatic squad count.
+function fitRoster({ cfg, game, map }, bots, teams) {
+  const cap = botCap(map, game), squads = maxTeams(cfg.sq, map);
+  cfg.bots = int(bots, 0, cap, Math.min(cfg.bots, cap));
+  cfg.teams = int(teams, 0, squads, Math.min(cfg.teams, squads));
+}
 // the leader's changes, checked like a new room's
 function setRoom(room, o) {
+  const oldMap = room.map, oldGame = room.game;
   const c = room.cfg, has = k => o[k] !== undefined && o[k] !== null;
   if (typeof o.map === 'string' && Object.hasOwn(MAPS, o.map)) room.map = o.map;
   if (GAMES.includes(o.game)) room.game = o.game;
   if (FIXED_MAP[room.game]) room.map = FIXED_MAP[room.game];
   fitMap(room);
-  if (has('bots')) c.bots = int(o.bots, 0, 11, c.bots);
+  if (oldMap !== room.map || oldGame !== room.game) {
+    // A joiner should never receive the previous map's bots. Invalidate the
+    // compact baseline too, so the next pose includes the complete roster.
+    for (const peer of room.peers.values()) if (peer.state?.bt?.length) {
+      peer.state.bt = []; peer.pres.bt = [];
+      peer.meta = undefined;
+      try { peer.last = JSON.stringify(peer.state); }
+      catch (e) {
+        if (!(e instanceof RangeError)) throw e;
+        peer.last = null; peer.terminate();
+      }
+    }
+  }
   if (DIFFS.includes(o.diff)) c.diff = o.diff;
   if (has('ts')) c.ts = int(o.ts, 1, 6, c.ts);
   if (has('lim')) c.lim = int(o.lim, 5, 100, c.lim);
@@ -183,7 +210,7 @@ function setRoom(room, o) {
   if (has('sq')) c.sq = int(o.sq, 1, 4, c.sq);
   if ([0, 25, 50].includes(o.hok)) c.hok = o.hok;
   if (o.fill === 0 || o.fill === 1) c.fill = o.fill;
-  if (has('teams')) c.teams = int(o.teams, 0, 6, c.teams);
+  fitRoster(room, o.bots, o.teams);
   if (FIXED_CFG[room.game]) Object.assign(c, FIXED_CFG[room.game]);
   if (typeof o.pub === 'boolean') room.pub = o.pub;
 }
@@ -192,7 +219,7 @@ function setRoom(room, o) {
 const minSq = n => (n >= 2 && n <= 4 ? n : 1);
 function fitSquads(room) {
   if (room.game !== 'br' || room.locked || room.cfg.sq >= minSq(room.peers.size)) return false;
-  room.cfg.sq = minSq(room.peers.size); return true;
+  room.cfg.sq = minSq(room.peers.size); fitRoster(room); return true;
 }
 // seat everyone again and tell them (skip: someone who's about to be told anyway)
 function reseat(room, skip) {
