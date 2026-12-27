@@ -1,6 +1,6 @@
 # Recorded sounds: everything but the guns
 
-Every source is CC0 (public domain); each page's licence was read on 2026-12-27. Files are `public/snd/<name>-<n>.v1.mp3`: mono, 44.1 kHz, 64-112 kbps, 95 files, about 1.0 MB.
+Every source is CC0 (public domain); each page's licence was read on 2026-12-27. Files are `public/snd/<name>-<n>.v1.mp3`: mono, 44.1 kHz, 64-112 kbps, 97 files, about 1.1 MB.
 All were cut to the first sound, faded out, and set to one loudness per group. `public/audio.js` sets how loud each one plays and shifts the pitch by up to 4% each time; `public/footing.js` works out what's underfoot from what the map's floors are made of. Until a recording has loaded, the old made sound plays.
 
 From BigSoundBank, all by Joseph Sardin, "CC0 (public domain): Free and royalty-free". From OpenGameArt, all CC0:
@@ -54,5 +54,7 @@ From BigSoundBank, all by Joseph Sardin, "CC0 (public domain): Free and royalty-
 | glider | [Flag #1](https://bigsoundbank.com/flag-1-s1787.html), [Flag #2](https://bigsoundbank.com/flag-2-s1788.html), [Flag #3](https://bigsoundbank.com/flag-3-s1789.html), [Whoosh #4](https://bigsoundbank.com/whoosh-4-s1796.html), [Canvas bag on floor](https://bigsoundbank.com/canvas-bag-on-floor-s0576.html), [Synthetic Coat Rubbed](https://bigsoundbank.com/synthetic-coat-rubbed-s1104.html) |  | a nylon flag shaken out, with the canvas bag slowed to 60% |
 | pad | [Large spring](https://bigsoundbank.com/large-spring-s0206.html), [Whoosh #4](https://bigsoundbank.com/whoosh-4-s1796.html) | 100 CC0 metal and wood SFX, 100 CC0 SFX #2 | a slam, a big spring, air and a whoosh |
 | wind | [Strong wind #3](https://bigsoundbank.com/strong-wind-3-s0153.html) |  | 6 s with its swells levelled, the end crossfaded into the start; the file holds 6.5 s of the repeating sound so the game can loop inside it |
+| blimp | [Small airplane moving away](https://bigsoundbank.com/small-airplane-moving-away-s0501.html), [Big diesel engine](https://bigsoundbank.com/big-diesel-engine-s0967.html), [Ventilation #4](https://bigsoundbank.com/ventilation-4-s2435.html) |  | the propeller plane slowed to 76% and 78% (two engines, slightly apart), the diesel and the fan quietly under them; 7 s that repeats, with 0.25 s spare at both ends |
+| blimp-jump | [Whoosh #4](https://bigsoundbank.com/whoosh-4-s1796.html), [Strong wind #3](https://bigsoundbank.com/strong-wind-3-s0153.html), [Flag #1](https://bigsoundbank.com/flag-1-s1787.html) |  | jumping out of the blimp: a slowed whoosh, a gust and cloth |
 
 The hit, headshot and kill sounds are feedback, not something you'd really hear, so they're built from real taps and thwacks. Zombies and the tractor's engine have no sound, as before.

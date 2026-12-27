@@ -11,7 +11,7 @@ import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, bo
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
 import { underfoot } from './footing.js';
-import { initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
+import { blimpSound, initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
 import { brGun, gunTitle, nextPart, packGun, partNames, rollBuild, styleName, unpackGun } from './brguns.js';
@@ -1642,7 +1642,7 @@ export function resetBR() {
 
 // ---------- state ----------
 export function setState(s) {
-  if (s !== 'playing') wind(0);
+  if (s !== 'playing') { wind(0); blimpSound(null); }
   state = s;
   setMusic(s === 'menu' || s === 'lobby' ? 'menu' : null); // the soundtrack is for the menu (and lobby) only: matches are quiet
   frontState(s); // the menu and lobby screens (front.js); anything opened over the pause menu closes

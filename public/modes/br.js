@@ -3,7 +3,7 @@ import { cargoChute, gliderChute, sway } from '../chutes.js';
 import { stormMaterial, updateStorm as stormLook } from '../effects.js';
 import { lootBeam } from '../loot.js';
 import * as THREE from 'three';
-import { sfx } from '../audio.js';
+import { blimpSound, sfx } from '../audio.js';
 import { underfoot } from '../footing.js';
 import { blimpMesh, flyBlimp } from '../blimp.js';
 import { brGun, rollBuild } from '../brguns.js';
@@ -13,7 +13,7 @@ import { botHost, net, num, r2 } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
 import { HALF, LIMIT, SPAWNS } from '../world.js';
 import {
-  angDiff, CH, chestMesh, damage, distVol, ents, grav, mode, moveEntity, now, oneLife, openChest, pick, player, poseSoldier, rayWorld, scene,
+  angDiff, camera, CH, chestMesh, damage, distVol, ents, grav, mode, moveEntity, now, oneLife, openChest, panOf, pick, player, poseSoldier, rayWorld, scene,
   settings, state, tick
 } from '../game.js';
 
@@ -112,6 +112,7 @@ export function resetFlight() {
   FLIGHT.on = oneLife();
   if (FLIGHT.on && !FLIGHT.mesh) { FLIGHT.mesh = blimpMesh(); scene.add(FLIGHT.mesh); }
   if (FLIGHT.mesh) FLIGHT.mesh.visible = FLIGHT.on;
+  blimpSound(null);
   if (!FLIGHT.on) return;
   const r = rng(hashStr(brKey() + ':flight')), a = r() * Math.PI * 2, L = LIMIT * 1.35, off = (r() - 0.5) * HALF * 0.7;
   const dx = Math.cos(a), dz = Math.sin(a);
@@ -128,6 +129,12 @@ export function updateFlight() {
   flightPos(t, FLIGHT.mesh.position);
   flyBlimp(FLIGHT.mesh, now, FLIGHT.bx - FLIGHT.ax, FLIGHT.bz - FLIGHT.az);
   if (t > 1.25) { FLIGHT.on = false; FLIGHT.mesh.visible = false; }
+  hearBlimp(FLIGHT.mesh);
+}
+// its engines, from wherever you are; aboard, the camera hangs behind it, so they stay steady as you look around
+function hearBlimp(m) {
+  if (state !== 'playing' || !m.visible) return blimpSound(null);
+  blimpSound(m.position.distanceTo(camera.position), panOf(m.position), !!(player.drop && player.drop.stage === 'ride'));
 }
 
 // ---------- battle royale: the supply drop ----------
@@ -170,6 +177,7 @@ function spawnCrate() {
   const y0 = FLIGHT.y - 5, gy = floorBelow(SUPPLY.x, y0, SUPPLY.z);
   const c = { i: CH.list.length, x: SUPPLY.x, y: y0, z: SUPPLY.z, gy, rot: 0, open: false, claim: null, supply: true, falling: true };
   chestMesh(c); CH.list.push(c); SUPPLY.crate = c;
+  if (state === 'playing') sfx.release(clamp(1 - c.mesh.position.distanceTo(camera.position) / 260, 0, 1));
   c.mesh.scale.setScalar(1.4);
   c.beam.material = lootBeam(0xff8a3c, 1, 1).material; c.beam.scale.set(0.5, 45, 0.5); c.beam.visible = false;
   c.chute = cargoChute(); c.mesh.add(c.chute);
@@ -187,10 +195,10 @@ export function updateSupply(dt) {
     if (m && !FLIGHT.on) {
       m.visible = t <= 1.1;
       m.position.set(S.ax + (S.bx - S.ax) * t, FLIGHT.y, S.az + (S.bz - S.az) * t);
-      flyBlimp(m, now, S.bx - S.ax, S.bz - S.az);
+      flyBlimp(m, now, S.bx - S.ax, S.bz - S.az); hearBlimp(m);
     }
     if (t >= 0.5 && !S.crate) spawnCrate();
-    if (t > 1.1) { S.state = 'done'; if (m && !FLIGHT.on) m.visible = false; }
+    if (t > 1.1) { S.state = 'done'; if (m && !FLIGHT.on) { m.visible = false; blimpSound(null); } }
   }
   const c = S.crate;
   if (c && c.falling) {
@@ -231,7 +239,7 @@ function leaveFlight(e) {
   const d = e.drop; d.stage = 'fall'; d.at = now;
   if (FLIGHT.on && flightT() <= 1) e.vel.set((FLIGHT.bx - FLIGHT.ax) / FLIGHT.dur * 0.25, 0, (FLIGHT.bz - FLIGHT.az) / FLIGHT.dur * 0.25);
   if (e.mesh) e.mesh.visible = true;
-  if (e.isPlayer) sfx.toss(false);
+  if (e.isPlayer) sfx.jump();
   if (e.ai) { // a bot claims one of the closest chests below it, keeping clear of chests other bots already claimed
     const near = CH.list.filter(c => !c.open).map(c => [c, Math.hypot(c.x - e.pos.x, c.z - e.pos.z)]).filter(a => a[1] < 70).sort((a, b) => a[1] - b[1]).slice(0, 10).map(a => a[0]);
     const claimed = CH.list.filter(c => c.claim && c.claim !== e && c.claim.alive);

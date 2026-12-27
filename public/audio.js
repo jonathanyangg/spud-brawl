@@ -42,6 +42,25 @@ export function wind(k) {
   const t = ac.currentTime; air.f.frequency.setTargetAtTime(air.real ? 500 + 5500 * k * k : 350 + 1100 * k, t, 0.15); air.g.gain.setTargetAtTime(muted ? 0 : (air.real ? AIR : 0.28) * k, t, 0.12);
   if (k <= 0) { air.s.stop(t + 0.8); air = null; }
 }
+// the blimp's two engines: a loop that swells, brightens and turns with you as it goes by. d: metres from the camera (null when
+// it isn't there); pan: -1 left .. 1 right; aboard: riding it. Coming closer it sounds a little higher, going away lower
+const HEAR = 260;
+let eng = null;
+export function blimpSound(d, pan = 0, aboard = false) {
+  if (!ac || (!eng && (d == null || d >= HEAR))) return;
+  const t = ac.currentTime;
+  if (d == null) { eng.stop(0.5); eng = null; return; }
+  if (!eng) {
+    eng = play('blimp', { v: 0.004, low: 600, pan: 0.001, loop: true }); if (!eng) return; // not loaded yet
+    eng.src.loopStart = 0.2; eng.src.loopEnd = 7.2; eng.d = d; eng.t = t; eng.v = 0; // the file repeats after exactly 7 s, with spare at both ends
+  }
+  const near = Math.max(0, 1 - d / HEAR), dt = t - eng.t;
+  if (dt > 0.05) { const v = (d - eng.d) / dt; if (Math.abs(v) < 80) eng.v += (v - eng.v) * 0.3; eng.d = d; eng.t = t; } // a jump in distance is the camera cutting, not flying
+  eng.gain.gain.setTargetAtTime(aboard ? 0.7 : 0.65 * near * near, t, 0.15);
+  eng.filter.frequency.setTargetAtTime(aboard ? 5000 : 350 + 6500 * near ** 3, t, 0.15);
+  eng.src.playbackRate.setTargetAtTime(aboard ? 1 : 340 / (340 + Math.max(-60, Math.min(60, eng.v))), t, 0.2);
+  eng.pan?.pan.setTargetAtTime(aboard ? 0 : pan * near, t, 0.1);
+}
 function tone(freq, dur, vol, type = 'square', to, at = 0) {
   if (!ac || muted || vol <= 0.005) return null;
   const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
@@ -182,6 +201,10 @@ export const sfx = {
   heal: () => rec('heal', 0.45) || made.heal(),
   // the work of a heal, spread over the time it takes; healing(null) breaks it off
   healing: (kind, secs) => { if (healing) healing.stop(0.08); healing = kind ? play(kind, { v: 0.36, rate: (kind === 'medkit' ? 5 : 2.2) / secs }) : null; },
+  // out of the blimp's door into the slipstream
+  jump: () => rec('blimp-jump', 0.42) || made.toss(),
+  // the supply crate let go high above: a clunk, then its parachute filling. v: loudness, from distance
+  release: (v = 1) => { rec('crash', 0.3 * v, { low: 900 + 3000 * v, rate: 1.25 }); rec('glider', 0.45 * v, { low: 1200 + 4000 * v, at: 0.5 }); },
   glider: () => rec('glider', 0.35) || made.glider(),
   pad: () => rec('pad', 0.5) || made.pad(),
   toss: (pin = true) => { if (!rec('toss', 0.26, { at: pin ? 0.07 : 0 })) return made.toss(); if (pin) rec('pin', 0.22); },
