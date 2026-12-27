@@ -1,0 +1,57 @@
+# Battle royale: everyone starts equal
+
+**The rule.** Nothing unlocked, bought or levelled up outside a match changes any number inside it. Everyone lands with
+the same knife; every gun is decided by the chest it came from. Uniforms and camos still show, because they only change
+looks.
+
+**What was wrong.** Guns you picked up got your own unlocked attachments. Your three perks worked (faster reload, less
+blast damage, tighter hip fire, faster sprint). One callsign hits 1.5x as hard, an easter egg that stays on purpose. Bots and new players got none of it.
+
+## How other games do it
+
+| Game | How guns get good | For | Against |
+|---|---|---|---|
+| Warzone, loadout drops | You buy or claim a crate with the build you made at home | You play your favourite gun | Whoever unlocked more has more. Players [argue about how early it comes][cx1], and it can [push everyone to one best build][vg]; levelling guns first "is a chore" that keeps new players away |
+| Warzone, Black Ops Royale (2026) | No loadouts. Each gun has set parts and its rarity says [how many are on: one at Common, two, three and so on up to five][wc]. Kits found in the match raise the rarity | "Without loadouts, everyone is on equal footing", [says its director][xb]. No sorting through a bag | You don't choose the parts |
+| Blackout (2018) | Every part is separate loot; it [goes on the gun if the slot is free, else into your bag][bo] | Lots of choice | Lots of bag work |
+| Apex Legends | Loose parts, plus ready-built guns; the best are [gold or from care packages, with everything on][ea] | Strong guns are worth a fight | Many small things to learn and pick up |
+| PUBG | Loose parts, very strong things in care packages | Tense crate fights | Fitting parts took so long that it [added automatic fitting][pg] |
+| Fortnite | Rarity, then (2023) [parts by rarity][fn1] | Colour tells you how good it is | Once two guns of a kind could differ, players said they [no longer knew what they were looting][fn2], with no time to compare in a fight |
+
+The lessons: leave home builds out, let rarity decide, keep the bag empty, and make a gun easy to read at a glance.
+
+## What we chose
+
+- **Set builds.** A chest gun is one of four builds: **Rush** (quick to aim and move), **Marksman** (range), **Quiet**
+  (suppressed) or **Heavy** (low recoil, big magazine). Each build always has the same parts in the same order, so
+  "Rare Quiet SMG" means one exact gun and you can learn them. The list is in `public/brguns.js`.
+- **Rarity is the number of parts:** Common one, Uncommon two, Rare three, Epic four, Legendary five. The RPG takes no
+  parts, so rarity only changes its numbers.
+- **Seen before you take it.** The tag on a gun lists its parts, and they show on the gun where the model has them.
+- **Parts kits.** About three chests in ten also hold a kit. Hold a gun, press E: it goes up one rarity and gets the
+  next part of its build. One press and nothing to carry, so a Common gun you like can still become a great one.
+- **The supply drop** is the contested prize: an Epic or Legendary gun, and now a kit too. The map shows it to everyone.
+- **No perks, for anyone.** Finding perks was the other option. In matches this short they'd be one more thing to
+  explain and pick up, so we left them out.
+
+**Keeping Legendary in check.** Rarity used to add up to 35% damage and 20% faster reloads. With five parts on top, luck
+would decide fights: a Legendary sniper already killed with one body shot. Damage now tops out at +12% and reload at 12%
+faster. At every rarity an AR needs five body shots and a sniper two; an SMG needs eight, or seven at Legendary. Most
+parts also cost something, so a better gun is easier to use rather than twice as deadly.
+
+**Left as a room setting:** Heal on kill is the same for everyone in the match, so it stays.
+
+**Not copied:** loadout crates and buy stations. With about 12 players and short rounds, one early crate would settle the match.
+
+Sources, checked December 2026. The two callofduty.com pages and the GameSpot page would not load in full, so those
+points come from search excerpts of them.
+
+[cx1]: https://www.charlieintel.com/call-of-duty-warzone/warzone-players-slam-latest-loadout-drop-change-ahead-of-season-3-173242/
+[vg]: https://www.videogamer.com/news/warzone-remove-feature-stale-meta-prevention
+[wc]: https://callofduty.com/guides/warzone/avalon
+[xb]: https://news.xbox.com/en-us/2026/03/13/how-black-ops-royale-reviving-fan-favorite-call-of-duty-experience/
+[bo]: https://www.callofduty.com/blog/2018-09/loot-logic-a-scavengers-field-guide-to-blackout
+[ea]: https://www.ea.com/games/apex-legends/news/showdown-patch-notes
+[pg]: https://www.gamespot.com/articles/new-pubg-ps4-and-xbox-one-update-adds-an-apex-lege/1100-6468132/
+[fn1]: https://dexerto.com/fortnite/how-fortnite-weapon-mods-work-attachments-explained-2412527
+[fn2]: https://charlieintel.com/fortnite/fortnite-players-slam-complicated-weapon-mods-in-chapter-5-290538

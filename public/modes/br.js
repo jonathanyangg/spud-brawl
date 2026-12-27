@@ -5,7 +5,8 @@ import { lootBeam } from '../loot.js';
 import * as THREE from 'three';
 import { sfx } from '../audio.js';
 import { blimpMesh, flyBlimp } from '../blimp.js';
-import { AMMO, AMMO_OF, CHEST_GUNS, KNIFE, SKY, WEAPONS, diveOf } from '../config.js';
+import { brGun, rollBuild } from '../brguns.js';
+import { AMMO, AMMO_OF, CHEST_GUNS, KNIFE, SKY, diveOf } from '../config.js';
 import { fx, MM, toast } from '../hud.js';
 import { botHost, net, num, r2 } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
@@ -94,7 +95,7 @@ export function rng(seed) {
   return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 }
 export let brSeed = 'x';
-export const newBrSeed = () => { brSeed = Math.random().toString(36).slice(2); }; // a new match offline: new chests
+export const newBrSeed = s => { brSeed = s || Math.random().toString(36).slice(2); }; // a new match offline: new chests
 export const brKey = () => (mode === 'online' ? `${settings.room}:${net.m}` : brSeed);
 const DOWN = new V3(0, -1, 0), _dp = new V3();
 export const floorBelow = (x, y, z) => y - rayWorld(_dp.set(x, y, z), DOWN, 200); // the height of whatever is under (x, y, z)
@@ -202,11 +203,11 @@ export function updateSupply(dt) {
     }
   }
 }
-// the crate's loot: one Epic or Legendary gun, plenty of ammo for it, a medkit, bandages and frags
+// the crate's loot: one Epic or Legendary gun, plenty of ammo for it, a parts kit, a medkit, bandages and frags
 export function supplyLoot(i) {
   const r = rng(hashStr(brKey() + ':supply' + i)), guns = CHEST_GUNS.filter(([id]) => id !== KNIFE);
-  const gid = guns[(r() * guns.length) | 0][0];
-  return [{ kind: 'gun', w: gid, qty: WEAPONS[gid].mag, r: r() < 0.45 ? 4 : 3 }, { kind: 'ammo', type: AMMO_OF[gid], qty: AMMO[AMMO_OF[gid]].pack * 2 },
+  const gid = guns[(r() * guns.length) | 0][0], rar = r() < 0.45 ? 4 : 3, b = rollBuild(gid, r);
+  return [{ kind: 'gun', w: gid, qty: brGun(gid, rar, b).mag, r: rar, b }, { kind: 'kit', qty: 1 }, { kind: 'ammo', type: AMMO_OF[gid], qty: AMMO[AMMO_OF[gid]].pack * 2 },
     { kind: 'heal', type: 'medkit', qty: 1 }, { kind: 'heal', type: 'bandage', qty: 2 }, { kind: 'frag', qty: 2 }];
 }
 // a soldier's glider: a canopy over their head while they come down

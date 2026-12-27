@@ -1,6 +1,8 @@
 // The HUD: text and toasts, the kill feed and scoreboard, XP and unlock banners, the battle royale minimap and squad list.
 import * as THREE from 'three';
-import { AMMO_OF, HEALS, MAX_SLOTS, RARITY, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
+import { brGun, gunTitle, nextPart, partNames, styleName, unpackGun } from './brguns.js';
+import { ATTACH } from './attachments.js';
+import { AMMO_OF, HEALS, KNIFE, MAX_SLOTS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
 import { LIMIT, currentMap } from './world.js';
 import { drawMap } from './mapart.js';
 import { NADE_ICON, ic, sil } from './icons.js';
@@ -11,7 +13,7 @@ import * as P from './progress.js';
 import { $, V3, clamp } from './util.js';
 import {
   AIM, CH, alliesOn, FLIGHT, SUPPLY, Z, actionOf, supplyStatus, binds, brAlive, camera, carries, currentSpread, dressVM, ents, fixSlots, flightT, game, gunsFor, host, isUp, knifeFull,
-  lootName, nadesOn, nearChest, nearGun, nearKnocked, now, oneLife, player, prog, rarCss, rayWorld, refreshVM, sameTeam, saveProgress, scoreLimit, slotIdx,
+  kitNo, lootName, nadesOn, nearChest, nearGun, nearKnocked, now, oneLife, player, prog, rarCss, rayWorld, refreshVM, sameTeam, saveProgress, scoreLimit, slotIdx,
   spec, squadmates, settings, squadsOn, state, storm, stormText, teamScore, teamsOn, versus, zLeft, zoomed
 } from './game.js';
 import { net } from './netsync.js';
@@ -82,7 +84,7 @@ function shown() {
   if (e.ai) return e; // an offline squadmate bot: the real thing
   const v = e.iv, guns = []; // a player sends what they carry (netsync's invState)
   if (v) for (let i = 6; i + 2 < v.length && guns.length < MAX_SLOTS; i += 3) {
-    const W = WEAPONS[v[i] | 0]; if (W) guns.push({ ...W, rar: clamp(v[i + 1] | 0, 0, RARITY.length - 1), slot: v[i + 2] | 0, mine: true });
+    const g = unpackGun(v[i] + 10 * v[i + 1]) || (v[i] === KNIFE ? { w: KNIFE } : null); if (g) guns.push({ ...brGun(g.w, g.r, g.b), slot: v[i + 2] | 0, mine: true }); // the second number: rarity + 10 x build
   }
   if (!guns.length) return { hp: e.hp, guns: [WEAPONS[e.weapon] || WEAPONS[0]], weapon: 0, ammo: [], res: {}, heals: null, frags: null }; // a host's bot: no inventory
   const weapon = clamp(v[0] | 0, 0, guns.length - 1), ammo = [], res = {}, at = AMMO_OF[guns[weapon].id];
@@ -93,7 +95,7 @@ export function updateHUD(dt) {
   const p = player, v = shown(), w = v.guns[v.weapon], hp = clamp(v.hp || 0, 0, 100), H = $('hpbox');
   setText('hpnum', String(Math.ceil(hp))); $('hpbar').style.width = hp + '%'; H.classList.toggle('hurt', hp < 100); H.classList.toggle('low', hp < 35);
   // the gun in your hands: its picture and name (battle royale: in its rarity's colour), and what's left in it
-  setText('wname', w.name); $('wname').style.color = oneLife() && w.kind !== 'melee' ? rarCss(w.rar) : '';
+  setText('wname', styleName(w)); $('wname').style.color = oneLife() && w.kind !== 'melee' ? rarCss(w.rar) : '';
   if (txtCache.get('wpic') !== w.id) { txtCache.set('wpic', w.id); $('wpic').innerHTML = sil(w.id); }
   const spare = carries(v) && AMMO_OF[w.id] ? v.res[AMMO_OF[w.id]] | 0 : w.mag; // battle royale shows what you carry
   const mag = v.ammo[v.weapon], ammo = $('ammo'), s = w.kind === 'melee' || mag === undefined ? 'melee' : `${mag}|${spare}`;
@@ -354,18 +356,20 @@ function updateBRHud() {
     else if (c) s = `${ku} · Open chest`;
     else {
       const it = nearGun(p);
-      if (it) s = knifeFull(p) ? `Slots full · hold a gun to swap for ${lootName(it)}` : `${ku} · ${p.guns.length < MAX_SLOTS ? 'Pick up' : 'Swap for'} ${lootName(it)}`;
+      if (it?.kind === 'kit') { const w = p.guns[p.weapon], k = nextPart(w); s = !k ? kitNo(p) : `${ku} · ${k === 'tune' ? 'Tune' : `Fit ${ATTACH[k].name} to`} your ${w.name}`; }
+      else if (it) s = knifeFull(p) ? `Slots full · hold a gun to swap for ${lootName(it)}` : `${ku} · ${p.guns.length < MAX_SLOTS ? 'Pick up' : 'Swap for'} ${lootName(it)}`;
     }
   }
   setPrompt(s); $('prompt').classList.toggle('low', !!(br && p.drop)); // clear of the blimp
-  // the gun under your crosshair, up to 15 m away: its rarity, name and what it does
-  const lk = br && !p.drop ? lookedAtGun() : null, tag = $('lookTag');
+  // the gun under your crosshair (up to 15 m away) or at your feet: its rarity, name, what it does and its parts
+  const at = br && !p.drop ? lookedAtGun() || nearGun(p) : null, lk = at?.kind === 'gun' ? at : null, tag = $('lookTag');
   tag.hidden = !lk;
   if (lk) {
-    const W = WEAPONS[lk.w], R = RARITY[lk.r | 0];
+    const W = brGun(lk.w, lk.r | 0, lk.b | 0);
     tag.style.setProperty('--rar', rarCss(lk.r));
-    setText('lookName', `${R.name} ${W.name}`);
-    setText('lookStats', `${Math.round(W.dmg * R.dmg)} dmg${W.pellets > 1 ? ' × ' + W.pellets : ''} · ${W.mag} mag · ${(W.reload * R.reload).toFixed(1)}s reload`);
+    setText('lookName', gunTitle(W));
+    setText('lookStats', `${Math.round(W.dmg)} dmg${W.pellets > 1 ? ' × ' + W.pellets : ''} · ${W.mag} mag · ${W.reload.toFixed(1)}s reload`);
+    setText('lookParts', partNames(W).join(' · ')); $('lookParts').hidden = !W.att.length;
   }
   const hl = shown().heals; $('heals').hidden = !oneLife() || !hl;
   if (oneLife() && hl) { const k = `${hl.bandage | 0}|${hl.medkit | 0}`; if (txtCache.get('heals') !== k) { txtCache.set('heals', k); $('heals').innerHTML = ['bandage', 'medkit'].map(q => `<span class="${hl[q] ? '' : 'off'}" aria-label="${HEALS[q].name}">${ic(q)}${hl[q] | 0}</span>`).join(''); } }

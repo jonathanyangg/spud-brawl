@@ -94,11 +94,26 @@ export const heldProps = () => ({
   medkit: once('heldM', () => { const k = kit(); k.round(OFF, 0.3, 0.2, 0.1, 0.02, 0, 0, 0).box(C.dark, 0.302, 0.008, 0.08, 0, 0.03, 0); for (const x of [-0.1, 0.1]) k.round(C.green, 0.03, 0.05, 0.014, 0.004, x, 0.03, -0.051); k.round(C.dark, 0.1, 0.018, 0.02, 0.006, 0, 0.125, 0).box(C.dark, 0.014, 0.03, 0.014, -0.045, 0.11, 0).box(C.dark, 0.014, 0.03, 0.014, 0.045, 0.11, 0).label('cross', 0.12, 0.12, 0, -0.01, -0.0525, 0, Math.PI).label('cross', 0.12, 0.12, 0, -0.01, 0.0525); return k.done(); }),
 });
 
+// ---------- parts kit ----------
+// a gunsmith's tray, open: a suppressor, a magazine, a red-dot sight and a grip bedded in foam
+export const kitProp = () => once('kit', () => {
+  const k = kit(), w = 0.44, d = 0.3, SHELL = 0x35525c;
+  k.round(SHELL, w, 0.09, d, 0.02, 0, 0.045, 0).box(C.steel, w + 0.004, 0.008, d + 0.004, 0, 0.082, 0).box(C.rubber, w - 0.04, 0.012, d - 0.04, 0, 0.087, 0);
+  k.round(SHELL, w, 0.045, d, 0.018, 0, 0.09 + d / 2 * Math.sin(1.25), -d / 2 - d / 2 * Math.cos(1.25), 1.25).box(C.rubber, w - 0.05, 0.01, d - 0.05, 0, 0.1 + d / 2 * Math.sin(1.25), -d / 2 - d / 2 * Math.cos(1.25) + 0.022, 1.25); // the lid, leaning back
+  for (const s of [-1, 1]) k.round(C.steel, 0.05, 0.05, 0.014, 0.004, s * 0.13, 0.055, d / 2 + 0.005);
+  k.cyl(C.black, 0.02, 0.02, 0.19, -0.095, 0.105, 0.09, 0, 0, H).cyl(C.steel, 0.012, 0.012, 0.012, 0.005, 0.105, 0.09, 0, 0, H); // suppressor
+  k.round(C.dark, 0.05, 0.03, 0.16, 0.006, 0.14, 0.105, 0.03, 0, 0.12).box(C.brass, 0.03, 0.02, 0.012, 0.13, 0.108, -0.052, 0, 0.12); // magazine
+  k.round(C.black, 0.05, 0.02, 0.09, 0.005, -0.03, 0.1, -0.03).ring(C.black, 0.024, 0.006, -0.03, 0.135, -0.05).cyl(0x7a2a24, 0.021, 0.021, 0.003, -0.03, 0.135, -0.05, H); // sight
+  k.cyl(C.drab, 0.018, 0.022, 0.12, -0.14, 0.105, -0.05, H); // grip
+  return k.done();
+});
+
 // ---------- guns ----------
 const factoryM = new THREE.MeshStandardMaterial({ color: 0x3b3f43, metalness: 0.45, roughness: 0.5 }), darkM = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.5 }), glassM = new THREE.MeshStandardMaterial({ color: 0x1a2230, metalness: 0.8, roughness: 0.12 });
-export const gunProp = id => once('gun' + id, () => {
-  const m = gunModel(id, 0), g = new THREE.Group(), lie = new THREE.Group(), body = new THREE.Group(); g.add(lie); lie.add(body);
-  for (const [geo, mat] of [[m.camo, factoryM], [m.dark, darkM], [m.mag, darkM], [m.pump, darkM], [m.glass, glassM]]) if (geo && geo.attributes.position?.count) { const q = new THREE.Mesh(geo, mat); q.castShadow = q.receiveShadow = mat !== glassM; body.add(q); }
+// att: the parts on it, for every part the gun's model has a shape for
+export const gunProp = (id, att = []) => once('gun' + id + att, () => {
+  const m = gunModel(id, 0), extra = att.flatMap(a => { const P = m.parts?.[a]; return !P ? [] : P.isBufferGeometry ? [[P, darkM]] : [[P.camo, factoryM], [P.dark, darkM], [P.glass, glassM]]; }), g = new THREE.Group(), lie = new THREE.Group(), body = new THREE.Group(); g.add(lie); lie.add(body);
+  for (const [geo, mat] of [[m.camo, factoryM], [m.dark, darkM], [m.mag, darkM], [m.pump, darkM], [m.glass, glassM], ...extra]) if (geo && geo.attributes.position?.count) { const q = new THREE.Mesh(geo, mat); q.castShadow = q.receiveShadow = mat !== glassM; body.add(q); }
   lie.rotation.z = H * 0.97; lie.scale.setScalar(1.3); g.updateMatrixWorld(true); // on its side, tipped a hair
   const b = new THREE.Box3().setFromObject(g, true), c = b.getCenter(new THREE.Vector3()); lie.position.set(-c.x, -b.min.y + 0.004, -c.z); return g;
 });
