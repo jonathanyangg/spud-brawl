@@ -49,7 +49,8 @@ import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlay
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
-import { ic, sil } from './icons.js';
+import { ic } from './icons.js';
+import { gunPicture } from './gun3d.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
@@ -543,13 +544,15 @@ export function respawn(e) {
 // ---------- game types ----------
 // What each entity carries: gun game walks a ladder, the minigames hand out one weapon, otherwise your loadout
 // (bots get three random guns). Battle royale never looks at what you've unlocked (brguns.js).
+let gunOrder = []; // the order you put your guns in from the inventory, kept until the next match
+export const resetOrder = () => { gunOrder = []; };
 export function gunsFor(e) {
   const arm = i => (e.isPlayer ? P.armedWeapon(prog, i) : WEAPONS[i]);
   if (game === 'gungame') return [arm(GUNGAME[Math.min(GUNGAME.length - 1, Math.floor(e.kills / 2))])];
   if (game === 'moon') return [arm(KNIFE)];
   if (game === 'snipe') return [{ ...arm(SNIPER), dmg: 100 }]; // one body shot
   if (game === 'br') return [brGun(KNIFE)]; // the rest is in the chests, the same for everyone
-  if (e.isPlayer) return P.loadoutWeapons(prog);
+  if (e.isPlayer) { const l = P.loadoutWeapons(prog), at = g => { const i = gunOrder.indexOf(g.id); return i < 0 ? 9 : i; }; return gunOrder.length ? l.sort((a, b) => at(a) - at(b)) : l; }
   return [0, 1, 2, 3].sort(() => Math.random() - 0.5).slice(0, 3).map(i => WEAPONS[i]);
 }
 export const scoreLimit = () => (game === 'gungame' ? GUNGAME.length * 2 - 1 : game === 'dom' ? DOM_RULES.limit : game === 'tdm' ? cfg().lim : SCORE_LIMIT);
@@ -913,7 +916,7 @@ export function spawnNade(pos, vel, owner, type = 'frag') {
   const m = nadeProp(type); scene.add(m);
   if (type === 'frag') { m.userData.fuse = new THREE.Mesh(fuseG, fuseM); m.userData.fuse.position.y = 0.17; m.add(m.userData.fuse); }
   m.position.copy(pos);
-  nades.push({ m, pos, vel, type, owner, fuse: now + (type === 'rocket' ? 4 : type === 'flash' ? 1.4 : 1.7) });
+  nades.push({ m, pos, vel, type, owner, fuse: now + (type === 'rocket' ? 4 : type === 'flash' ? 1.4 : FRAGS.fuse) });
 }
 function updateNades(dt) {
   for (let i = nades.length - 1; i >= 0; i--) {
@@ -947,7 +950,7 @@ function updateNades(dt) {
   }
 }
 function detonate(n) {
-  if (n.type === 'frag') explode(n.pos, n.owner, 'Frag', 115, 6.5);
+  if (n.type === 'frag') explode(n.pos, n.owner, 'Frag', FRAGS.dmg, FRAGS.r);
   else if (n.type === 'rocket') { const g = n.owner && n.owner.guns && n.owner.guns.find(x => x.id === 4); explode(n.pos, n.owner, 'RPG', 150 * RARITY[g && oneLife() ? g.rar | 0 : 0].dmg, 5.5); }
   else if (n.type === 'stun') stunBlast(n.pos, n.owner);
   else flashBlast(n.pos, n.owner);
@@ -1070,7 +1073,6 @@ function deathButtons() {
 }
 export function deathToLobby(ready) { net.ready = ready; endSpec(); enterLobby(); }
 $('specNext').addEventListener('click', nextSpec);
-$('invClose').addEventListener('click', () => closeInv());
 $('specReady').addEventListener('click', () => toggleReadyOut());
 $('specLobby').addEventListener('click', () => deathToLobby(false));
 $('specAgain').addEventListener('click', () => playAgain());
@@ -1137,105 +1139,115 @@ function swapSlots(e, i, j) {
   const fix = k => (k === i ? j : k === j ? i : k); // the gun in your hands stays in your hands
   e.weapon = fix(e.weapon); e.prevWeapon = fix(e.prevWeapon);
   if (e.reloading) e.reloadWeapon = fix(e.reloadWeapon);
-  if (e.isPlayer) dressVM();
+  if (e.isPlayer) { gunOrder = e.guns.map(g => g.id); dressVM(); }
 }
 
-// ---------- inventory (battle royale) ----------
+// ---------- inventory ----------
+// every mode has it, to see your guns' numbers and change their order. Only battle royale has supplies, and dropping
 // opens over the game (which keeps running) and frees the mouse: guns you can drag into a new order or click to hold,
 // with their numbers on hover, and the ammo and heals you carry
 export let invOpen = false, invKey = '', invDrag = -1;
 export function openInv() {
   const p = player;
-  if (!oneLife() || !p.alive || p.drop || state !== 'playing') return;
+  if (!p.alive || p.drop || state !== 'playing') return;
   invOpen = true; invKey = ''; renderInv(); $('inv').hidden = false;
   releaseAim(true);
   if (document.pointerLockElement) document.exitPointerLock();
 }
 export function closeInv(relock = true) {
   if (!invOpen) return;
-  invOpen = false; $('inv').hidden = true; $('invTip').hidden = true; invDrag = -1;
+  invOpen = false; $('inv').hidden = true; invHint(''); invDrag = -1;
   if (relock && state === 'playing' && plWorks !== false) requestLock();
 }
-const gunStats = g => {
-  const R = RARITY[g.rar | 0], at = AMMO_OF[g.id];
-  return [['Damage', `${Math.round(g.dmg)}${g.pellets > 1 ? ' \u00d7 ' + g.pellets : ''}`], ['Headshot', '\u00d7' + g.head],
-    ['Fire rate', `${(1 / g.rate).toFixed(1)}/s`], ['Magazine', g.kind === 'melee' ? '\u2013' : String(g.mag)],
-    ['Reload', g.kind === 'melee' ? '\u2013' : g.reload.toFixed(1) + 's'], ['Range', +g.range.toFixed(1) + ' m'],
-    ['Ammo', at ? AMMO[at].name : 'none'], ['Rarity', g.kind === 'melee' ? '\u2013' : R.name], ...(g.speed && g.speed !== 1 ? [['Move speed', `${g.speed > 1 ? '+' : ''}${Math.round((g.speed - 1) * 100)}%`]] : [])];
+const invMelee = g => g.kind === 'melee', invPic = g => `/ui/inv${g.id}${g.id < 4 && g.build !== undefined ? `-${g.build | 0}${g.rar | 0}` : ''}.v1.webp`;
+// [name, what to show, 0..1 for the bar] - the bars run to the best a gun in the match can have
+const invStats = g => {
+  const hit = g.dmg * g.pellets, rows = [['Damage', g.pellets > 1 ? `${Math.round(g.dmg)} \u00d7 ${g.pellets}` : Math.round(g.dmg), Math.sqrt(hit / 170)], ['Fire rate', `${(1 / g.rate).toFixed(1)}/s`, Math.sqrt(1 / g.rate / 12)]];
+  if (!invMelee(g)) rows.push(['Magazine', g.mag, Math.sqrt(g.mag / 60)], ['Range', `${Math.round(g.range)} m`, Math.sqrt(g.range / 175)], ['Reload', `${g.reload.toFixed(1)}s`, Math.min(1, 1.1 / g.reload)]);
+  else rows.push(['Range', `${g.range.toFixed(1)} m`, 0.12], ['Move speed', `+${Math.round((g.speed - 1) * 100)}%`, 0.9]);
+  if (g.head > 1) rows.push(['Headshot', `\u00d7${g.head}`, g.head / 2]);
+  return rows;
 };
+// the supplies under the guns: what they are, what they do, and what a click does
+const invSupplies = () => {
+  const p = player; if (!oneLife()) return [invThrow()].filter(Boolean);
+  const heal = k => { const h = HEALS[k]; return { k, kind: 'heal', name: k === 'bandage' ? 'Bandages' : 'Medkits', have: p.heals[k] | 0, max: h.max, pic: k, use: true, drop: 'one', rows: [['Heals', `${h.hp} health`], ...(h.cap ? [['Up to', `${h.cap} health`]] : []), ['Takes', `${h.time}s`]], text: 'Stand still while you use it.', key: binds[k] }; };
+  return [heal('bandage'), heal('medkit'), { k: 'frag', kind: 'frag', name: 'Frags', have: p.frags | 0, max: FRAGS.max, pic: 'frag', drop: 'one', rows: [['Damage', FRAGS.dmg], ['Blast', `${FRAGS.r} m`], ['Fuse', `${FRAGS.fuse}s`]], text: 'Closer is worse, and it hurts you too.', key: binds.nade },
+    ...AMMO_KEYS.map(k => ({ k, kind: 'ammo', name: AMMO[k].name, short: AMMO[k].name.replace(' ammo', ''), have: p.res[k] | 0, max: AMMO[k].max, ic: 'a_' + k, drop: String(Math.min(AMMO[k].pack, p.res[k] | 0) || AMMO[k].pack), rows: [['Feeds', WEAPONS.filter(w => AMMO_OF[w.id] === k).map(w => w.name).join(', ')], ['One box', AMMO[k].pack]], text: '' }))];
+};
+// other modes: the one throwable you brought, which comes back by itself
+const THROWN = { frag: { rows: () => [['Damage', FRAGS.dmg], ['Blast', `${FRAGS.r} m`], ['Fuse', `${FRAGS.fuse}s`]], text: 'Closer is worse, and it hurts you too.' },
+  stun: { rows: () => [['Damage', 8], ['Reach', '8 m'], ['Slows for', 'up to 3.5s']], text: 'Anyone in the open near it moves and turns slowly.' },
+  flash: { rows: () => [['Reach', '22 m'], ['Blinds for', 'up to 4s']], text: 'Worst for anyone looking at it. Look away.' } };
+const invThrow = () => { if (!nadesOn()) return null; const k = THROWABLES[player.nade] ? player.nade : 'frag', t = THROWABLES[k]; return { k, kind: 'throw', name: t.name, have: 1, pic: k, rows: [...THROWN[k].rows(), ['Comes back', `${t.cd}s`]], text: THROWN[k].text, key: binds.nade }; };
+let invHover = ''; // 'g0'..'g3' or a supply's name: what the stats panel shows
 {
-  const dz = $('invDrop'), inv = $('inv');
-  const take = ev => { ev.preventDefault(); dz.classList.remove('over'); if (invDrag >= 0) dropGun(player, invDrag); invDrag = -1; renderInv(); };
-  dz.addEventListener('dragover', ev => { if (invDrag >= 0) { ev.preventDefault(); dz.classList.add('over'); } });
-  dz.addEventListener('dragleave', () => dz.classList.remove('over'));
-  dz.addEventListener('drop', take);
-  // outside the box: the dimmed backdrop itself
-  inv.addEventListener('dragover', ev => { if (invDrag >= 0 && ev.target === inv) ev.preventDefault(); });
-  inv.addEventListener('drop', ev => { if (ev.target === inv) take(ev); });
+  const inv = $('inv'), out = ev => ev.target === inv; // a gun let go of outside the bar is dropped
+  inv.addEventListener('dragover', ev => { if (invDrag >= 0 && out(ev) && oneLife()) { ev.preventDefault(); inv.classList.add('over'); } });
+  inv.addEventListener('dragleave', () => inv.classList.remove('over'));
+  inv.addEventListener('drop', ev => { inv.classList.remove('over'); if (!out(ev)) return; ev.preventDefault(); if (invDrag >= 0 && oneLife()) dropGun(player, invDrag); invDrag = -1; renderInv(); });
+  inv.addEventListener('contextmenu', ev => ev.preventDefault());
+  inv.addEventListener('click', ev => { if (!out(ev)) return; if (touchUI() && invHover) invHint(''); else closeInv(); });
 }
-const invSig = () => { const p = player; return [p.weapon, ...p.guns.map((g, i) => g.name + (g.rar | 0) + (g.build | 0) + ':' + p.ammo[i] + '@' + g.slot), JSON.stringify(p.res), JSON.stringify(p.heals), p.frags, binds.w1, binds.w2, binds.w3, binds.w4].join('|'); };
+const invSig = () => { const p = player; return [p.weapon, ...p.guns.map((g, i) => g.name + (g.rar | 0) + (g.build | 0) + ':' + p.ammo[i] + '@' + g.slot), JSON.stringify(p.res), JSON.stringify(p.heals), p.frags, !!p.knock, binds.w1, binds.w2, binds.w3, binds.w4].join('|'); };
 function renderInv() {
-  fixSlots(player);
-  const p = player, slots = $('invGuns');
-  invKey = invSig();
-  slots.textContent = '';
-  for (let s = 0; s < MAX_SLOTS; s++) {
-    const i = slotIdx(p, s), g = p.guns[i], el = document.createElement('div');
-    const line = (c, t) => { const d = document.createElement('div'); d.className = c; d.textContent = t; el.append(d); };
+  const br = oneLife(); if (br) fixSlots(player); invKey = invSig();
+  const p = player, slots = $('invGuns'), low = $('invItems'), at = document.activeElement?.dataset?.inv; slots.textContent = low.textContent = '';
+  // mouse: hover shows the numbers, click holds or uses, right click drops. Touch: a tap shows them, with buttons
+  const wire = (el, id, click, drop) => {
+    el.type = 'button'; el.dataset.inv = id;
+    el.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse' && invDrag < 0) invHint(id); }); el.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') invHint(''); });
+    el.addEventListener('focus', () => { if (el.matches(':focus-visible')) invHint(id); });
+    el.addEventListener('click', () => { if (touchUI()) invHint(id); if (click && (!touchUI() || id[0] === 'g')) click(); });
+    el.addEventListener('contextmenu', ev => { ev.preventDefault(); if (!touchUI() && drop) drop(); });
+  };
+  for (let s = 0; s < (br ? MAX_SLOTS : p.guns.length); s++) {
+    const i = slotIdx(p, s), g = p.guns[i], el = document.createElement('button');
     // every slot, full or not, takes a dropped gun
-    el.addEventListener('dragover', ev => { if (invDrag >= 0) { ev.preventDefault(); el.classList.add('over'); } });
-    el.addEventListener('dragleave', () => el.classList.remove('over'));
+    el.addEventListener('dragover', ev => { if (invDrag >= 0) { ev.preventDefault(); el.classList.add('over'); } }); el.addEventListener('dragleave', () => el.classList.remove('over'));
     el.addEventListener('drop', ev => { ev.preventDefault(); if (invDrag >= 0) moveToSlot(p, invDrag, s); invDrag = -1; renderInv(); });
-    if (g) el.insertAdjacentHTML('beforeend', sil(g.id));
-    if (!g) { el.className = 'invGun empty'; line('k', keyName(binds['w' + (s + 1)] || '')); line('n', 'Empty'); slots.append(el); continue; }
-    el.className = 'invGun' + (i === p.weapon ? ' on' : ''); el.draggable = true; el.dataset.i = i;
-    if (g.kind !== 'melee') el.style.setProperty('--rar', rarCss(g.rar));
-    const at = AMMO_OF[g.id];
-    line('k', keyName(binds['w' + (s + 1)] || '')); line('n', styleName(g));
-    line('r', g.kind === 'melee' ? 'Melee' : RARITY[g.rar | 0].name);
-    if (g.att?.length) line('p', partNames(g).join(', '));
-    if (at) line('a', `${p.ammo[i]} / ${g.mag} \u00b7 ${p.res[at] | 0} spare`);
-    el.addEventListener('mouseenter', ev => showTip(g, ev)); el.addEventListener('mousemove', ev => moveTip(ev));
-    el.addEventListener('mouseleave', () => { $('invTip').hidden = true; });
-    el.addEventListener('click', () => { switchWeapon(p, i); renderInv(); });
-    el.addEventListener('dragstart', ev => { invDrag = i; el.classList.add('drag'); $('invTip').hidden = true; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); });
-    el.addEventListener('dragend', () => { invDrag = -1; renderInv(); });
+    const key = `<span class="k">${touchUI() ? '' : keyName(binds['w' + (s + 1)] || '')}</span>`;
+    if (!g) { el.type = 'button'; el.className = 'invGun empty'; el.tabIndex = -1; el.innerHTML = `<span class="n">Empty</span>${key}`; slots.append(el); continue; }
+    el.className = `invGun${i === p.weapon ? ' on' : ''}${invMelee(g) ? ' melee' : ''}`; el.draggable = !touchUI() && p.guns.length > 1; el.dataset.i = i;
+    if (br && !invMelee(g)) el.style.setProperty('--rar', rarCss(g.rar));
+    const am = AMMO_OF[g.id];
+    el.innerHTML = `<span class="n">${styleName(g)}</span>${key}<img src="${invPic(g)}" alt="" draggable="false">${am ? `<span class="a">${p.ammo[i]} <s>/ ${br ? p.res[am] | 0 : g.mag}</s></span>` : ''}<span class="p">${(g.att || []).map(a => `<i>${ic(a)}</i>`).join('')}</span>`;
+    wire(el, 'g' + s, () => { switchWeapon(p, i); renderInv(); }, br ? () => { dropGun(p, i); renderInv(); } : null);
+    if (!br && !invMelee(g) && g.att?.length) gunPicture({ gun: g.id, att: g.att, camo: prog.camo[g.id] }, u => { const m = el.querySelector('img'); if (m) m.src = u; }); // your own build, drawn once
+    el.addEventListener('dragstart', ev => { invDrag = i; el.classList.add('drag'); invHint(''); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); });
+    el.addEventListener('dragend', () => { invDrag = -1; $('inv').classList.remove('over'); renderInv(); });
     slots.append(el);
   }
-  // drop: { kind, type, what } puts some down at your feet (for a squadmate, say)
-  const row = (box, color, name, have, max, use, drop) => {
-    const r = document.createElement(use ? 'button' : 'div'); r.className = 'invItem';
-    if (use) { r.classList.add('invUse'); r.title = 'Click to use'; r.disabled = !(have > 0); r.addEventListener('click', () => { closeInv(); startHeal(player, use); }); }
-    const sw = document.createElement('i'); sw.style.background = color; const n = document.createElement('b'); n.textContent = name;
-    const c = document.createElement('span'); c.textContent = `${have | 0} / ${max}`; r.append(sw, n, c);
-    if (!drop) { box.append(r); return; }
-    const wrap = document.createElement('div'), d = document.createElement('button'); wrap.className = 'invRow';
-    d.type = 'button'; d.className = 'invDrop'; d.textContent = 'Drop'; d.title = `Drop ${drop.what} at your feet`; d.disabled = !(have > 0) || !!p.knock;
-    d.addEventListener('click', ev => { ev.stopPropagation(); dropStuff(player, drop.kind, drop.type); renderInv(); });
-    wrap.append(r, d); box.append(wrap);
-  };
-  const am = $('invAmmo'); am.textContent = '';
-  for (const k of AMMO_KEYS) row(am, '#' + AMMO[k].color.toString(16).padStart(6, '0'), AMMO[k].name, p.res[k], AMMO[k].max, null, { kind: 'ammo', type: k, what: `${AMMO[k].pack} ${AMMO[k].name.toLowerCase()}` });
-  const hl = $('invHeals'); hl.textContent = '';
-  row(hl, '#f4f1e8', `Bandages (${keyName(binds.bandage)})`, p.heals.bandage, HEALS.bandage.max, 'bandage', { kind: 'heal', type: 'bandage', what: 'a bandage' });
-  row(hl, '#d9452f', `Medkits (${keyName(binds.medkit)})`, p.heals.medkit, HEALS.medkit.max, 'medkit', { kind: 'heal', type: 'medkit', what: 'a medkit' });
-  row(hl, '#6b7a45', `Frags (${keyName(binds.nade)} to throw)`, p.frags, FRAGS.max, null, { kind: 'frag', what: 'a frag' });
-  const note = document.createElement('div'); note.className = 'invItem'; note.textContent = 'Click a heal to use it (stand still). Drop puts some at your feet for a squadmate.'; note.classList.add('note'); hl.append(note);
-  $('invHint').textContent = `${keyName(binds.inv)} or Esc to close`;
+  for (const it of invSupplies()) {
+    const el = document.createElement('button'); el.className = 'invItem' + (it.have ? '' : ' none');
+    el.innerHTML = `${it.pic ? `<img src="/ui/inv-${it.pic}.v1.webp" alt="" draggable="false">` : ic(it.ic)}${br ? `<b>${it.have}</b>` : `<b class="k">${touchUI() ? '' : keyName(it.key)}</b>`}<small>${it.short || it.name}</small>`; el.setAttribute('aria-label', `${it.name}: ${it.have}`);
+    wire(el, it.k, it.use && it.have ? () => { closeInv(); startHeal(player, it.k); } : null, br && it.have && !p.knock ? () => { dropStuff(player, it.kind, it.k); renderInv(); } : null); (br ? low : slots).append(el);
+  }
+  low.hidden = !br; const wide = br ? 88.4 : [...slots.children].reduce((n, c) => n + (c.classList.contains('invGun') && !c.classList.contains('melee') ? 24.6 : 13.3), 1.3); $('invBar').style.setProperty('--w', wide + 'rem');
+  if (at) $('inv').querySelector(`[data-inv="${at}"]`)?.focus({ preventScroll: true });
+  invHint(invHover);
 }
-function showTip(g, ev) {
-  const tip = $('invTip'); tip.textContent = '';
-  tip.style.setProperty('--rar', g.kind === 'melee' ? '#bbb' : rarCss(g.rar));
-  const h = document.createElement('b'); h.textContent = gunTitle(g); tip.append(h);
-  for (const [k, v] of gunStats(g)) { const r = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); a.textContent = k; b.textContent = v; r.append(a, b); tip.append(r); }
-  for (const id of g.att || []) { const s = document.createElement('p'); s.innerHTML = `<b>${ATTACH[id].name}</b>${ATTACH[id].desc}`; tip.append(s); }
-  tip.hidden = false; moveTip(ev);
+// the stats panel over the hovered gun or supply; '' puts it away
+function invHint(id) {
+  const tip = $('invTip'), el = id && $('inv').querySelector(`[data-inv="${id}"]`); invHover = el ? id : ''; tip.hidden = !el; if (!el) return;
+  const p = player, gun = id[0] === 'g', i = gun ? +el.dataset.i : -1, g = p.guns[i], it = gun ? null : invSupplies().find(x => x.k === id), key = k => `<kbd>${keyName(k)}</kbd>`;
+  tip.className = gun ? 'gun' : 'item'; tip.style.setProperty('--rar', gun && !invMelee(g) && oneLife() ? rarCss(g.rar) : '#9fabb3');
+  tip.innerHTML = gun ? `<header><b>${styleName(g)}</b><em>${invMelee(g) ? 'Melee' : oneLife() ? RARITY[g.rar | 0].name : ''}</em></header>
+    <dl>${invStats(g).map(([n, v, k]) => `<div><dt>${n}</dt><i><u style="width:${Math.round(Math.max(0.04, Math.min(1, k)) * 100)}%"></u></i><dd>${v}</dd></div>`).join('')}</dl>
+    ${g.att?.length ? `<ul>${g.att.map(a => `<li>${ic(a)}<span><b>${ATTACH[a].name}</b>${ATTACH[a].desc}</span></li>`).join('')}</ul>` : ''}`
+    : `<header><b>${it.name}</b><em>${it.max ? `${it.have} / ${it.max}` : ''}</em></header><dl>${it.rows.map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('')}</dl>${it.text ? `<p>${it.text}</p>` : ''}`;
+  const foot = document.createElement('footer'), btn = (t, f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.addEventListener('click', f); foot.append(b); };
+  const can = oneLife() && (gun ? !invMelee(g) : it.have > 0 && !p.knock);
+  if (touchUI()) { if (it?.use && it.have) btn('Use', () => { closeInv(); startHeal(player, id); }); if (can) btn(gun ? 'Drop' : `Drop ${it.drop}`, () => { if (gun) dropGun(p, i); else dropStuff(p, it.kind, it.k); renderInv(); }); }
+  else foot.innerHTML = [gun ? (i === p.weapon ? '' : 'Click to hold') : it.use && it.have ? `Click or ${key(it.key)} to use` : it.kind === 'frag' || it.kind === 'throw' ? `${key(it.key)} to throw` : '', can ? `Right click to drop${gun ? '' : ' ' + it.drop}` : gun && p.guns.length > 1 ? 'Drag to swap' : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('');
+  if (foot.childNodes.length) tip.append(foot);
+  const r = el.getBoundingClientRect(), w = tip.offsetWidth, top = $('invBar').getBoundingClientRect().top; // over the middle of what you point at
+  tip.style.left = Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.bottom = innerHeight - top + 8 + 'px';
 }
-function moveTip(ev) { const t = $('invTip'); t.style.left = Math.min(innerWidth - t.offsetWidth - 8, ev.clientX + 14) + 'px'; t.style.top = Math.max(4, Math.min(innerHeight - t.offsetHeight - 8, ev.clientY + 14)) + 'px'; }
 function updateInv() {
   drawDropBar();
   if (!invOpen) return;
-  if (state !== 'playing' || !player.alive || !oneLife()) { closeInv(false); return; }
+  if (state !== 'playing' || !player.alive) { closeInv(false); return; }
   if (invDrag < 0 && invSig() !== invKey) renderInv();
 }
 // natural end: you stay crouched; cancelled: you stand (if there's room)
@@ -1710,7 +1722,7 @@ export function startGame(fromLink = false) {
   mode = settings.mode;
   game = GAMES[settings.game] && (settings.game !== EVENT.game || eventOn()) ? settings.game : 'ffa';
   if (mode === 'online' && game === 'aim') game = 'ffa'; // the room's game replaces this once connected
-  resetZombies(); stopAim(); fx.flash = 0;
+  resetZombies(); stopAim(); fx.flash = 0; resetOrder();
   player.name = settings.name;
   player.color = mode === 'online' ? myHat : PLAYER_COLOR;
   player.corpseSrc = null; resetRun();

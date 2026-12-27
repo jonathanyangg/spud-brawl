@@ -1,4 +1,5 @@
 // Procedural sound effects (Web Audio, no files).
+import { loadSamples } from './samples.js';
 // ---------- audio ----------
 let ac = null, master = null, noiseBuf = null, muted = false, vol = 1;
 // muting silences the master bus, so it covers the music too
@@ -13,6 +14,7 @@ export function initAudio() {
     master = ac.createGain(); master.gain.value = gainNow(); master.connect(ac.destination);
     noiseBuf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    loadSamples();
   } catch (e) { ac = null; }
 }
 function noise(dur, freq, vol, type = 'lowpass', q = 1, at = 0) {

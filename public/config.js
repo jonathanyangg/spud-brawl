@@ -28,7 +28,7 @@ export const AMMO = {
   rockets: { name: 'Rockets', pack: 2, max: 6, color: 0x7a6a45 },
 };
 // heals: hp restored (bandages only patch you up to cap), seconds to use (standing still; moving or shooting stops it), how many you can carry
-export const FRAGS = { name: 'Frag', max: 6, cd: 1.2 }; // battle royale: frags are loot, thrown with the equipment key
+export const FRAGS = { name: 'Frag', max: 6, cd: 1.2, dmg: 115, r: 6.5, fuse: 1.7 }; // battle royale: frags are loot, thrown with the equipment key
 // battle royale squads: what would kill you knocks you down while a squadmate still stands. hp: the knock bar (hits
 // drain it too), bleed: what it loses a second, revive: seconds a squadmate holds E over you, reach: how close they
 // stand, back: the health you get up with, speed: how fast you crawl
@@ -98,7 +98,7 @@ export const ACTIONS = [
   ['jump', 'Jump', 'Space'], ['sprint', 'Sprint', 'ShiftLeft'], ['crouch', 'Crouch / slide', 'KeyC'],
   ['shoot', 'Shoot', 'Mouse0'], ['scope', 'Aim down sights', 'Mouse2'],
   ['w1', 'Weapon 1', 'Digit1'], ['w2', 'Weapon 2', 'Digit2'], ['w3', 'Weapon 3', 'Digit3'], ['w4', 'Weapon 4', 'Digit4'], ['swap', 'Last weapon', 'KeyQ'], ['slotL', 'Move gun left in loadout', 'BracketLeft'], ['slotR', 'Move gun right in loadout', 'BracketRight'],
-  ['reload', 'Reload', 'KeyR'], ['use', 'Open chest / pick up', 'KeyE'], ['dropGun', 'Drop weapon (battle royale)', 'KeyX'], ['dropItem', 'Drop ammo or heals (tap, or hold and scroll)', 'KeyF'], ['bandage', 'Use bandage', 'KeyB'], ['medkit', 'Use medkit', 'KeyN'], ['inv', 'Inventory (battle royale)', 'Tab'], ['map', 'Full map (battle royale)', 'KeyM'], ['ping', 'Ping a spot or enemy', 'KeyZ'], ['nade', 'Throw equipment', 'KeyG'], ['streak', 'Use killstreak', 'KeyV'], ['scores', 'Show scores', 'KeyL'], ['mute', 'Mute sound', 'KeyK'],
+  ['reload', 'Reload', 'KeyR'], ['use', 'Open chest / pick up', 'KeyE'], ['dropGun', 'Drop weapon (battle royale)', 'KeyX'], ['dropItem', 'Drop ammo or heals (tap, or hold and scroll)', 'KeyF'], ['bandage', 'Use bandage', 'KeyB'], ['medkit', 'Use medkit', 'KeyN'], ['inv', 'Inventory', 'Tab'], ['map', 'Full map (battle royale)', 'KeyM'], ['ping', 'Ping a spot or enemy', 'KeyZ'], ['nade', 'Throw equipment', 'KeyG'], ['streak', 'Use killstreak', 'KeyV'], ['scores', 'Show scores', 'KeyL'], ['mute', 'Mute sound', 'KeyK'],
 ];
 export const DEFAULT_BINDS = Object.fromEntries(ACTIONS.map(a => [a[0], a[2]]));
 const BLOCKED_KEYS = ['Escape', 'MetaLeft', 'MetaRight', 'OSLeft', 'OSRight', 'ContextMenu', 'F5', 'F11', 'F12'];

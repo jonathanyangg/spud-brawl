@@ -137,3 +137,20 @@ export function gunView(el, opts = {}) {
   };
   build(); requestAnimationFrame(frame); return api;
 }
+
+// a flat picture of a gun as you've built it, cut to its edges, for the inventory: done(dataURL). Each build is drawn once
+let studio = null, queue = Promise.resolve(); const shots = new Map();
+export function gunPicture(o, done) {
+  const key = JSON.stringify(o); if (shots.has(key)) return done(shots.get(key));
+  queue = queue.then(() => new Promise(r => setTimeout(r, 30))).then(() => {
+    if (!shots.has(key)) shots.set(key, snap(o)); done(shots.get(key));
+  }).catch(e => console.warn('gun picture', e.message)); // the plain picture stays
+}
+function snap(o) {
+  if (!studio) { const el = document.createElement('div'); el.style.cssText = 'position:fixed;left:-2000px;top:0;width:1000px;height:420px;visibility:hidden'; document.body.append(el); studio = gunView(el, { gun: 5, rim: 0xdfe8ff }); }
+  studio.set({ gun: 5, nade: null, att: [], camo: 'factory', yaw: 0, pitch: 0, ...o }); studio.render();
+  const c = studio.canvas, t = document.createElement('canvas'); t.width = 1000; t.height = 420; const x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 1000, 420);
+  const d = x.getImageData(0, 0, 1000, 420).data; let l = 1000, r = 0, u = 420, b = 0; for (let y = 0; y < 420; y++) for (let q = 0; q < 1000; q++) if (d[(y * 1000 + q) * 4 + 3] > 12) { l = Math.min(l, q); r = Math.max(r, q); u = Math.min(u, y); b = Math.max(b, y); }
+  const W = r - l + 1, H = b - u + 1, k = Math.min(1, 440 / W), z = document.createElement('canvas'); if (W < 2) throw new Error('nothing drawn'); z.width = Math.round(W * k); z.height = Math.round(H * k);
+  const g = z.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(t, l, u, W, H, 0, 0, z.width, z.height); return z.toDataURL('image/webp', 0.86);
+}
