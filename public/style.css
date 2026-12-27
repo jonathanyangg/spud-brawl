@@ -191,10 +191,10 @@ a{color:var(--ah)}
 #hpbox{display:flex;align-items:center;gap:1.4rem;opacity:.9}#hpbox.hurt{opacity:1}#hpnum{font:600 4rem/.9 Saira,sans-serif;min-width:7rem;font-variant-numeric:tabular-nums}.bs{width:17rem;display:flex;flex-direction:column;gap:.6rem}.bs .bar{height:3px;background:rgba(8,14,20,.65);box-shadow:0 0 0 .5px rgba(255,255,255,.16)}#hpbar,#armorbar{height:100%;background:#fff;transition:width .25s}#armorbar{background:var(--bl);box-shadow:0 0 .8rem rgba(90,180,250,.6)}#hpbox.low #hpnum{color:#ff7a6e}#hpbox.low #hpbar{background:#ff4b3e}
 #heals{display:flex;gap:1.4rem;font-weight:600}#heals span{display:flex;align-items:center;gap:.4rem}#heals .off,#nade:not(.ready){opacity:.45}
 /* bottom right: the gun you hold, the others above it */
-#wbox{position:absolute;right:calc(var(--h) + var(--sr));bottom:4rem;display:flex;flex-direction:column;align-items:flex-end;gap:1.6rem}#held{display:flex;align-items:flex-end;gap:2rem}#gunPic{width:19rem}#wname{text-align:right;letter-spacing:.06em;font-weight:500;font-size:max(12px,1.35rem);margin-bottom:.3rem}#wpic{display:block;height:6.6rem}#wpic .sil{object-position:left center}
+#wbox{position:absolute;right:calc(var(--h) + var(--sr));bottom:4rem;display:flex;flex-direction:column;align-items:flex-end;gap:1.6rem}#held{display:flex;align-items:flex-end;gap:2rem}#gunPic{width:19rem}.wn{display:flex;align-items:center;justify-content:flex-end;gap:.8rem;letter-spacing:.06em;font-weight:500;font-size:max(12px,1.35rem);margin-bottom:.4rem}#wkey{display:flex}#wpic{display:block;height:6.6rem}#wpic .sil{object-position:left center}
 #ammo{min-width:6.4rem;text-align:right;font-variant-numeric:tabular-nums}#ammo:empty{display:none}#ammo b{display:block;font:600 4.8rem/.88 Saira,sans-serif}#ammo i{font:500 max(14px,1.9rem)/1.2 Saira,sans-serif;color:#cfdbe3}#ammo.lo b{color:#ff7a6e}
 #nade{display:flex;align-items:flex-end;gap:.4rem;min-width:4.6rem}#nade .ic{width:2.8rem;height:3.4rem}#nade b{font-weight:600;font-size:max(12px,1.4rem)}
-#slots{display:flex;gap:2rem;opacity:.72}#slots span{width:8.4rem;height:3rem}#slots .rar{border-bottom:2px solid var(--rar)}
+#slots{display:flex;gap:2.4rem}#slots span{display:flex;align-items:center;gap:.8rem;height:3rem}#slots .sil{width:8.4rem;height:100%;opacity:.72}#slots .rar{border-bottom:2px solid var(--rar)}
 
 /* ---------- cards over the match (and over the menus): pause, death, results, spin, coins, boards ---------- */
 .overlay{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;padding:2rem;background:rgba(4,8,12,.72)}
@@ -234,7 +234,7 @@ html.touch,html.touch body{touch-action:none;overscroll-behavior:none}
 .tFire{grid-row:span 2;grid-column:span 2;width:100%;height:100%;background:rgba(120,30,24,.4)}.tFire .ic{width:40px;height:40px}.tStreak{background:rgba(190,140,30,.55)}
 .tTop{position:absolute;top:max(10px,env(safe-area-inset-top,0px));right:max(12px,var(--sr));display:flex;gap:8px}.tSmall{width:40px;height:34px;border-radius:3px}.tSmall .ic{width:18px;height:18px}
 html.touch #ft button:not([data-k=Escape]):not([data-k=p]),html.touch #tabs .key,html.touch #ft .key,html.touch #card .key{display:none}html.touch #ft button{min-height:28px}
-html.touch #wbox{right:auto;left:calc(50% + 1rem);bottom:calc(10px + var(--sb))}html.touch #botleft{left:auto;right:calc(50% + 1rem);bottom:calc(12px + var(--sb));align-items:flex-end}html.touch #slots{display:none}html.touch #feed{align-items:flex-end}html.touch #streakHud{top:56px;transform:none;flex-direction:row}html.touch #streakHud em{display:none}
+html.touch #wbox{right:auto;left:calc(50% + 1rem);bottom:calc(10px + var(--sb))}html.touch #botleft{left:auto;right:calc(50% + 1rem);bottom:calc(12px + var(--sb));align-items:flex-end}html.touch :is(#slots,#wkey){display:none}html.touch #feed{align-items:flex-end}html.touch #streakHud{top:56px;transform:none;flex-direction:row}html.touch #streakHud em{display:none}
 
 /* ---------- small windows, then phones ---------- */
 @media (max-aspect-ratio:17/10) and (min-height:481px){#front[data-s=guns]:not(.thr) #stage{inset:50% 3% 14rem 40rem}}
@@ -253,8 +253,8 @@ html.touch #wbox{right:auto;left:calc(50% + 1rem);bottom:calc(10px + var(--sb))}
 #profile{inset:72px auto auto var(--x)!important;width:310px;gap:6px}.account{margin-top:4px;padding-top:8px;gap:4px}.acctrow{margin-bottom:4px}#say{bottom:44px!important}
 .seat{width:122px;padding:3px 8px 4px}.seat.back{width:96px}.lh{top:66px}.lh h2{font-size:15px}.lh p{font-size:12px;margin:0}.lpop{margin-top:-46px;width:190px}
 #topleft{top:12px;width:124px;gap:4px}#mmBox{height:104px}#compass{width:280px;margin-left:-140px;top:6px;height:24px}#domHud{top:36px;gap:12px}.flag{width:20px;height:22px}#domMsg{top:68px}#squadHud{width:110px;margin:0;gap:2px}#squadHud small{display:none}.ln>span{font-size:14px;min-width:22px}.ln{gap:6px}
-#hpnum{font-size:26px;min-width:44px}.bs{width:84px}#hpbox{gap:8px}#botleft{gap:4px;bottom:14px}#wbox{bottom:12px}#held{gap:10px}#gunPic{width:92px}#wpic{height:32px}#wname{margin:0}#ammo{min-width:36px}#ammo b{font-size:26px}#nade .ic,#heals .ic{width:18px;height:20px}#nade{min-width:0}
-html.touch #slots{display:none}#slots span{width:54px;height:20px}#streakHud{gap:6px}.ks>.ic{width:20px;height:20px}#banner{top:64px}#death{padding-bottom:70px}#death .card{min-width:240px;padding:8px 16px}#spec{top:64px;padding:6px 14px}#prompt{top:calc(50% + 50px)}#reloadTxt,#useBar{top:calc(50% + 40px);width:140px}#toast{bottom:92px}
+#hpnum{font-size:26px;min-width:44px}.bs{width:84px}#hpbox{gap:8px}#botleft{gap:4px;bottom:14px}#wbox{bottom:12px}#held{gap:10px}#gunPic{width:92px}#wpic{height:32px}#wname,.wn{margin:0}#ammo{min-width:36px}#ammo b{font-size:26px}#nade .ic,#heals .ic{width:18px;height:20px}#nade{min-width:0}
+html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#streakHud{gap:6px}.ks>.ic{width:20px;height:20px}#banner{top:64px}#death{padding-bottom:70px}#death .card{min-width:240px;padding:8px 16px}#spec{top:64px;padding:6px 14px}#prompt{top:calc(50% + 50px)}#reloadTxt,#useBar{top:calc(50% + 40px);width:140px}#toast{bottom:92px}
 .overlay{padding:8px}.card{padding:12px 18px;gap:6px}.side{padding-top:18px;width:calc(222px + var(--x));gap:4px}.side .row.big{min-height:32px}.side p{margin:0}td,th{padding:1px 10px}.invBox{padding:8px 14px}.invLbl{margin:4px 0}.invGun{min-height:62px;padding:4px 8px}.invGun .sil{height:22px}
 }
 /* an upright phone: still usable, though the game is made for a wide screen */

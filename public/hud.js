@@ -101,11 +101,14 @@ export function updateHUD(dt) {
   // the other guns you carry, above it
   const br = oneLife() && v.isPlayer; if (br) fixSlots(v);
   const order = br ? [...Array(MAX_SLOTS).keys()].map(q => slotIdx(v, q)).filter(i => v.guns[i]) : v.guns.map((g, i) => i), others = order.filter(i => i !== v.weapon);
-  const slotKey = others.map(i => v.guns[i].id + '/' + (br ? v.guns[i].rar | 0 : '')).join();
+  // each with the key that switches to it, on the picture itself (your own guns only; follows rebinding, hidden on touch)
+  const key = i => (v === p && order.length > 1 ? `<kbd class="key">${keyName(binds['w' + ((br ? v.guns[i].slot : i) + 1)])}</kbd>` : '');
+  const slotKey = others.map(i => v.guns[i].id + '/' + (br ? v.guns[i].rar | 0 : '') + key(i)).join();
   if (txtCache.get('slots') !== slotKey) {
     txtCache.set('slots', slotKey);
-    $('slots').innerHTML = others.map(i => { const g = v.guns[i]; return `<span ${br && g.kind !== 'melee' ? `class="rar" style="--rar:${rarCss(g.rar)}"` : ''}>${sil(g.id)}</span>`; }).join('');
+    $('slots').innerHTML = others.map(i => { const g = v.guns[i]; return `<span ${br && g.kind !== 'melee' ? `class="rar" style="--rar:${rarCss(g.rar)}"` : ''}>${key(i)}${sil(g.id)}</span>`; }).join('');
   }
+  const hk = key(v.weapon); if (txtCache.get('wkey') !== hk) { txtCache.set('wkey', hk); $('wkey').innerHTML = hk; }
   // the throwable: how many (battle royale), or how long until the next
   const nd = $('nade'); nd.hidden = !nadesOn() || v.frags === null;
   if (!nd.hidden) {
