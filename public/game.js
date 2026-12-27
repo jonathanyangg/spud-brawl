@@ -10,7 +10,7 @@ import {
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
 import { ammoProp, bandageProp, gunProp, heldProps, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
-import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute } from './audio.js';
+import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
 import { applyLook } from './skins.js';
@@ -1069,18 +1069,34 @@ $('specLobby').addEventListener('click', () => deathToLobby(false));
 $('specAgain').addEventListener('click', () => playAgain());
 // on the blimp the camera sits behind it and you look around; once you jump it follows behind you so you see
 // yourself fall and glide, and on landing it's your own eyes again
-let selfMesh = null;
-export function hideSelf() { if (selfMesh) selfMesh.visible = false; }
+let selfMesh = null, streaks = null;
+// thin streaks of air rushing up past the camera: they show speed where the ground is still far away
+function airStreaks(p, dt, k) {
+  if (!streaks) {
+    const n = 46, pos = new Float32Array(n * 6); for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, r = 2.5 + Math.random() * 7, y = Math.random() * 24 - 12; pos.set([Math.cos(a) * r, y, Math.sin(a) * r, Math.cos(a) * r, y, Math.sin(a) * r], i * 6); }
+    streaks = new THREE.LineSegments(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(pos, 3)), new THREE.LineBasicMaterial({ color: 0xeaf4fb, transparent: true, depthWrite: false })); streaks.frustumCulled = false; scene.add(streaks);
+  }
+  streaks.visible = k > 0.02; if (!streaks.visible) return;
+  streaks.material.opacity = 0.34 * k; streaks.position.copy(p.pos);
+  const q = streaks.geometry.attributes.position, L = 0.5 + 2.2 * k;
+  for (let i = 0; i < q.count; i += 2) { let y = q.getY(i) - p.vel.y * dt * 1.6; if (y > 12) y -= 24; q.setY(i, y); q.setY(i + 1, y + L); }
+  q.needsUpdate = true;
+}
+function calmAir() { if (streaks) streaks.visible = false; wind(0); }
+export function hideSelf() { calmAir(); if (selfMesh) selfMesh.visible = false; }
 export function dropCamera(p, dt = 0) {
   fwdVec(p.yaw, p.pitch, _f);
   if (p.drop && p.drop.stage === 'ride' && FLIGHT.mesh) {
     hideSelf();
     camera.position.copy(FLIGHT.mesh.position).addScaledVector(_f, -26); camera.position.y += 5;
   } else if (p.drop) {
+    const rush = clamp((-p.vel.y - 3) / 19, 0, 1); airStreaks(p, dt, p.drop.stage === 'fall' ? rush : 0); wind(0.25 + 0.75 * rush);
     if (!selfMesh) selfMesh = soldierMesh('', p.color, true, { uniform: prog.uniform, camo: prog.camo[p.guns[p.weapon].id] });
     const keep = p.mesh; p.mesh = selfMesh; selfMesh.visible = true;
     poseSoldier(p, dt); setCanopy(p, p.drop.stage === 'glide'); p.mesh = keep;
-    camera.position.set(p.pos.x, p.pos.y + 1.6, p.pos.z).addScaledVector(_f, -6); camera.position.y += 1.2;
+    // skydiving the body lies flat, so the camera comes in close and looks down over it; under the glider it hangs back
+    p.drop.cam = (p.drop.cam ?? 1) + ((p.drop.stage === 'fall' ? 1 : 0) - (p.drop.cam ?? 1)) * Math.min(1, dt * 3);
+    const near = p.drop.cam, level = 1 - (p.drop.dive || 0); camera.position.set(p.pos.x, p.pos.y + 1.6, p.pos.z).addScaledVector(_f, -6 + 2.2 * near); camera.position.y += 1.2 + 0.7 * near * level;
   } else { hideSelf(); camera.position.set(p.pos.x, p.pos.y + EYE, p.pos.z); }
   camera.rotation.set(p.pitch, p.yaw, 0);
 }
@@ -1546,6 +1562,7 @@ export function resetBR() {
 
 // ---------- state ----------
 export function setState(s) {
+  if (s !== 'playing') wind(0);
   state = s;
   setMusic(s === 'menu' || s === 'lobby' ? 'menu' : null); // the soundtrack is for the menu (and lobby) only: matches are quiet
   frontState(s); // the menu and lobby screens (front.js); anything opened over the pause menu closes
@@ -1795,7 +1812,7 @@ export function tick(t) {
   if (mode === 'online') readyOutFrame(); // also on the match-over card, where the world stands still
   // camera fov for scope
   const baseFov = state === 'menu' ? 75 : settings.fov;
-  const targetFov = state !== 'playing' ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK;
+  const targetFov = state !== 'playing' ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
 
   // view model

@@ -23,6 +23,14 @@ function noise(dur, freq, vol, type = 'lowpass', q = 1, at = 0) {
   s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
   return s;
 }
+// rushing air while you fall: one looping noise, louder and sharper with speed (0 stops it)
+let air = null;
+export function wind(k) {
+  if (!ac || (!air && k <= 0)) return;
+  if (!air) { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true; f.type = 'bandpass'; f.Q.value = 0.5; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(master); s.start(); air = { s, f, g }; }
+  const t = ac.currentTime; air.f.frequency.setTargetAtTime(350 + 1100 * k, t, 0.15); air.g.gain.setTargetAtTime(muted ? 0 : 0.28 * k, t, 0.12);
+  if (k <= 0) { air.s.stop(t + 0.8); air = null; }
+}
 function tone(freq, dur, vol, type = 'square', to, at = 0) {
   if (!ac || muted || vol <= 0.005) return null;
   const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();

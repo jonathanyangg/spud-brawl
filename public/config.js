@@ -34,6 +34,10 @@ export const FRAGS = { name: 'Frag', max: 6, cd: 1.2 }; // battle royale: frags 
 // stand, back: the health you get up with, speed: how fast you crawl
 export const KNOCK = { hp: 100, bleed: 3.4, revive: 5, reach: 2.2, back: 30, speed: 1.3 };
 export const HEALS = { bandage: { name: 'Bandage', hp: 25, time: 2.2, max: 10, cap: 75 }, medkit: { name: 'Medkit', hp: 100, time: 5, max: 3 } };
+// skydiving: look level to fall flat (slow, and it carries you far), look down to dive (fast and steep). down and
+// across are m/s; open: how far above the ground the glider opens by itself. 9 m/s from the blimp is about 10 seconds
+export const SKY = { flat: { down: 9, across: 12 }, dive: { down: 22, across: 6 }, open: 22 };
+export const diveOf = pitch => { const k = Math.min(1, Math.max(0, (-pitch - 0.55) / 0.6)); return k * k * (3 - 2 * k); }; // 0 flat, 1 a full dive
 // chest guns by weight (weapon index, weight), and the color of each gun's loot beam (how good it is)
 export const CHEST_GUNS = [[0, 26], [1, 22], [2, 14], [3, 26], [4, 5]];
 // battle royale gun rarity: every gun from a chest rolls one. Rarer ones hit harder and reload faster.

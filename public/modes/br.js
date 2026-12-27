@@ -5,7 +5,7 @@ import { lootBeam } from '../loot.js';
 import * as THREE from 'three';
 import { sfx } from '../audio.js';
 import { blimpMesh, flyBlimp } from '../blimp.js';
-import { AMMO, AMMO_OF, CHEST_GUNS, G, KNIFE, WEAPONS } from '../config.js';
+import { AMMO, AMMO_OF, CHEST_GUNS, KNIFE, SKY, WEAPONS, diveOf } from '../config.js';
 import { fx, MM, toast } from '../hud.js';
 import { botHost, net, num, r2 } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
@@ -34,7 +34,7 @@ function nextPhase() {
   const ph = PHASES[++storm.phase]; if (!ph) { storm.waitEnd = storm.shrinkEnd = Infinity; return; }
   // bigger maps get bigger circles and a little longer to cross them; the first wait starts once the blimp is done
   const k = LIMIT / 32, tk = 1 + (k - 1) * 0.45;
-  const extra = storm.phase === 0 && FLIGHT.on ? Math.max(0, FLIGHT.t0 + FLIGHT.dur * FLIGHT.inEnd - now) + 12 : 0;
+  const extra = storm.phase === 0 && FLIGHT.on ? Math.max(0, FLIGHT.t0 + FLIGHT.dur * FLIGHT.inEnd - now) + 18 : 0;
   storm.fx = storm.x; storm.fz = storm.z; storm.fr = storm.r; storm.tr = ph[2] * k; storm.dps = PHASES[Math.max(0, storm.phase - 1)][3];
   const a = Math.random() * Math.PI * 2, d = Math.random() * Math.max(0, storm.r - storm.tr) * 0.8, lim = Math.max(0, HALF - storm.tr * 0.5);
   storm.tx = clamp(storm.x + Math.cos(a) * d, -lim, lim); storm.tz = clamp(storm.z + Math.sin(a) * d, -lim, lim);
@@ -103,6 +103,7 @@ export const floorBelow = (x, y, z) => y - rayWorld(_dp.set(x, y, z), DOWN, 200)
 // (or gets pushed out before it leaves), falls, opens a glider and steers down to a landing spot.
 export const DROP_ST = ['', 'ride', 'fall', 'glide']; // sent over the network by index
 export const FLIGHT = { on: false, ax: 0, az: 0, bx: 0, bz: 0, t0: 0, dur: 1, inStart: 0, inEnd: 1, y: 60, mesh: null };
+const blimpY = () => 70 + LIMIT * 0.5;
 export const flightT = () => (now - FLIGHT.t0) / FLIGHT.dur;
 const flightPos = (t, out = new V3()) => out.set(FLIGHT.ax + (FLIGHT.bx - FLIGHT.ax) * t, FLIGHT.y, FLIGHT.az + (FLIGHT.bz - FLIGHT.az) * t);
 export function resetFlight() {
@@ -113,7 +114,7 @@ export function resetFlight() {
   const r = rng(hashStr(brKey() + ':flight')), a = r() * Math.PI * 2, L = LIMIT * 1.35, off = (r() - 0.5) * HALF * 0.7;
   const dx = Math.cos(a), dz = Math.sin(a);
   FLIGHT.ax = -dx * L - dz * off; FLIGHT.az = -dz * L + dx * off; FLIGHT.bx = dx * L - dz * off; FLIGHT.bz = dz * L + dx * off;
-  FLIGHT.y = 40 + LIMIT * 0.3; FLIGHT.dur = 2 * L / 17; FLIGHT.t0 = now + 2;
+  FLIGHT.y = blimpY(); FLIGHT.dur = 2 * L / 17; FLIGHT.t0 = now + 2;
   // the stretch of the route over the playable ground: you can only jump there
   let s = -1, e = -1; const lim = HALF * 0.9, p = new V3();
   for (let i = 0; i <= 200; i++) { flightPos(i / 200, p); if (Math.abs(p.x) < lim && Math.abs(p.z) < lim) { if (s < 0) s = i / 200; e = i / 200; } }
@@ -131,7 +132,7 @@ export function updateFlight() {
 // Partway through the match the blimp comes back over the island and drops one crate of top-tier loot on a parachute.
 // Where and when are seeded like the rest, so every screen in a room sees the same drop without a word on the network;
 // the crate is the last chest in the list, so opening it and picking up its loot travel like any chest's.
-const SUPPLY_AFTER = 75, SUPPLY_WARN = 10, CRATE_FALL = 5; // s after the first pass leaves; s of warning; m/s down
+const SUPPLY_AFTER = 75, SUPPLY_WARN = 10, CRATE_FALL = 7; // s after the first pass leaves; s of warning; m/s down
 export const SUPPLY = { state: 'off', at: 0, dur: 1, ax: 0, az: 0, bx: 0, bz: 0, x: 0, z: 0, crate: null, warned: false, pendingOpen: false };
 export function resetSupply() {
   Object.assign(SUPPLY, { state: oneLife() && FLIGHT.on ? 'wait' : 'off', crate: null, warned: false, pendingOpen: false, landAt: 0 });
@@ -220,7 +221,7 @@ export function startDrop(e) {
   const t = flightT();
   e.drop = { stage: 'ride', at: now, jumpT: FLIGHT.inStart + (FLIGHT.inEnd - FLIGHT.inStart) * rand(0.05, 0.9), goal: null };
   e.vel.set(0, 0, 0); e.onGround = false;
-  if (!FLIGHT.on || t > FLIGHT.inEnd) { const s = pick(SPAWNS); e.pos.set(s[0], 40 + LIMIT * 0.3, s[1]); leaveFlight(e); }
+  if (!FLIGHT.on || t > FLIGHT.inEnd) { const s = pick(SPAWNS); e.pos.set(s[0], blimpY(), s[1]); leaveFlight(e); }
   else flightPos(Math.max(0, t), e.pos).y -= 5;
   if (e.mesh) { e.mesh.visible = e.drop.stage !== 'ride'; setCanopy(e, false); }
 }
@@ -257,12 +258,13 @@ export function updateDrop(e, dt, wish) {
     if (!FLIGHT.on || t >= FLIGHT.inEnd || (e.ai && t >= d.jumpT)) leaveFlight(e);
     return;
   }
-  if (d.stage === 'fall' && e.pos.y - floorBelow(e.pos.x, e.pos.y, e.pos.z) < 20) openGlider(e);
-  const glide = d.stage === 'glide', spd = glide ? 10 : 7;
+  if (d.stage === 'fall' && e.pos.y - floorBelow(e.pos.x, e.pos.y, e.pos.z) < SKY.open) openGlider(e);
+  const glide = d.stage === 'glide', dive = d.dive = glide ? 0 : diveOf(e.pitch), spd = glide ? 10 : SKY.flat.across + (SKY.dive.across - SKY.flat.across) * dive;
+  const down = SKY.flat.down + (SKY.dive.down - SKY.flat.down) * dive;
   const n = Math.ceil(dt / 0.02), h = dt / n; // small steps: falling fast must not go through a roof
   for (let i = 0; i < n; i++) {
     e.vel.x += (wish.x * spd - e.vel.x) * Math.min(1, h * 2); e.vel.z += (wish.z * spd - e.vel.z) * Math.min(1, h * 2);
-    if (glide) e.vel.y += (-4.5 - e.vel.y) * Math.min(1, h * 3); else e.vel.y = Math.max(-26, e.vel.y - G * h);
+    if (glide) e.vel.y += (-4.5 - e.vel.y) * Math.min(1, h * 3); else e.vel.y += (-down - e.vel.y) * Math.min(1, h * 1.4); // speed builds up, and bleeds off when you level out
     e.vel.y += grav() * h; // moveEntity takes gravity off again
     moveEntity(e, h);
     if (e.onGround) { land(e); return; }
@@ -277,6 +279,7 @@ export function botDrop(b, dt) {
   const d = b.drop, wish = new V3();
   if (d.goal) {
     wish.set(d.goal.x - b.pos.x, 0, d.goal.z - b.pos.z);
+    b.pitch += ((wish.length() < 25 ? -1.05 : -0.4) - b.pitch) * Math.min(1, dt * 2); // over the spot: dive. Still far off: fall flat
     const l = wish.length(); if (l > 1) { wish.divideScalar(l); b.yaw += angDiff(b.yaw, Math.atan2(-wish.x, -wish.z)) * Math.min(1, dt * 3); } else wish.set(0, 0, 0);
   }
   updateDrop(b, dt, wish);

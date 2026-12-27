@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { diveOf } from './config.js';
 import { gunModel } from './guns.js';
 import { loadModel, modelReady } from './models.js';
 import { Q } from './quality.js';
@@ -134,7 +135,7 @@ function attach(g) {
   const camo = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ metalness: 0.3, roughness: 0.55 })), dark = new THREE.Mesh(camo.geometry, darkM), glass = new THREE.Mesh(camo.geometry, glassM), extra = new THREE.Mesh(camo.geometry, darkM);
   for (const m of [camo, dark, glass, extra]) { m.castShadow = m !== glass; gun.add(m); }
   g.add(root); gun.add(u.muzzle); // tracers start at the new gun's muzzle
-  u.model = { root, bones, lods, lod: -1, mats: Object.values(mats), gun, camo, dark, glass, extra, gunId: -1, fingers: '', s: { t: Math.random() * 9, c: 0, sl: 0, air: 0, spr: 0, kn: 0, heal: 0, rel: 0, seat: 0, rev: 0, fall: 0, glide: 0, amp: 0, mx: 0, mz: -1, y: null, blade: 1, pitch: 0 } };
+  u.model = { root, bones, lods, lod: -1, mats: Object.values(mats), gun, camo, dark, glass, extra, gunId: -1, fingers: '', s: { t: Math.random() * 9, c: 0, sl: 0, air: 0, spr: 0, dive: 0, bank: 0, kn: 0, heal: 0, rel: 0, seat: 0, rev: 0, fall: 0, glide: 0, amp: 0, mx: 0, mz: -1, y: null, blade: 1, pitch: 0 } };
   if (u.zombie) {
     const h = R.bones.Head, q = h.q.clone().invert(), eyes = new THREE.Mesh(eyeGeo(), eyeM); gun.visible = false; // the eyes, set in the head's own space
     eyes.quaternion.copy(q); eyes.position.set(0, 1.689, -0.092).sub(h.p).applyQuaternion(q); bones.Head.add(eyes); u.model.eyes = eyes; u.model.z = zombieTraits(u.zombie);
@@ -234,13 +235,17 @@ export function poseModel(g, e, dt, ctx) {
   hip.lerp(V(0, 0.36, 0.12), sl); hipPitch = mix(hipPitch, 0.55, sl); lean = mix(lean, -0.28, sl); // sliding: sat back on one hip
   hip.lerp(V(0, 0.5, 0.05), seat); hipPitch = mix(hipPitch, 0.08, seat); lean = mix(lean, -0.12, seat); hipYaw *= 1 - seat;
   hip.y -= 0.02 * air; lean -= 0.1 * air;
-  hip.lerp(V(0, 0.95, 0), fall); hipPitch = mix(hipPitch, -1.25, fall); lean = mix(lean, 0.25, fall);
+  // skydiving. Flat: hips lowest, chest and head arched up, arms and shins spread to catch the air. Diving: head down,
+  // legs straight, arms swept back. Banks into a turn. inBody: a point in the body's own space (y to the head, +z the back)
+  const dv = ease(s, 'dive', fall > 0.01 ? diveOf(e.pitch || 0) : 0, 5, dt), bank = ease(s, 'bank', fall > 0.01 ? clamp((e.vel.x * cy - e.vel.z * sy) / 12, -1, 1) : 0, 4, dt), buffet = Math.sin(s.t * 11) * 0.012 + Math.sin(s.t * 6.3) * 0.02;
+  hip.lerp(V(0, 0.95 + buffet * 0.6, 0), fall); hipPitch = mix(hipPitch, mix(-1.42, -2.05, dv) + buffet * 0.6, fall); lean = mix(lean, mix(0.3, 0.05, dv), fall); neck += mix(0.5, 0.3, dv) * fall; hipYaw *= 1 - fall; hipRoll = mix(hipRoll, 0, fall);
+  const skyQ = fall > 0.01 ? new THREE.Quaternion().setFromAxisAngle(Z, -0.5 * bank).multiply(quat(hipPitch, 0, 0)) : null, inBody = (x, y, z) => V(x, y, z).applyQuaternion(skyQ).add(hip), turned = (x, y, z) => V(x, y, z).applyQuaternion(skyQ);
   const drag = Math.sin(u.bob * 0.8) * Math.min(1, sp); // knocked down: on their front, pulling themselves along
   hip.lerp(V(drag * 0.03, 0.2, 0.34), prone); hipPitch = mix(hipPitch, -1.42, prone); lean = mix(lean, 0.42, prone); hipYaw = mix(hipYaw, drag * 0.18, prone); neck += 0.75 * prone;
   // ZPOSE: hunched over and lurching to the bad leg's side, arms out, hands clawed. lunge: 0..1 through a swipe
   const zt = m.z, zl = zt && !dead ? clamp((ctx.now - (e.lungeAt ?? -9)) / 0.55, 0, 1) : 1, hit = zt ? Math.sin(Math.PI * zl) : 0, lurch = zt ? Math.sin(u.bob + (zt.side > 0 ? 0 : Math.PI)) * zt.limp * Math.min(1, amp) : 0;
   if (zt) { const w = Math.sin(s.t * zt.rate * 2); hipYaw = Math.sin(u.bob) * 0.16 * amp + zt.side * 0.18; hipRoll += lurch * 0.13; hip.y -= 0.05 + Math.max(0, lurch) * 0.06; hip.x += lurch * 0.035; lean -= zt.hunch + 0.05 * w - 0.12 * amp + hit * 0.28; hipPitch -= 0.06; }
-  let hips = quat(hipPitch, hipYaw, hipRoll);
+  let hips = quat(hipPitch, hipYaw, hipRoll); if (skyQ) hips.slerp(skyQ, fall);
   if (dead) { // falling: tipping over the feet the way the hit sent them, then lying still
     const D = ctx.dead, k = dead, t = smooth(clamp(k * 1.15, 0, 1)), back = D.dir; // back: +1 onto their back, -1 onto their front
     hip.set(D.side * 0.1 * t, mix(hip.y, 0.13, Math.pow(t, 1.6)), mix(hip.z, back * 0.45, t));
@@ -252,9 +257,11 @@ export function poseModel(g, e, dt, ctx) {
   const aimK = (1 - prone) * (1 - (dead ? 1 : 0)) * (1 - fall), face = (dead ? D0 : quat(0, mix(-0.24 * blade, 0, seat) + Math.sin(u.bob) * -0.1 * amp, 0));
   const chestPitch = (dead ? 0 : hipPitch * (sl || prone || fall ? 1 : 0.5)) + lean + pitch * 0.32 * aimK;
   const chest = dead ? hips.clone().multiply(quat(lean, 0, 0)) : face.clone().multiply(quat(chestPitch, 0, -hipRoll * 0.6));
+  if (skyQ) chest.slerp(skyQ.clone().multiply(quat(lean, 0, 0)), fall);
   rig.put('Spine', hips.clone().slerp(chest, 0.45)); rig.put('Spine1', chest);
   const headQ = dead ? chest.clone().multiply(quat(neck, D1(ctx) * 0.5, 0)) : quat(mix(pitch * 0.8 - 0.05 - 0.06 * blade, chestPitch + neck, Math.max(prone, fall)), 0, ctx.gunId === 5 || sprint > 0.5 || heal > 0.5 || seat > 0.5 ? 0 : -0.1 * (1 - prone));
   if (zt) headQ.slerp(quat(clamp(pitch * 0.5 + 0.1 - zt.hunch * 0.3 + Math.sin(s.t * 1.3 * zt.rate) * 0.06 - hit * 0.1, -0.6, 0.4), Math.sin(s.t * 0.9 * zt.rate + zt.tilt) * 0.14, zt.tilt * 0.75 + lurch * 0.12 + (Math.sin(s.t * 5.1 + zt.tilt * 9) > 0.94 ? 0.12 : 0)), dead ? 1 - smooth(clamp(dead * 1.4, 0, 1)) : 1); // lolling, with a twitch
+  if (skyQ) headQ.slerp(skyQ.clone().multiply(quat(lean + neck, 0, 0)), fall);
   rig.put('Neck', chest.clone().slerp(headQ, 0.5)); rig.put('Head', headQ);
   rig.put('LeftShoulder', chest); rig.put('RightShoulder', chest);
   rig.put('LeftArm', chest); rig.put('RightArm', chest); // where the arms start, before the guns are placed
@@ -274,7 +281,7 @@ export function poseModel(g, e, dt, ctx) {
     go(V(x * 0.15, 0.17, -0.42), seat);
     go(V(x * 0.13, hip.y - R.hipY + (x > 0 ? 0.36 : 0.3), x > 0 ? 0.3 : -0.2), air, x > 0 ? -0.9 : -0.3);
     go(V(x * 0.13, hip.y - 0.76, x * 0.05 + 0.06 + Math.sin(s.t * 1.4 + i) * 0.03), glide, -0.6);
-    if (fall > 0.01) { go(V(x * 0.24, 1.32 + Math.sin(s.t * 7 + i * 2) * 0.02, 0.62), fall, -1.6); pole.lerp(V(x * 0.3, -1, -0.2), fall); }
+    if (skyQ) { const w = Math.sin(s.t * 9 + i * 2.4) * 0.018 * (1 + dv); go(inBody(x * mix(0.3, 0.11, dv), mix(-0.56, -0.8, dv), mix(0.5, 0.14, dv) + w), fall, mix(-1.9, -2.9, dv)); pole.lerp(turned(x * mix(0.5, 0.15, dv), -0.2, -1), fall); }
     if (prone > 0.01) { const k = drag * x; go(V(x * (0.16 + 0.1 * Math.max(0, k)), 0.09, 1.08 - 0.22 * Math.max(0, k)), prone, -1.45); pole.lerp(V(x * 0.9, -0.5, -0.2), prone); }
     if (dead) { const D = ctx.dead, t = smooth(clamp(dead * 1.2, 0, 1)), b = D.dir, fold = x === D.side; f.lerp(V(x * 0.17 + D.side * 0.05, 0.1, hip.z - b * (fold ? 0.62 : 0.8)), t); toe = mix(toe, b * 1.1, t); yaw = mix(yaw, -x * 0.5, t); pole.copy(V(x * 0.7, b > 0 ? 1 : 0.2, -0.2 * b)); }
     rig.limb(side + 'UpLeg', side + 'Leg', side + 'Foot', f, pole, V(0, 0, -1));
@@ -316,7 +323,7 @@ export function poseModel(g, e, dt, ctx) {
     go(H, rev, V(x * 0.09, 0.42 + Math.sin(ctx.now * 7) * 0.025, -0.52), V(-x * 0.35, -0.35, -0.85), V(0, -1, -0.2), V(x, 0.1, 0.4));
     go(H, seat, V(x * 0.17, hip.y + 0.42, -0.44), V(-x * 0.2, 0.25, -0.9), V(0, -1, -0.35), V(x * 0.8, -0.7, 0.3));
     go(H, glide, V(x * 0.27, hip.y + 1.08, -0.06), V(0, 1, -0.1), V(-x * 0.3, 0, -1), V(x, 0.1, 0.35));
-    go(H, fall, V(x * 0.62, 1.28 + Math.sin(s.t * 8 + x) * 0.015, -0.62), V(x * 0.5, 0.15, -0.8), V(0, -1, 0), V(x * 0.7, 0.2, 0.8));
+    if (skyQ) { const w = Math.sin(s.t * 10 + x * 1.7) * 0.016; go(H, fall, inBody(x * mix(0.54, 0.36, dv), mix(0.78, 0.0, dv), mix(0.1, 0.2, dv) + w), turned(x * mix(0.35, 0.12, dv), mix(1, -1, dv), 0.1), turned(-x * 0.9 * dv, 0, -1 + 0.6 * dv), turned(x, mix(-0.5, 0.2, dv), mix(0.15, 0.7, dv))); }
     if (prone > 0.01) { const k = drag * x; go(H, prone, V(x * (0.24 - 0.03 * k), 0.045, -0.62 - 0.2 * k), V(-x * 0.15, 0, -1), V(0, -1, 0), V(x * 1, 0.35, 0.5)); }
     if (dead) { const D = ctx.dead, t = smooth(clamp(dead * 1.25, 0, 1)), b = D.dir, sh0 = rig.p[x > 0 ? 'RightArm' : 'LeftArm']; go(H, t, x === D.side ? V(sh0.x + x * 0.42, 0.06, sh0.z + b * 0.12) : V(sh0.x + x * 0.2, b > 0 ? 0.2 : 0.06, sh0.z - b * 0.33), V(x * 0.6, 0, -b * 0.6), V(0, b > 0 && x === D.side ? 1 : -1, 0), V(x, b > 0 ? 0.4 : 0.6, 0.1)); }
     reachHand(rig, x, H);

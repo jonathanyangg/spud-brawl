@@ -346,7 +346,7 @@ function updateBRHud() {
   else if (br && p.drop) {
     const d = p.drop, t = flightT(), kj = keyName(binds.jump);
     if (d.stage === 'ride') s = t < FLIGHT.inStart ? 'Heading for the island…' : `${kj} · Jump (pushed out in ${Math.max(0, Math.ceil((FLIGHT.inEnd - t) * FLIGHT.dur))}s)`;
-    else if (d.stage === 'fall') s = `${kj} · Open glider`;
+    else if (d.stage === 'fall') s = `${kj} · Open glider · ${Math.max(0, Math.round(p.pos.y))} m${d.dive < 0.3 && now - d.at < 5 ? ' · Look down to dive' : ''}`;
   } else if (br) {
     const ku = keyName(binds.use), kd = p.knock || p.rev ? null : nearKnocked(p), c = kd || p.knock || p.rev ? null : nearChest(p);
     if (kd) s = `Hold ${ku} · Revive ${kd.name}`;
