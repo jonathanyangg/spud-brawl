@@ -98,14 +98,14 @@ function along(keys, t) { for (let i = 0; i + 1 < keys.length; i++) if (t <= key
 const HOLD = GRIPS.map(g => { const h = k => hand(V(...g[k].p), V(...g[k].f), V(...g[k].n), g[k].a); return { R: h('R'), L: h('L') }; }), at = h => hand(h.p.clone(), h.f.clone(), h.n.clone(), h.fingers);
 const shift = (h, x, y, z, fingers = h.fingers) => ({ ...h, p: h.p.clone().add(V(x, y, z)), fingers });
 
-// s: { dt, now, id, speed (0..1+ of a run), aiming, sprint, reload (0..1, 0 when not), shot (seconds since you fired),
+// s: { dt, now, id, speed (0..1+ of a run), aiming, adsK (how fast it comes up to the eye, 1 or none is normal), sprint, reload (0..1, 0 when not), shot (seconds since you fired),
 //      ammo, scoped } — moves the gun, its parts and both hands
 export function poseVM(s) {
   const g = vmGun(s.id), u = g.userData, G = u.G, dt = s.dt, knife = s.id === KNIFE; if (vm.id !== s.id) showGun(s.id);
   healVM.root.visible = false; vm.root.visible = true;
   vm.kick = Math.max(0, vm.kick - dt * 7); vm.switchT = Math.max(0, vm.switchT - dt);
   vm.swayX *= Math.pow(0.002, dt); vm.swayY *= Math.pow(0.002, dt);
-  vm.ads += ((s.aiming && !knife ? 1 : 0) - vm.ads) * Math.min(1, dt * 14); vm.spr += ((s.sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
+  vm.ads += ((s.aiming && !knife ? 1 : 0) - vm.ads) * Math.min(1, dt * 14 * (s.aiming ? s.adsK || 1 : 1)); vm.spr += ((s.sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
   const sp = s.speed, a = smooth(clamp(vm.ads, 0, 1)), hip = 1 - a, k = s.reload, rl = k > 0 ? Math.min(span(k, 0, 0.12), 1 - span(k, 0.86, 1)) : 0, spr = vm.spr * (1 - rl), kick = vm.kick * (1 - 0.6 * a);
   const breath = Math.sin(s.now * 1.6) * 0.0016 * (1 - 0.8 * a), sw = vm.switchT * 0.8;
   // the gun

@@ -4,6 +4,7 @@
 import { PERKS, PERK_DEFAULT, WEAPONS, THROWABLES } from './config.js';
 import { ATTACH, CARRY, applyParts, attachFits } from './attachments.js';
 export { ATTACH };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const N = WEAPONS.length;
 
 export const MAX_LEVEL = 55;
@@ -102,6 +103,14 @@ export function attachUnlocked(p, id, wi) {
   if (!attachFits(id, wi)) return false; const u = ATTACH[id].unlock;
   return level(p) >= (u.level || 1) && p.wk[wi] >= (u.kills || 0) && p.wh[wi] >= (u.heads || 0);
 }
+// what a part asks for on this gun: text says it in full, short is how far you are, done goes from 0 to 1
+export function attachNeed(p, id, wi) {
+  const u = ATTACH[id].unlock; if (u.level) return { text: `Reach level ${u.level}`, short: `Level ${Math.min(level(p), u.level)}/${u.level}`, done: Math.min(1, level(p) / u.level) };
+  const k = Math.min(p.wk[wi], u.kills), h = Math.min(p.wh[wi], u.heads || 0);
+  return { text: `Get ${plural(u.kills, 'kill')}${u.heads ? ` and ${plural(u.heads, 'headshot')}` : ''} with the ${WEAPONS[wi].name}`, short: `${k}/${u.kills} kills${u.heads ? `, ${h}/${u.heads} headshots` : ''}`, done: (k + h) / (u.kills + (u.heads || 0)) };
+}
+// the next step in how many parts a gun carries: [parts, kills], or undefined when it carries the most
+export const carryNext = (p, wi) => CARRY.find(([, kills]) => p.wk[wi] < kills);
 export const carryMax = (p, wi) => CARRY.reduce((n, [parts, kills]) => (p.wk[wi] >= kills ? parts : n), 0);
 // only unlocked parts that fit, one per slot, no more than the gun can carry
 const cleanAtt = (p, wi, list) => { const slots = new Set(); return [...new Set(list)].filter(a => attachUnlocked(p, a, wi) && !slots.has(ATTACH[a].slot) && slots.add(ATTACH[a].slot)).slice(0, carryMax(p, wi)); };
@@ -165,6 +174,7 @@ function unlockLabels(p) {
   for (const [u] of [...UNIFORMS, ...EVENT_LOOKS]) if (uniformUnlocked(p, u)) out.set('u' + u, `${LOOKS[u].name} uniform`);
   for (let i = 0; i < N; i++) for (const [c] of CAMOS) if (camoUnlocked(p, i, c)) out.set(`c${i}${c}`, `${LOOKS[c].name} camo · ${WEAPONS[i].name}`);
   for (const a in ATTACH) { const g = [0, 1, 2, 3].filter(i => attachUnlocked(p, a, i)); if (ATTACH[a].unlock.level) { if (g.length) out.set('a' + a, ATTACH[a].name); } else for (const i of g) out.set(`a${i}${a}`, `${ATTACH[a].name} · ${WEAPONS[i].name}`); }
+  for (let i = 0; i < N; i++) if (!WEAPONS[i].noAtt && carryMax(p, i) > CARRY[0][0]) out.set(`n${i}${carryMax(p, i)}`, `${WEAPONS[i].name} carries ${carryMax(p, i)} parts`);
   for (let i = 0; i < N; i++) if (weaponUnlocked(p, i)) out.set('w' + i, WEAPONS[i].name);
   for (const t in THROWABLES) if (throwableUnlocked(p, t)) out.set('t' + t, THROWABLES[t].name);
   return out;

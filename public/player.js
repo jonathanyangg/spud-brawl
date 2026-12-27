@@ -156,7 +156,7 @@ export function updatePlayer(dt) {
   } else if (p.launched) {
     p.vel.x += wish.x * 3 * dt; p.vel.z += wish.z * 3 * dt; // flying off a jump pad: nudge, don't brake
   } else {
-    let speed = (zoomed ? MOVE.ads : p.sprint ? MOVE.sprint * (perk(p, 'legs') ? 1.1 : 1) : MOVE.walk) * (w.speed || 1) * (now < p.stunUntil ? 0.5 : 1);
+    let speed = (zoomed ? MOVE.ads * (w.adsMove || 1) : p.sprint ? MOVE.sprint * (perk(p, 'legs') ? 1.1 : 1) : MOVE.walk) * (w.speed || 1) * (now < p.stunUntil ? 0.5 : 1);
     if (target) speed = Math.min(speed, MOVE.crouch); // by intent, so standing back up isn't slowed
     const k = Math.min(1, (p.onGround ? 12 * grip(p) : 3) * dt);
     p.vel.x += (wish.x * speed - p.vel.x) * k; p.vel.z += (wish.z * speed - p.vel.z) * k;
