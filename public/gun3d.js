@@ -4,7 +4,8 @@ import * as THREE from 'three';
 import { ATTACH, attachFits, withPart } from './attachments.js';
 import { gunPiece, gunPlan } from './guns.js';
 import { applyLook } from './skins.js';
-import { nadeProp } from './loot.js';
+import { bandageProp, medkitProp, nadeProp } from './loot.js';
+const PROP = { bandage: bandageProp, medkit: medkitProp }; // besides the throwables, for the inventory pictures
 const EXTRAS = ['quick', 'thick', 'ghost', 'rush', 'steady', 'legs'];
 
 function envMap(r) { // a soft studio: bright ceiling, darker floor, two strip lights
@@ -36,7 +37,7 @@ export function gunView(el, opts = {}) {
   function build() {
     if (g) pivot.remove(g); pivot.rotation.set(0, 0, 0); pivot.updateMatrixWorld(true); // measured unturned
     if (S.nade) { // a throwable: scaled up to fill the view
-      g = new THREE.Group(); groups = {}; points = {}; const o = nadeProp(S.nade).clone(); g.add(o); const b = boxOf(o), d = b.getSize(new THREE.Vector3()), k = 0.4 / Math.max(d.x, d.y, d.z);
+      g = new THREE.Group(); groups = {}; points = {}; const o = (PROP[S.nade] || nadeProp)(S.nade).clone(); g.add(o); const b = boxOf(o), d = b.getSize(new THREE.Vector3()), k = 0.4 / Math.max(d.x, d.y, d.z);
       o.position.sub(b.getCenter(new THREE.Vector3())); g.scale.setScalar(k); pivot.add(g); size = span = 0.4; render(); return;
     }
     g = new THREE.Group(); groups = {}; points = {}; nodes = new Map(); plan = null; worn = '-'; pivot.add(g); applyLook(camoM, S.camo); dress(); render();
@@ -148,7 +149,7 @@ export function gunPicture(o, done) {
 }
 function snap(o) {
   if (!studio) { const el = document.createElement('div'); el.style.cssText = 'position:fixed;left:-2000px;top:0;width:1000px;height:420px;visibility:hidden'; document.body.append(el); studio = gunView(el, { gun: 5, rim: 0xdfe8ff }); }
-  studio.set({ gun: 5, nade: null, att: [], camo: 'factory', yaw: 0, pitch: 0, ...o }); studio.render();
+  studio.set({ gun: 5, nade: null, att: [], camo: 'factory', yaw: 0, pitch: 0, zoom: 1, ...o }); studio.render();
   const c = studio.canvas, t = document.createElement('canvas'); t.width = 1000; t.height = 420; const x = t.getContext('2d', { willReadFrequently: true }); x.drawImage(c, 0, 0, 1000, 420);
   const d = x.getImageData(0, 0, 1000, 420).data; let l = 1000, r = 0, u = 420, b = 0; for (let y = 0; y < 420; y++) for (let q = 0; q < 1000; q++) if (d[(y * 1000 + q) * 4 + 3] > 12) { l = Math.min(l, q); r = Math.max(r, q); u = Math.min(u, y); b = Math.max(b, y); }
   const W = r - l + 1, H = b - u + 1, k = Math.min(1, 440 / W), z = document.createElement('canvas'); if (W < 2) throw new Error('nothing drawn'); z.width = Math.round(W * k); z.height = Math.round(H * k);

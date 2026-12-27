@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { ATTACH, attachFits } from './attachments.js';
 import { gunBuild } from './guns.js';
 import { FORE, GRIPS } from './grips.js';
+import { MED, medkitParts, rollModel, stripModel, clipModel, TAKE, windings } from './heals.js';
 import { makeArms } from './soldier.js';
 import { applyLook } from './skins.js';
 
@@ -70,7 +71,7 @@ let arms = null, waiting = null;
 export function initVM(scene) {
   scene.add(vm.root, healVM.root, flash.root); waiting = scene;
   const idle = window.requestIdleCallback || (f => setTimeout(f, 300)); let i = 0;
-  const next = () => { if (i < 6) { vmGun(i++); idle(next); } }; idle(next); // the rest of the guns, one at a time, when there's nothing better to do
+  const next = () => { if (i < 6) { vmGun(i++); idle(next); } else healParts(); }; idle(next); // the rest of the guns, then the heals, one at a time, when there's nothing better to do
 }
 function armsReady() { if (!arms && waiting) { arms = makeArms(); if (arms) { arms.look(sleeveM); waiting.add(arms.root); } } return arms; }
 
@@ -89,16 +90,13 @@ const flash = { root: new THREE.Group(), light: new THREE.PointLight(0xffb060, 0
 }
 
 // ---------- healing props ----------
-const healVM = { root: new THREE.Group(), roll: new THREE.Group(), medkit: new THREE.Group(), lid: new THREE.Group() };
-{
-  const M = (c, r = 0.9) => new THREE.MeshStandardMaterial({ color: c, roughness: r }), gauze = M(0xe9e4d6), white = M(0xeeebe2, 0.6), green = M(0x2f7a48, 0.6), inside = M(0x7a2a20);
-  const bx = (g, m, w, h, d, x, y, z) => { const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); b.position.set(x, y, z); g.add(b); return b; };
-  healVM.wrap = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.047, 1, 20), gauze); // grows along the forearm as you go
-  const r = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.06, 18), gauze); healVM.roll.add(r);
-  healVM.strip = new THREE.Mesh(new THREE.BoxGeometry(0.045, 1, 0.002), gauze); // from the roll to the arm
-  bx(healVM.medkit, white, 0.24, 0.075, 0.16, 0, 0, 0); bx(healVM.medkit, inside, 0.225, 0.004, 0.145, 0, 0.037, 0); bx(healVM.medkit, gauze, 0.06, 0.03, 0.05, -0.06, 0.04, 0.02); bx(healVM.medkit, gauze, 0.05, 0.025, 0.09, 0.05, 0.04, 0);
-  healVM.lid.position.set(0, 0.04, -0.08); healVM.medkit.add(healVM.lid); bx(healVM.lid, white, 0.24, 0.022, 0.16, 0, 0.011, 0.08); bx(healVM.lid, green, 0.09, 0.004, 0.028, 0, 0.0235, 0.08); bx(healVM.lid, green, 0.028, 0.004, 0.09, 0, 0.0235, 0.08);
-  healVM.root.add(healVM.wrap, healVM.roll, healVM.strip, healVM.medkit); healVM.root.visible = false;
+const healVM = { root: new THREE.Group() }; healVM.root.visible = false;
+const TURNS = 3.7, STARTED = 1.5; // turns of the bandage on the arm when it's done, and when it comes into view
+function healParts() { // the models are in heals.js; made the first time they're needed
+  if (healVM.kit) return healVM; const V3 = () => new THREE.Group();
+  healVM.wound = V3(); healVM.wrap = windings(TURNS, (y, a) => 0.0635 - y * 0.115 + 0.0065 * Math.cos(a - 2.35)) /* the sleeve, measured */; healVM.roll = rollModel(0.024); healVM.strip = stripModel(); healVM.clip = clipModel(); healVM.wound.add(healVM.wrap.mesh, healVM.roll, healVM.strip, healVM.clip);
+  const m = medkitParts(); healVM.kit = V3(); healVM.lid = V3(); healVM.lid.position.set(0, MED.BASE, -MED.D / 2); healVM.lid.add(m.lid); healVM.take = m.take; healVM.kit.add(m.base, healVM.lid); healVM.root.add(healVM.wound, healVM.kit, ...m.take);
+  healVM.root.traverse(o => { o.frustumCulled = false; }); return healVM;
 }
 const shellM = new THREE.MeshStandardMaterial({ color: 0x8a1c14, roughness: 0.55 }), shell = new THREE.Group(); // the shotgun shell in your fingers
 { const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.045, 14), shellM), b = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.014, 14), new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 })); b.position.y = -0.028; shell.add(c, b); shell.rotation.x = -Math.PI / 2; shell.visible = false; vm.root.add(shell); }
@@ -178,24 +176,46 @@ export function poseVM(s) {
   if (on) { flash.root.position.copy(u.muzzle).applyMatrix4(vm.root.matrix); flash.root.quaternion.copy(r); const z = s.id === SMG ? 0.22 : s.id === AR ? 0.28 : 0.42, w = Math.random(); flash.root.scale.setScalar(z * (0.8 + w * 0.5)); flash.root.children[0].rotation.z = w * 6.28; }
 }
 // healing: u { type, start, end }
-const UP = V(0, 1, 0);
+const UP = V(0, 1, 0), LIP = V(0, MED.BASE, MED.D / 2);
 export function poseHeal(u, now, dt) {
-  const t = now - u.start, k = clamp(t / (u.end - u.start), 0, 1), med = u.type === 'medkit', up = span(t, 0, 0.3) * (1 - span(now, u.end - 0.18, u.end)), y = (up - 1) * 0.3 + Math.sin(now * 2.6) * 0.003;
-  vm.root.visible = flash.root.visible = false; flash.light.intensity = 0; healVM.root.visible = true; healVM.medkit.visible = med; healVM.wrap.visible = healVM.roll.visible = healVM.strip.visible = !med;
-  const A = armsReady(); let L, R;
-  if (med) {
-    healVM.medkit.position.set(0, -0.19 + y, -0.42); healVM.medkit.rotation.set(0.42, 0, Math.sin(now * 2.2) * 0.02); healVM.lid.rotation.x = -span(t, 0.2, 0.6) * 1.95;
-    const w = Math.max(0, Math.sin(now * 5)) * (k > 0.12 ? 1 : 0); // the right hand goes in and out of it
-    L = { p: V(-0.15, -0.222 + y, -0.4), f: V(0.35, 0.25, -0.9), n: V(1, 0.25, 0), fingers: 'mag' }; R = { p: V(mix(0.135, 0.045, w), -0.19 + 0.09 * w + y, -0.4), f: V(-0.45, mix(0.1, -0.6, w), -0.8), n: V(-1, mix(0.15, -0.6, w), 0), fingers: w > 0.3 ? 'pinch' : 'mag' };
-  } else {
-    const a = now * 7.5, wrist = V(0.075, -0.1 + y, -0.36), dir = V(0.9, 0.3, -0.22).normalize(), c = wrist.clone().addScaledVector(dir, -0.17 + k * 0.08), e1 = V(0, 1, 0).addScaledVector(dir, -dir.y).normalize(), e2 = dir.clone().cross(e1);
-    L = { p: wrist, f: dir, n: V(-0.1, -0.35, -1), fingers: 'fist' }; const o = c.clone().addScaledVector(e1, Math.cos(a) * 0.088).addScaledVector(e2, Math.sin(a) * 0.088); // the roll goes round the forearm
-    R = { p: o.clone().add(V(0.028, -0.02, 0.028)), f: V(-0.75, 0.15, -0.65), n: V(-0.55, 0.25, -0.8), fingers: 'pinch' };
-    healVM.roll.position.copy(o); healVM.roll.quaternion.setFromUnitVectors(UP, dir); healVM.wrap.quaternion.copy(healVM.roll.quaternion);
-    const len = 0.03 + k * 0.1; healVM.wrap.scale.set(1, len, 1); healVM.wrap.position.copy(wrist).addScaledVector(dir, -0.2 + len / 2);
-    const on = c.clone().addScaledVector(o.clone().sub(c).normalize(), 0.048); healVM.strip.position.copy(o).add(on).multiplyScalar(0.5); healVM.strip.scale.y = o.distanceTo(on); healVM.strip.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(dir, o.clone().sub(c).normalize(), dir.clone().cross(o.clone().sub(c).normalize())));
-  }
-  if (A) { A.root.visible = true; A.pose({ R, L, Rpole: med ? V(0.75, -0.8, 0.3) : V(1, -0.25, 0.1), Lpole: med ? V(-0.7, -0.9, 0.2) : V(-0.9, -0.5, 0.35), dt }); }
+  const T = u.end - u.start, t = now - u.start, med = u.type === 'medkit', up = span(t, 0, 0.3) * (1 - span(t, T - 0.18, T)), y = (up - 1) * 0.3 + Math.sin(now * 2.6) * 0.003, h = healParts();
+  vm.root.visible = flash.root.visible = false; flash.light.intensity = 0; h.root.visible = true; h.kit.visible = med; h.wound.visible = !med; for (const m of h.take) m.visible = med;
+  const A = armsReady(), pose = med ? useKit(h, t, T, y, now) : windOn(h, t, T, y); if (A) { A.root.visible = true; A.pose({ ...pose, dt }); } else pose.R?.call?.(null, V(-0.2, -0.3, -0.2), V(0, -0.1, -0.36));
+}
+// the left forearm across you, and the right hand taking the roll round it: over the top, down the near side, under and
+// up behind. It pays out as it goes, and at the end you lay the last of it down and clip it
+function windOn(h, t, T, y) {
+  const n0 = mix(STARTED, TURNS, clamp((t - 0.3) / (T - 0.85), 0, 1)), n = Math.min(TURNS, n0 + 0.13 * Math.sin(n0 * 6.283 - 2.3)) /* quicker over the top, where your arm is in the way */, done = span(t, T - 0.57, T - 0.47), rho = 0.024 - 0.011 * (n - STARTED) / (TURNS - STARTED);
+  const L = hand(V(0.1, -0.05 + y, -0.47), V(0.78, 0.42, -0.5), V(0.25, -0.75, -0.6), 'fist');
+  const R = (elbow, wrist) => {
+    const d = wrist.clone().sub(elbow).normalize(), [a, along, r] = h.wrap.end(n); h.wrap.turn(n);
+    h.wound.position.copy(elbow).addScaledVector(d, 0.065); h.wound.quaternion.setFromUnitVectors(UP, d);
+    const off = r + mix(0.022, 0.001, done) + rho, out = V(Math.cos(a), 0, Math.sin(a)), way = V(-Math.sin(a), 0, Math.cos(a)), c = out.clone().multiplyScalar(off).addScaledVector(way, 0.03 * (1 - done)).setY(along);
+    h.roll.visible = h.strip.visible = done < 1; h.roll.position.copy(c); h.roll.rotation.set(0, -n * 9, 0); h.roll.scale.set(rho / 0.024, 1, rho / 0.024);
+    const from = out.clone().multiplyScalar(r).setY(along), to = c.clone().addScaledVector(out, -rho * 0.9), g = to.clone().sub(from), l = g.length(); g.normalize(); // the band between the arm and the roll, pulled tight
+    h.strip.position.copy(from).add(to).multiplyScalar(0.5); h.strip.scale.set(1, 1, l); h.strip.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(UP, V().crossVectors(g, UP), g));
+    h.clip.visible = done > 0.5; h.clip.position.copy(from).addScaledVector(out, 0.0015); h.clip.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(way, out, V().crossVectors(way, out)));
+    const q = h.wound.quaternion, o = out.clone().applyQuaternion(q), lift = span(t, T - 0.3, T - 0.12); c.addScaledVector(out, mix(rho + 0.009, rho * 0.2, done) + 0.05 * lift).applyQuaternion(q).add(h.wound.position);
+    return hand(c, V(-0.72, 0.3, -0.62), o.multiplyScalar(-1).add(V(-0.25, 0, -0.35)), done > 0.5 ? 'mag' : 'pinch');
+  };
+  const over = 0.5 + 0.5 * Math.cos(n * 6.283 - 2.7); // the elbow comes up as the hand goes over the top
+  return { R, L, Rpole: V(1, mix(-0.75, -0.15, over), 0.3), Lpole: V(-0.8, -0.8, 0.3) };
+}
+// unzip the pouch and lay it open, take out a dressing, a roll and an injector one after the other and use them on
+// yourself, out of view, then shut it
+function useKit(h, t, T, y, now) {
+  const K = h.kit, open = span(t, 0.55, 0.95) * (1 - span(t, T - 0.62, T - 0.34)); K.position.set(-0.012, -0.17 + y, -0.48); K.rotation.set(0.72, 0.06, Math.sin(now * 2.2) * 0.012); h.lid.rotation.x = -open * 2.3; K.updateMatrix();
+  const on = (p, f, n, fingers) => hand(p.applyMatrix4(K.matrix), f.applyQuaternion(K.quaternion), n.applyQuaternion(K.quaternion), fingers), edge = (x, z = 0) => on(V(x, LIP.y + 0.004, LIP.z + 0.006 + z), V(-0.3, 0.1, -1), V(-0.35, -0.75, -0.5), 'pinch');
+  const L = on(V(-MED.W / 2 - 0.006, 0.004, 0.012), V(0.3, 0.12, -1), V(1, 0.42, 0), 'mag'), off = hand(V(0.2, -0.36, -0.24), V(-0.5, 0.2, -0.85), V(-0.8, 0.3, 0), 'mag'), self = hand(V(0.07, -0.36 + Math.sin(t * 9) * 0.008, -0.2), V(-0.85, 0.1, -0.3), V(-0.2, 0, 1), 'pinch');
+  const t0 = 0.95, one = (T - 0.7 - t0) / TAKE.length, i = clamp(Math.floor((t - t0) / one), 0, TAKE.length - 1), q = (t - t0) / one - i, pick = k => on(V(...TAKE[k]).add(V(0.06, 0.026, 0.012)), V(-0.42, -0.35, -0.85), V(-0.85, -0.5, 0.15), 'pinch') /* by its right end, so you see what it is */, over = k => shift(pick(k), 0.015, 0.075, 0.05);
+  let R;
+  if (t < t0) R = along([[0, off], [0.26, edge(-0.07)], [0.52, edge(0.1)], [0.68, on(V(0.125, LIP.y + 0.05, 0.02), V(-0.2, 0.5, -0.9), V(-1, 0, 0), 'mag')], [t0, over(0)]], t); // the zip, along the front
+  else if (t < T - 0.7) R = along([[0, i ? self : over(0)], [0.2, over(i)], [0.32, pick(i)], [0.4, pick(i)], [0.52, over(i)], [0.74, self], [1, self]], q);
+  else R = along([[T - 0.7, self], [T - 0.55, on(V(0.06, 0.16, -0.05), V(-0.3, 0.3, -0.9), V(-0.1, -0.2, 1), 'mag')], [T - 0.34, on(V(0.05, MED.BASE + MED.LID + 0.012, 0.02), V(-0.45, 0, -0.9), V(0, -1, 0), 'guard')], [T, on(V(0.05, MED.BASE + MED.LID + 0.012, 0.02), V(-0.45, 0, -0.9), V(0, -1, 0), 'guard')]], t); // and shut
+  h.take.forEach((m, k) => { // in its place until you pick it up, in your fingers until it's used
+    const gone = k < i || (k === i && (q > 0.76 || t > T - 0.7)), held = k === i && t > t0 && q > 0.36; m.visible = !gone; m.quaternion.copy(K.quaternion); m.position.set(...TAKE[k]).applyMatrix4(K.matrix); if (held) m.position.sub(pick(k).p).add(R.p).add(V(-0.026, 0.03, 0.04).multiplyScalar(span(q, 0.38, 0.5))); // held up where you can see it
+  });
+  return { R, L, Rpole: V(0.75, -0.8, 0.3), Lpole: V(-0.7, -0.9, 0.2) };
 }
 // how the gun leans over while you reload it: [nose up, turned in, rolled], so you see what your hand is doing
 const RELOAD_TILT = [[0.2, 0.28, -0.42], [0.18, 0.3, -0.75], [0.16, 0.24, -0.4], [0.2, 0.28, -0.42], [-0.05, 0.2, -0.1], [0, 0, 0]];

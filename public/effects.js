@@ -34,19 +34,24 @@ function emit(x, y, z, o) {
   p.vx = o.vx || 0; p.vy = o.vy || 0; p.vz = o.vz || 0; p.drag = o.drag || 0; p.s0 = o.s0; p.s1 = o.s1; p.life = o.life; p.rot = o.rot ?? rnd(-0.6, 0.6); p.spin = o.spin ?? rnd(-0.5, 0.5); p.tile = o.tile || 0;
   col.set(o.color ?? 0xffffff); p.r = col.r; p.g = col.g; p.b = col.b; p.a = o.a ?? 1; p.heat = o.heat || 0; p.cool = o.cool || 1; p.add = o.add ? 1 : 0;
 }
+// logdepthbuf: the game's depth buffer is logarithmic, and a puff that writes plain depth is behind everything
 const PUFF_V = `attribute vec3 aPos; attribute vec4 aData; attribute vec4 aCol; attribute float aAdd; varying vec2 vUv; varying vec4 vCol; varying float vHeat, vAdd;
 #include <common>
+#include <logdepthbuf_pars_vertex>
 #include <fog_pars_vertex>
 void main() {
   float c = cos(aData.y), s = sin(aData.y), T = aData.z; vec2 q = mat2(c, s, -s, c) * position.xy;
   vUv = (vec2(mod(T, 2.0), floor(T * 0.5 + 0.01)) + clamp(position.xy + 0.5, 0.01, 0.99)) * 0.5; vCol = aCol; vHeat = aData.w; vAdd = aAdd;
   vec4 mvPosition = viewMatrix * vec4(aPos, 1.0); mvPosition.xy += q * aData.x; gl_Position = projectionMatrix * mvPosition;
+  #include <logdepthbuf_vertex>
   #include <fog_vertex>
 }`;
 const PUFF_F = `uniform sampler2D map; varying vec2 vUv; varying vec4 vCol; varying float vHeat, vAdd;
 #include <common>
+#include <logdepthbuf_pars_fragment>
 #include <fog_pars_fragment>
 void main() {
+  #include <logdepthbuf_fragment>
   vec4 t = texture2D(map, vUv); float a = t.a * vCol.a; if (a < 0.004) discard;
   float h = vHeat * (0.45 + t.g * 1.1); // the hot parts glow through until they cool to smoke
   vec3 fire = vec3(5.5, 1.55, 0.22) * smoothstep(0.1, 0.75, h) + vec3(4.0, 3.4, 1.7) * smoothstep(0.75, 1.35, h);

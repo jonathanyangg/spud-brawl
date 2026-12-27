@@ -384,13 +384,13 @@ export function poseSoldier(e, dt) {
     hip.rotation.x = 1.5 * c + 1.35 * s + side * sw;
     knee.rotation.x = -1.5 * c - 0.15 * s - Math.max(0, side * Math.sin(u.bob + 1.2)) * 0.9 * run;
   });
-  // healing: the gun goes away and the bandage or medkit comes out, held low (a bandage gets wound on); puffs of
-  // green crosses come off other players, like they do off bots
+  // healing: the gun goes away and the bandage or medkit comes out, held low (a bandage gets wound on); other players
+  // give off the same puffs as bots do
   const heal = healOf(e), down = !!e.knock;
   for (const g of u.ownGun) g.visible = !heal && !down;
   u.props.bandage.visible = heal === 'bandage'; u.props.medkit.visible = heal === 'medkit';
   if (heal) u.aim.rotation.x = -0.55 - u.upper.rotation.x + (heal === 'bandage' ? Math.sin(now * 11) * 0.12 : Math.sin(now * 3) * 0.04);
-  if (heal && e.remote && now > (u.puffAt || 0) + 0.35) { u.puffAt = now; bodyC(e, _hb); _hb.y += 0.3; healPuff(_hb); }
+  if (heal && e.remote && now > (u.puffAt || 0) + 0.35) { u.puffAt = now; healPuff(e); }
   if (down) { // knocked down: flat on the ground, dragging themselves along
     const cr = Math.sin(u.bob * 0.8) * Math.min(1, sp);
     u.upper.position.y = 0.3; u.upper.rotation.x = -1.3; u.aim.rotation.x = 1.25 + cr * 0.25;
@@ -449,7 +449,9 @@ function updateParts(dt) {
 export const tracer = streak; // (from, to, mine)
 // blood where a round lands: a few drops and a little mist
 export const bleed = (pos, head, size = 0.45) => { burst(pos, BLOOD, head ? 4 : 2, 3, 0.04, 0.5); puff(pos, { color: 0x5a0d0d, size, life: 0.4, rise: 0.1, opacity: 0.7 }); };
-const healPuff = pos => puff(pos, { color: 0x6fe36f, size: 0.5, life: 0.7, rise: 0.9, opacity: 0.5, add: true });
+// someone healing: a breath of antiseptic spray and a scrap of torn wrapper, enough to give them away across a street
+const WRAPPER = [0xd6cfba, 0x7c8662];
+const healPuff = e => { bodyC(e, _hb).addScaledVector(fwdVec(e.yaw, 0, _hf), 0.42); burst(_hb, WRAPPER, 1, 1.5, 0.045, 0.7); puff(_hb, { color: 0xc3cdb8, size: 0.8, life: 1.1, rise: 0.4, opacity: 0.55 }); }; // from their hands
 const piles = []; // fallen soldiers, cleared after a while
 // by: who did it (a body falls away from them)
 export function corpse(t, by) {
@@ -1175,7 +1177,7 @@ const invStats = g => {
 // the supplies under the guns: what they are, what they do, and what a click does
 const invSupplies = () => {
   const p = player; if (!oneLife()) return [invThrow()].filter(Boolean);
-  const heal = k => { const h = HEALS[k]; return { k, kind: 'heal', name: k === 'bandage' ? 'Bandages' : 'Medkits', have: p.heals[k] | 0, max: h.max, pic: k, use: true, drop: 'one', rows: [['Heals', `${h.hp} health`], ...(h.cap ? [['Up to', `${h.cap} health`]] : []), ['Takes', `${h.time}s`]], text: 'Stand still while you use it.', key: binds[k] }; };
+  const heal = k => { const h = HEALS[k]; return { k, kind: 'heal', name: k === 'bandage' ? 'Bandages' : 'Medkits', have: p.heals[k] | 0, max: h.max, pic: k, picV: 2, use: true, drop: 'one', rows: [['Heals', `${h.hp} health`], ...(h.cap ? [['Up to', `${h.cap} health`]] : []), ['Takes', `${h.time}s`]], text: 'Stand still while you use it.', key: binds[k] }; };
   return [heal('bandage'), heal('medkit'), { k: 'frag', kind: 'frag', name: 'Frags', have: p.frags | 0, max: FRAGS.max, pic: 'frag', drop: 'one', rows: [['Damage', FRAGS.dmg], ['Blast', `${FRAGS.r} m`], ['Fuse', `${FRAGS.fuse}s`]], text: 'Closer is worse, and it hurts you too.', key: binds.nade },
     ...AMMO_KEYS.map(k => ({ k, kind: 'ammo', name: AMMO[k].name, short: AMMO[k].name.replace(' ammo', ''), have: p.res[k] | 0, max: AMMO[k].max, ic: 'a_' + k, drop: String(Math.min(AMMO[k].pack, p.res[k] | 0) || AMMO[k].pack), rows: [['Feeds', WEAPONS.filter(w => AMMO_OF[w.id] === k).map(w => w.name).join(', ')], ['One box', AMMO[k].pack]], text: '' }))];
 };
@@ -1242,7 +1244,7 @@ function renderInv() {
   }
   for (const it of invSupplies()) {
     const el = document.createElement('button'); el.className = 'invItem' + (it.have ? '' : ' none');
-    el.innerHTML = `${it.pic ? `<img src="/ui/inv-${it.pic}.v1.webp" alt="" draggable="false">` : ic(it.ic)}${br ? `<b>${it.have}</b>` : `<b class="k">${touchUI() ? '' : keyName(it.key)}</b>`}<small>${it.short || it.name}</small>`; el.setAttribute('aria-label', `${it.name}: ${it.have}`);
+    el.innerHTML = `${it.pic ? `<img src="/ui/inv-${it.pic}.v${it.picV || 1}.webp" alt="" draggable="false">` : ic(it.ic)}${br ? `<b>${it.have}</b>` : `<b class="k">${touchUI() ? '' : keyName(it.key)}</b>`}<small>${it.short || it.name}</small>`; el.setAttribute('aria-label', `${it.name}: ${it.have}`);
     wire(el, it.k, it.use && it.have ? () => { closeInv(); startHeal(player, it.k); } : null, br && it.have && !p.knock ? () => { dropStuff(player, it.kind, it.k); renderInv(); } : null); (br ? low : slots).append(el);
   }
   low.hidden = !br; const wide = br ? 88.4 : [...slots.children].reduce((n, c) => n + (c.classList.contains('invGun') && !c.classList.contains('melee') ? 24.6 : 13.3), 1.3); $('invBar').style.setProperty('--w', wide + 'rem');
@@ -1623,11 +1625,7 @@ function updateHeal(e) {
   const u = e.useT; if (!u) return;
   if (!e.alive) { e.useT = null; return; }
   if (e.isPlayer && (movingKeys() || !e.onGround)) { e.useT = null; toast('Heal cancelled: you moved'); return; }
-  if (now > u.puff + 0.35) { // little green crosses rising off whoever is healing
-    u.puff = now; bodyC(e, _hb); _hb.y += 0.3;
-    if (e.isPlayer) _hb.addScaledVector(fwdVec(e.yaw, 0, _hf), 0.7).y -= 0.5;
-    healPuff(_hb);
-  }
+  if (!e.isPlayer && now > u.puff + 0.35) { u.puff = now; healPuff(e); } // for others to see; you see your own hands
   if (now < u.end) return;
   const h = HEALS[u.type];
   e.heals[u.type]--; e.hp = Math.max(e.hp, Math.min(h.cap || 100, e.hp + h.hp)); e.useT = null;

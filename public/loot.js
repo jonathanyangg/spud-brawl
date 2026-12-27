@@ -3,11 +3,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { gunModel } from './guns.js';
+import { bandageModel, medkitModel, rollModel, windings } from './heals.js';
 import { C, kit } from './propkit.js';
 
 const cache = new Map();
 const once = (key, make) => { if (!cache.has(key)) cache.set(key, make()); return cache.get(key).clone(); };
-const H = Math.PI / 2, CARD = 0xa98a5e, OFF = 0xd9d7cc, GAUZE = 0xe6e1d2;
+const H = Math.PI / 2, CARD = 0xa98a5e;
 
 // ---------- ammo ----------
 // a steel ammo can: long along x, the latch on its right end
@@ -59,39 +60,15 @@ const AMMO = { light: () => can(0.36, 0.23, 0.17, C.olive, C.amber, 'light'), he
 export const ammoProp = type => once('ammo' + type, () => (AMMO[type] || AMMO.light)().done());
 
 // ---------- heals ----------
-function medcase(k, w, h, d) { // the back is at -z; its middle at the origin's height h / 2
-  const s = w / 0.5;
-  k.round(OFF, w, h * 0.55, d, 0.03 * s, 0, h * 0.275, 0).round(OFF, w, h * 0.43, d, 0.03 * s, 0, h * 0.785, 0).box(C.dark, w - 0.03 * s, h * 0.06, d - 0.03 * s, 0, h * 0.56, 0); // two halves and the seam
-  for (const x of [-0.36, 0.36]) k.round(OFF, w * 0.07, h * 0.5, d + 0.014 * s, 0.008 * s, x * w, h * 0.27, 0).round(OFF, w * 0.07, h * 0.39, d + 0.014 * s, 0.008 * s, x * w, h * 0.79, 0).round(OFF, w * 0.07, 0.02 * s, d * 0.8, 0.008 * s, x * w, h, 0);
-  for (const x of [-0.21, 0.21]) k.round(C.green, w * 0.11, h * 0.28, 0.022 * s, 0.006 * s, x * w, h * 0.58, d / 2 + 0.008 * s).box(C.steel, w * 0.07, 0.012 * s, 0.012 * s, x * w, h * 0.7, d / 2 + 0.018 * s);
-  for (const x of [-0.13, 0.13]) k.round(C.dark, 0.03 * s, 0.03 * s, 0.05 * s, 0.006 * s, x * w, h * 0.42, d / 2 + 0.02 * s);
-  k.round(C.dark, w * 0.3, 0.028 * s, 0.03 * s, 0.01 * s, 0, h * 0.42, d / 2 + 0.05 * s);
-}
-export const medkitProp = () => once('medkit', () => {
-  const k = kit(); medcase(k, 0.5, 0.26, 0.34);
-  k.label('cross', 0.21, 0.21, 0, 0.264, -0.025, -H).label('aid', 0.18, 0.06, 0, 0.263, 0.12, -H).label('cross', 0.09, 0.09, 0, 0.2, 0.174).label('cross', 0.16, 0.16, 0, 0.14, -0.174, 0, Math.PI);
-  return k.done();
-});
-// a gauze roll standing on its end: a spiral of layers on top, a loose tail down the side
-function roll(k, r, h, x, y, z, rx = 0, rz = 0) {
-  const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(rx, 0, rz)).setPosition(x, y, z), add = (c, g) => k.cloth(c, g.applyMatrix4(m));
-  add(GAUZE, new THREE.LatheGeometry([[r * 0.2, h / 2 - 0.004], [r * 0.93, h / 2], [r, h / 2 - r * 0.07], [r, -h / 2 + r * 0.07], [r * 0.93, -h / 2], [r * 0.2, -h / 2 + 0.004]].reverse().map(p => new THREE.Vector2(...p)), 24));
-  for (const s of [-1, 1]) { for (const q of [0.36, 0.52, 0.68, 0.84]) add(0xb9b2a0, new THREE.TorusGeometry(r * q, r * 0.018, 4, 24).rotateX(H).translate(0, s * h / 2, 0)); add(0x6d6656, new THREE.CylinderGeometry(r * 0.2, r * 0.2, 0.003, 12).translate(0, s * (h / 2 - 0.003), 0)); }
-  for (const q of [-0.32, 0.32]) add(0x7f9a86, new THREE.CylinderGeometry(r * 1.006, r * 1.006, h * 0.035, 24, 1, true).translate(0, q * h, 0)); // the woven edge
-}
-// a soft foil packet: puffed in the middle, crimped flat at both ends
-function packet(w, h, d) { const g = new THREE.BoxGeometry(w, h, d, 12, 1, 8), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const a = Math.abs(p.getX(i) / w * 2), b = Math.abs(p.getZ(i) / d * 2); p.setY(i, p.getY(i) * Math.max(0.12, (1 - a ** 4) * (1 - b ** 6 * 0.8))); } g.computeVertexNormals(); return g; }
-export const bandageProp = () => once('bandage', () => {
-  const k = kit(); roll(k, 0.085, 0.13, -0.085, 0.085, 0.02, H, 0.0);
-  k.cloth(GAUZE, new THREE.BoxGeometry(0.003, 0.13, 0.1).rotateZ(H), -0.085 - 0.06, 0.004, 0.02); // the loose end
-  k.cloth(0x7c8a68, packet(0.2, 0.05, 0.14), 0.115, 0.026, 0.01, 0, -0.35).cloth(0x65724f, new THREE.BoxGeometry(0.012, 0.02, 0.145), 0.115 - 0.094, 0.026, 0.01 - 0.034, 0, -0.35).cloth(0x65724f, new THREE.BoxGeometry(0.012, 0.02, 0.145), 0.115 + 0.094, 0.026, 0.01 + 0.034, 0, -0.35);
-  k.cloth(0xe2dfd2, new THREE.BoxGeometry(0.15, 0.002, 0.09), 0.115, 0.052, 0.01, 0, -0.35).label('gauze', 0.14, 0.07, 0.115, 0.0545, 0.01, -H, 0, -0.35);
-  return k.done();
-});
-// in a soldier's hands: their middle at the origin, the cross facing forward (-z)
+// larger than life on the ground, like the ammo, so you can tell what they are from a few steps away
+const big = (o, k) => { o.scale.setScalar(k); const g = new THREE.Group(); g.add(o); return g; };
+export const medkitProp = () => once('medkit', () => big(medkitModel(), 1.9));
+export const bandageProp = () => once('bandage', () => big(bandageModel(), 2.1));
+// in a soldier's hands: the band going round the left forearm (along y, elbow at the
+// origin; soldier.js moves it with the arm and the roll round it), and the pouch, its lid forward (-z)
 export const heldProps = () => ({
-  bandage: once('heldB', () => { const k = kit(); roll(k, 0.062, 0.11, 0, 0, 0, 0, H); k.cloth(GAUZE, new THREE.BoxGeometry(0.1, 0.002, 0.16), 0, -0.06, 0.07, 0.12); return k.done(); }),
-  medkit: once('heldM', () => { const k = kit(); k.round(OFF, 0.3, 0.2, 0.1, 0.02, 0, 0, 0).box(C.dark, 0.302, 0.008, 0.08, 0, 0.03, 0); for (const x of [-0.1, 0.1]) k.round(C.green, 0.03, 0.05, 0.014, 0.004, x, 0.03, -0.051); k.round(C.dark, 0.1, 0.018, 0.02, 0.006, 0, 0.125, 0).box(C.dark, 0.014, 0.03, 0.014, -0.045, 0.11, 0).box(C.dark, 0.014, 0.03, 0.014, 0.045, 0.11, 0).label('cross', 0.12, 0.12, 0, -0.01, -0.0525, 0, Math.PI).label('cross', 0.12, 0.12, 0, -0.01, 0.0525); return k.done(); }),
+  bandage: once('heldB', () => { const g = new THREE.Group(), w = windings(3, y => 0.068 - y * 0.115).mesh, r = rollModel(0.028); r.position.set(0, 0.07, 0.095); w.castShadow = true; g.add(w, r); g.rotation.z = -H; return g; }),
+  medkit: once('heldM', () => { const m = medkitModel(); m.rotation.set(-H, Math.PI, 0); m.position.z = 0.04; return big(m, 1); }),
 });
 
 // ---------- parts kit ----------

@@ -310,9 +310,11 @@ export function poseModel(g, e, dt, ctx) {
     if (G.mag && rel > 0.2 && rel < 0.66) m.extra.visible = false; // the empty one's out, the next is still in the pouch
   }
   const go = (H, k, p, f, n, pole) => { if (k < 0.01) return; H.p.lerp(p, k); H.f.lerp(f, k); H.n.lerp(n, k); H.pole.lerp(pole, k); };
-  if (heal > 0.01) { // both hands on the bandage or medkit (the prop hangs in the box soldier's hands: u.aim)
-    const w = ctx.heal === 'bandage' ? ctx.now * 9 : ctx.now * 2, r = ctx.heal === 'bandage' ? 0.045 : 0.01, prop = u.props[ctx.heal || 'bandage'], c0 = prop.position.clone().applyQuaternion(quat(u.aim.rotation.x + u.upper.rotation.x, 0, 0)).add(V(0, u.upper.position.y + 0.56 * Math.cos(u.upper.rotation.x), 0.56 * Math.sin(u.upper.rotation.x)));
-    go(RH, heal, c0.clone().add(V(0.09 + Math.cos(w) * r, Math.sin(w) * r, 0.01)), V(-0.5, 0.1, -0.8), V(-1, 0.2, 0), V(0.8, -0.8, 0.3)); go(LH, heal, c0.clone().add(V(-0.1, -0.02, 0.02)), V(0.5, 0.1, -0.8), V(1, 0.3, 0), V(-0.8, -0.8, 0.3));
+  const winding = heal > 0.01 && ctx.heal !== 'medkit', aimQ = heal > 0.01 && quat(u.aim.rotation.x + u.upper.rotation.x, 0, 0), aimAt = heal > 0.01 && V(0, u.upper.position.y + 0.56 * Math.cos(u.upper.rotation.x), 0.56 * Math.sin(u.upper.rotation.x)); // the props hang in the box soldier's hands: u.aim
+  if (heal > 0.01) {
+    const c0 = u.props[winding ? 'bandage' : 'medkit'].position.clone(); if (winding) c0.set(0.09, -0.1, -0.44); c0.applyQuaternion(aimQ).add(aimAt);
+    if (winding) go(LH, heal, c0.add(V(0.03, 0.05, 0.06)), V(0.9, 0.2, -0.35), V(0, -0.5, 1), V(-0.8, -0.7, 0.1)); // the left forearm across the chest; the right hand is worked out from it below
+    else { const w = Math.sin(ctx.now * 2) * 0.01; go(RH, heal, c0.clone().add(V(0.13, w, 0.01)), V(-0.35, 0.1, -0.85), V(-1, 0.2, 0), V(0.8, -0.8, 0.3)); go(LH, heal, c0.clone().add(V(-0.13, -0.02, 0.02)), V(0.35, 0.1, -0.85), V(1, 0.3, 0), V(-0.8, -0.8, 0.3)); }
   }
   if (zt) for (const [H, x] of [[LH, -1], [RH, 1]]) {
     const S = rig.p[x > 0 ? 'RightArm' : 'LeftArm'], up = (x > 0 ? zt.armR : zt.armL) + Math.sin(s.t * 1.9 * zt.rate + x * 1.3) * 0.045 + Math.sin(u.bob + x) * 0.05 * amp, hang = zt.one === x ? 1 - hit : 0, sw = zl < 1 ? smooth(clamp(zl * 1.6 - (x > 0 ? 0 : 0.25), 0, 1)) : 0, rise = zl < 1 ? Math.sin(Math.PI * clamp(zl * 1.6 - (x > 0 ? 0 : 0.25), 0, 1)) : 0;
@@ -320,6 +322,11 @@ export function poseModel(g, e, dt, ctx) {
     if (hang > 0.01) { H.p.lerp(V(x * 0.3 + lurch * 0.05, S.y - 0.5, S.z - 0.1 - Math.sin(u.bob) * x * 0.1 * amp), hang); H.f.lerp(V(-x * 0.1, -1, -0.35), hang); H.n.lerp(V(-x, 0, 0.1), hang); H.pole.lerp(V(x * 0.4, 0, 1), hang); }
   }
   for (const [H, x] of [[LH, -1], [RH, 1]]) {
+    if (winding && x > 0) { // the roll goes round the left forearm, and the band with it
+      const E = rig.p.LeftForeArm, d = rig.p.LeftHand.clone().sub(E).normalize(), toArm = new THREE.Quaternion().setFromUnitVectors(Y, d), prop = u.props.bandage, a = ctx.now * 8, round = V(Math.cos(a), 0, Math.sin(a)), out = round.clone().applyQuaternion(toArm), back = aimQ.clone().invert();
+      prop.position.copy(E).addScaledVector(d, 0.06).sub(aimAt).applyQuaternion(back); prop.quaternion.copy(back).multiply(toArm); prop.children[1].position.copy(round).multiplyScalar(0.095).setY(0.07);
+      go(H, heal, E.clone().addScaledVector(d, 0.13).addScaledVector(out, 0.125), V(-0.75, 0.15, -0.5), out.multiplyScalar(-1).add(V(-0.3, 0, -0.2)), V(0.9, -0.6, 0.2));
+    }
     go(H, rev, V(x * 0.09, 0.42 + Math.sin(ctx.now * 7) * 0.025, -0.52), V(-x * 0.35, -0.35, -0.85), V(0, -1, -0.2), V(x, 0.1, 0.4));
     go(H, seat, V(x * 0.17, hip.y + 0.42, -0.44), V(-x * 0.2, 0.25, -0.9), V(0, -1, -0.35), V(x * 0.8, -0.7, 0.3));
     go(H, glide, V(x * 0.27, hip.y + 1.08, -0.06), V(0, 1, -0.1), V(-x * 0.3, 0, -1), V(x, 0.1, 0.35));
@@ -371,11 +378,11 @@ export function makeArms() {
   return {
     root,
     look(m) { const un = mat.userData.un; un.uUni.value = m.map || white; un.uUniC.value.copy(m.color); }, // the uniform you wear
-    pose({ R: r, L: l, Rpole, Lpole, dt }) {
+    pose({ R: r, L: l, Rpole, Lpole, dt }) { // r may be a function (elbow, wrist) => hand, for a right hand at work on the left arm
       const rig = new Rig(bones); rig.at = {}; rig.put('Hips', I, V(0, R.hipY - 1.66, 0.1));
       for (const b of ['Spine', 'Spine1', 'LeftShoulder', 'RightShoulder']) rig.put(b, I);
-      for (const [H, x, side, pole] of [[r, 1, 'Right', Rpole], [l, -1, 'Left', Lpole]]) {
-        const F = H.f.normalize(), N = H.n.addScaledVector(F, -H.n.dot(F)).normalize(), w = wristOf(H, F, N), sh = V(x * 0.19, -0.27, 0.06), d = w.distanceTo(sh);
+      for (const [h, x, side, pole] of [[l, -1, 'Left', Lpole], [r, 1, 'Right', Rpole]]) {
+        const H = typeof h === 'function' ? h(rig.p.LeftForeArm, rig.p.LeftHand) : h, F = H.f.normalize(), N = H.n.addScaledVector(F, -H.n.dot(F)).normalize(), w = wristOf(H, F, N), sh = V(x * 0.19, -0.27, 0.06), d = w.distanceTo(sh);
         if (d > reach) sh.lerp(w, 1 - reach / d); // lean the shoulder in rather than let the hand fall short
         rig.at[side + 'Arm'] = sh; H.pole = pole; reachHand(rig, x, H);
         const curls = Array.isArray(H.fingers) ? fitted.get(H.fingers) || (fitted.set(H.fingers, R.curl(side, H.fingers)), fitted.get(H.fingers)) : fingers[H.fingers][side];

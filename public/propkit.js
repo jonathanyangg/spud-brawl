@@ -48,7 +48,7 @@ function lay(g) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g;
 }
 export function kit() {
-  const paint = [], soft = [], labels = [];
+  const paint = [], soft = [], labels = [], more = new Map(); // more: material -> geometries, for props with a cloth or print of their own
   const push = (list, color, geo) => {
     const g = geo.index ? geo.toNonIndexed() : geo; for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
     lay(g); const n = g.attributes.position.count, c = new Float32Array(n * 3); col.set(color); for (let i = 0; i < n; i++) c.set([col.r, col.g, col.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.morphAttributes = {}; list.push(g);
@@ -72,10 +72,18 @@ export function kit() {
       const [a, b, cw, ch] = CELL[name], g = new THREE.PlaneGeometry(w, h), uv = g.attributes.uv; for (let i = 0; i < 4; i++) uv.setXY(i, (a + uv.getX(i) * cw) / 1024, 1 - (b + (1 - uv.getY(i)) * ch) / 1024);
       labels.push(place(g, x, y, z, rx, ry, rz).toNonIndexed()); return K;
     },
-    // the finished prop: a group of up to three meshes. Call once and `.clone()` the result: the clones share it all
+    // any geometry in a material of the prop's own (it must use vertex colours), keeping its uv. shade(x, y, z): how light it is there, 0..1
+    own(m, color, geo, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, shade = null) {
+      const g = place(geo.index ? geo.toNonIndexed() : geo, x, y, z, rx, ry, rz), p = g.attributes.position, c = new Float32Array(p.count * 3); col.set(color);
+      for (let i = 0; i < p.count; i++) { const k = shade ? shade(p.getX(i), p.getY(i), p.getZ(i)) : 1; c.set([col.r * k, col.g * k, col.b * k], i * 3); } g.setAttribute('color', new THREE.BufferAttribute(c, 3));
+      if (!more.has(m)) more.set(m, []); more.get(m).push(g); return K;
+    },
+    // everything f adds, moved by a matrix afterwards: a part built lying flat and then put in its place
+    moved(m, f) { const all = () => [paint, soft, labels, ...more.values()], n = new Map(all().map(l => [l, l.length])); f(K); for (const l of all()) for (let i = n.get(l) || 0; i < l.length; i++) l[i].applyMatrix4(m); return K; },
+    // the finished prop: a group of up to three meshes (and one for each material of its own). Call once and `.clone()` the result: the clones share it all
     done() {
       const g = new THREE.Group(), mesh = (list, m, shadow) => { if (!list.length) return; const q = new THREE.Mesh(mergeGeometries(list), m); q.castShadow = shadow; q.receiveShadow = true; g.add(q); };
-      mesh(paint, PAINT(), true); mesh(soft, SOFT(), true); mesh(labels, LABELS(), false); return g;
+      mesh(paint, PAINT(), true); mesh(soft, SOFT(), true); mesh(labels, LABELS(), false); for (const [m, list] of more) mesh(list, m, true); return g;
     },
   };
   return K;
