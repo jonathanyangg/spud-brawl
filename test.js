@@ -812,6 +812,23 @@ if (chromium) {
     assert.deepEqual(fresh.drops, [60, 1, 60, 90], 'a dropped pack stays down until you come back for it');
     console.log('battle royale fairness ok');
 
+    // the inventory outside battle royale: numbers on hover, a new gun order that outlives a respawn, and nothing drops
+    {
+      const q = await page(PORT); await q.addInitScript(() => localStorage.setItem('spudbrawl', JSON.stringify({ quality: 'low', game: 'ffa', map: 'depot', bots: 1, name: 'Newbie' })));
+      await q.goto(`http://localhost:${PORT}/`); await q.waitForFunction(() => window.__spud?.state === 'menu');
+      const r = await q.evaluate(async () => {
+        const s = __spud, p = s.player, G = await import('/game.js'), $ = id => document.getElementById(id), names = () => p.guns.map(g => g.name), tile = i => document.querySelector(`[data-inv=g${i}]`); s.startGame(); s.step(2);
+        const before = names(), held = p.guns[p.weapon].name; G.openInv(); tile(1).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })); const tip = $('invTip').innerText.replace(/\s+/g, ' ');
+        tile(1).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); const kept = names();
+        const dt = new DataTransfer(), drag = (el, k) => el.dispatchEvent(new DragEvent(k, { bubbles: true, cancelable: true, dataTransfer: dt }));
+        drag(tile(0), 'dragstart'); drag(tile(1), 'drop'); const after = names(), still = p.guns[p.weapon].name; drag(tile(0), 'dragstart'); drag($('inv'), 'drop'); const out = names();
+        G.closeInv(false); G.respawn(p); const back = names(); s.startGame(); return { before, held, tip, kept, after, still, out, back, next: names(), hidden: $('inv').hidden };
+      }), swapped = [r.before[1], r.before[0], ...r.before.slice(2)];
+      assert.match(r.tip, /Damage .*Fire rate .*Magazine .*Range /, 'hovering a gun shows its numbers'); assert.deepEqual(r.kept, r.before, 'right click drops nothing');
+      assert.deepEqual([r.after, r.out, r.back], [swapped, swapped, swapped], 'a swap sticks, and dragging out drops nothing'); assert.equal(r.still, r.held, 'the gun in your hands stays there');
+      assert.deepEqual(r.next, r.before, 'a new match starts from your loadout'); assert.ok(r.hidden); assert.deepEqual(q.errors, [], 'no page errors'); await q.context().close(); console.log('inventory ok');
+    }
+
     // accounts on (mock Supabase): magic link, balance, spin, buy, sign out
     const b = await page(AP), profile = async () => { await b.waitForFunction(() => window.__spud?.state === 'menu'); await b.click('#me'); }; // the account is on the profile screen
     const signedIn = async () => { await profile(); await b.waitForSelector('#acctIn:not([hidden])'); };

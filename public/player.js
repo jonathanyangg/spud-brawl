@@ -221,7 +221,7 @@ export function initInput() {
   });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas;
-    if (locked) { plWorks = true; if (state === 'paused') setState('playing'); }
+    if (locked) { plWorks = true; if (state === 'paused') setState('playing'); if (invOpen) document.exitPointerLock(); } // caught late: the inventory needs the mouse
     else if (state === 'playing' && !invOpen && player.alive) { setState('paused'); } // dead: the mouse is free for the death screen buttons
   });
   document.addEventListener('pointerlockerror', () => { if (!quietLock && plWorks !== true) plWorks = false; });
