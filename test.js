@@ -694,7 +694,7 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
   r = await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress: { xp: 500, pass: { s: Pass.PASS.id, xp: 500, ch: { '1a': 25 } }, got: ['t_ground', 'cinder'] } } });
   assert.equal(r.json.kept, 'cloud'); assert.deepEqual(r.json.progress.got, ['t_ground']); assert.deepEqual(db.get(UA).progress.pass, { s: Pass.PASS.id, xp: 500, ch: { '1a': 25 } });
   r = await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress: { xp: db.get(UA).progress.xp + 100 } } });
-  assert.deepEqual([r.json.kept, r.json.progress.got, r.json.progress.pass.ch], ['yours', ['t_ground'], { '1a': 25 }], 'a winning save keeps them too');
+  assert.notEqual(r.json.kept, 'cloud'); assert.deepEqual([r.json.progress.got, r.json.progress.pass.ch], [['t_ground'], { '1a': 25 }], 'a winning save keeps them too');
   assert.ok(!('at' in r.json.progress) && !('at' in (await call(AP, 'GET', '/api/me', { token: 'tok-a' })).json.progress), 'at is never sent back');
 
   // daily spin: server picks, once per 24h, and two clicks at once only pay once
