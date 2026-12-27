@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { chrome, glass, iron, rubber } from './dress.js';
 import { plain } from './surfaces.js';
 
-const dice = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export const dice = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 // a smooth line through [x, y] points
 const curve = pts => x => { if (x <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (x <= pts[i][0]) { const [a, p] = pts[i - 1], [b, q] = pts[i], m = (j, k) => (pts[k][1] - pts[j][1]) / (pts[k][0] - pts[j][0]), t = (x - a) / (b - a), d = b - a, s0 = i > 1 ? m(i - 2, i) : m(i - 1, i), s1 = i < pts.length - 1 ? m(i - 1, i + 1) : m(i - 1, i); return p * (1 + 2 * t) * (1 - t) ** 2 + s0 * d * t * (1 - t) ** 2 + q * t * t * (3 - 2 * t) + s1 * d * t * t * (t - 1); } return pts.at(-1)[1]; };
 // rows of points (each [x, y, z]) joined into a skin
@@ -40,7 +40,7 @@ function sheetUV(geo, pick) {
   g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g;
 }
 // two pictures at once: the colour, and how rough it is (0 wet glass .. 1 dust)
-function sheet(w, h, draw) {
+export function sheet(w, h, draw) {
   const mk = () => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }, C = mk(), G = mk(), c = C.getContext('2d'), g = G.getContext('2d');
   const rough = v => `rgb(0,${Math.round(v * 255)},0)`; g.fillStyle = rough(0.4); g.fillRect(0, 0, w, h);
   // one shape on both
@@ -49,13 +49,13 @@ function sheet(w, h, draw) {
   return new THREE.MeshStandardMaterial({ map: tex(C, true), roughnessMap: tex(G, false), roughness: 1, metalness: 0.12, envMapIntensity: 1.15 });
 }
 // a day's weather over a panel: road dirt from the sill up, streaks down, chips and dull patches
-function weather({ c, g, rough }, r, x, y, w, h, k = 1) {
+export function weather({ c, g, rough }, r, x, y, w, h, k = 1) {
   const d = c.createLinearGradient(0, y + h, 0, y + h * 0.45); d.addColorStop(0, `rgba(74,64,50,${0.72 * k})`); d.addColorStop(0.35, `rgba(82,72,58,${0.32 * k})`); d.addColorStop(1, 'rgba(90,80,66,0)'); c.fillStyle = d; c.fillRect(x, y, w, h);
   g.globalAlpha = 0.5; const q = g.createLinearGradient(0, y + h, 0, y + h * 0.5); q.addColorStop(0, rough(0.95)); q.addColorStop(1, 'rgba(0,240,0,0)'); g.fillStyle = q; g.fillRect(x, y, w, h); g.globalAlpha = 1;
   for (let i = 0; i < w * h / 900 * k; i++) { const a = x + r() * w, b = y + h * (1 - r() ** 1.8), s = 1 + r() * 3; c.fillStyle = r() < 0.7 ? `rgba(66,57,44,${r() * 0.35})` : `rgba(225,220,208,${r() * 0.16})`; c.beginPath(); c.arc(a, b, s * (r() < 0.1 ? 2.4 : 1), 0, 7); c.fill(); }
   for (let i = 0; i < w / 14 * k; i++) { const a = x + r() * w, b = y + r() * h * 0.7, L = h * (0.06 + r() * 0.3), s = c.createLinearGradient(0, b, 0, b + L); s.addColorStop(0, `rgba(48,42,34,${0.05 + r() * 0.16})`); s.addColorStop(1, 'rgba(48,42,34,0)'); c.fillStyle = s; c.fillRect(a, b, 1 + r() * 4, L); }
 }
-const seam = (c, pts, dark = 0.7, w = 2.4) => { for (const [o, s] of [[1.6, 'rgba(255,255,255,.2)'], [0, `rgba(8,9,10,${dark})`]]) { c.strokeStyle = s; c.lineWidth = o ? 1.4 : w; c.lineJoin = 'round'; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x + o, y + o) : c.moveTo(x + o, y + o))); c.stroke(); } };
+export const seam = (c, pts, dark = 0.7, w = 2.4) => { for (const [o, s] of [[1.6, 'rgba(255,255,255,.2)'], [0, `rgba(8,9,10,${dark})`]]) { c.strokeStyle = s; c.lineWidth = o ? 1.4 : w; c.lineJoin = 'round'; c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x + o, y + o) : c.moveTo(x + o, y + o))); c.stroke(); } };
 
 // ---------- wheels ----------
 // a tyre and rim facing +z, radius R, w wide, its outer face at z 0. Heavy ones have the bus's deep steel dish and bolts

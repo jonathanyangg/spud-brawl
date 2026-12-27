@@ -120,9 +120,9 @@ export function facade(key, kind, tint = 0xffffff, tile = 13) {
 }
 // a fir: branches in tiers round the trunk, drooping, `h` tall and `rad` wide at the foot
 export function firGeo(h, rad, seed = 3) {
-  const r = dice(seed), P = [], N = [], U = [], I = [], tiers = 9;
+  const r = dice(seed), P = [], N = [], U = [], I = [], tiers = 13;
   for (let t = 0; t < tiers; t++) {
-    const q = t / tiers, y = h * (0.06 + q * 0.86), L = rad * (1 - q) * (0.9 + r() * 0.2) + 0.25, n = 7 - (t >> 1), w = L * 0.42;
+    const q = t / tiers, y = h * (0.06 + q * 0.86), L = rad * (1 - q) * (0.9 + r() * 0.2) + 0.25, n = 9 - (t >> 1), w = L * 0.36;
     for (let i = 0; i < n; i++) {
       const a = (i + r() * 0.5 + (t % 2) / 2) / n * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), o = P.length / 3, d = L * (0.32 + r() * 0.16);
       for (const [x, k] of [[-1, 0], [1, 0], [1, 1], [-1, 1]]) { P.push(c * L * k - s * x * w, y + (k ? -d : h * 0.07), s * L * k + c * x * w); const nx = c * 0.8 - s * x * 0.35, nz = s * 0.8 + c * x * 0.35, l = Math.hypot(nx, 0.7, nz); N.push(nx / l, 0.7 / l, nz / l); U.push((x + 1) / 2, k); }

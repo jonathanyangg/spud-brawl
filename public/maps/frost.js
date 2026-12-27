@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rand, ICE, world, addBox, perimeter, stairs, wall, slab, win, pad, hut } from '../kit.js';
 import { firGeo, needles, plain, surface } from '../surfaces.js';
+import { lyingTank, saddles } from '../scenery.js';
 import { as, dress, floor, frameWood, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
 
 // ---------- Frostbite: a snowed-in mountain outpost round a frozen lake ----------
@@ -29,7 +30,7 @@ export default function frost() {
   const icePlane = (x0, x1, z0, z1) => { mesh(new THREE.PlaneGeometry(x1 - x0, z1 - z0), M.ice, (x0 + x1) / 2, 0.02, (z0 + z1) / 2).rotation.x = -Math.PI / 2; ICE.push([x0, x1, z0, z1]); };
   const tank = (x, z, alongX) => { // collision box; the round tank is what you see
     addBox(x, z, alongX ? 4.4 : 2.4, alongX ? 2.4 : 4.4, 2.4, 0, M.metal).visible = false;
-    const t = mesh(new THREE.CylinderGeometry(1.2, 1.2, 4.4, 14), M.metal, x, 1.2, z); if (alongX) t.rotation.z = Math.PI / 2; else t.rotation.x = Math.PI / 2;
+    lyingTank(x, 1.2, z, 1.19, 4.4, alongX, { color: '#434c40', text: 'FUEL 02', sub: 'ARCTIC DIESEL' }); saddles(x, z, 1.2, 4.4, alongX);
   };
   floor(260, 260, 0, surface('fr_ground', 'snow', { tile: 7, tint: 0xf3f7ff, bump: 0.55 }));
   floor(23.6, 17.6, 0.008, surface('fr_shore', 'gravel', { tile: 2.4, tint: 0xdfe6ee })); floor(12.4, 16.4, 0.008, M.floor, 22, -4);

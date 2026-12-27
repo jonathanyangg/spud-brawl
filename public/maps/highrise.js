@@ -3,6 +3,7 @@ import { rand, world, boxGeo, addBox, perimeter, stairs, wall, slab, win, pad } 
 import { facade, plain, surface } from '../surfaces.js';
 import { as, cable, chrome, deco, dress, floor, frameWood, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
 import { cityBus } from '../traffic.js';
+import { ironStairs, newsstand, payBooth, skip, tram } from '../scenery.js';
 
 // ---------- Highrise: a downtown block. North and south halves mirror each other across z = 0 ----------
 // West lane: a three-level parking garage over the middle, a brick walk-up on each side with a fire escape,
@@ -50,6 +51,7 @@ export default function highrise() {
   wall('x', 2, 9, -0.05, 6, 2.6, M.tram, [[4, 2, 0, 2.2]], 0.3);
   wall('x', 2, 9, 2.35, 6, 2.6, M.tram, [[7, 2, 0, 2.2]], 0.3);
   addBox(2, 1.15, 0.3, 2.4, 2.6, 6, M.tram); addBox(9, 1.15, 0.3, 2.4, 2.6, 6, M.tram); addBox(5.5, 1.15, 7.3, 2.7, 0.2, 8.6, M.tram);
+  tram(2, 9, -0.2, 2.5, 6, 2.6, [[4, 2, 2.2]], [[7, 2, 2.2]]);
 
   // ---- west: the parking garage, x -31.6..-15 by z -10..10: open ground floor, a covered deck at 3, the roof at 6
   slab(-29.2, -15, -10, 10, 3, M.floor);
@@ -57,7 +59,7 @@ export default function highrise() {
   slab(-31.6, -17.6, -10, 10, 6, M.floor);
   for (const [z0, z1] of [[-10, -8.4], [-3.4, 3.4], [8.4, 10]]) slab(-17.6, -15, z0, z1, 6, M.floor);
   wall('z', -10, 10, -15.2, 3, 1, M.band, [[0, 4, 0, 1]]); wall('z', -10, 10, -15.2, 6, 1, M.band, [[0, 5.4, 0, 1]]);
-  addBox(-17, 0, 1.6, 1.6, 2.4, 0, M.kiosk); // pay booth at the entrance
+  addBox(-17, 0, 1.6, 1.6, 2.4, 0, M.kiosk); payBooth(-17, 0, 1.6, 1.6, 2.4); // pay booth at the entrance
   addBox(-29.6, 0, 3, 4, 2.6, 6, M.garage); // lift housing on the roof
 
   // ---- east: the office tower, x 15..28 by z -9..9; stairs zigzag up the east side to the roof
@@ -119,7 +121,7 @@ export default function highrise() {
     addBox(-25.5, Z(16.1), 5, 1.8, 0.3, 2.7, M.floor); addBox(-25.5, Z(15.25), 5, 0.1, 1, 3, M.rail);
     addBox(-24, Z(13.5), 2, 7, 0.25, 5.75, M.plank);
     addBox(-18.8, Z(19), 2.4, 4, 0.3, 2.7, M.iron); addBox(-18.8, Z(26.8), 2.4, 2, 0.3, 5.7, M.iron);
-    up(-18.8, Z(12.2), 0, s, 0, M.iron, 1.6); up(-18.8, Z(21), 0, s, 3, M.iron, 1.6);
+    up(-18.8, Z(12.2), 0, s, 0, M.iron, 1.6); up(-18.8, Z(21), 0, s, 3, M.iron, 1.6); ironStairs(-18.8, Z(12.2), 0, s, 6, 0, 0.5, 0.8, 1.6); ironStairs(-18.8, Z(21), 0, s, 6, 3, 0.5, 0.8, 1.6);
     addBox(-17.65, Z(19), 0.1, 4, 1, 3, M.rail);
     WX(-31.6, -20, 17, 6, 0.9, M.band, [[-24, 2.4, 0, 0.9]]); WX(-31.6, -20, 27, 6, 0.9, M.band); WZ(17.2, 25.6, -20, 6, 0.9, M.band);
     addBox(-28.5, Z(21), 2.4, 2.4, 2.4, 6, M.iron);
@@ -146,9 +148,9 @@ export default function highrise() {
     // the spawn street: a parked bus, a newsstand, a car, barriers in the cross street
     addBox(-5.5, Z(21.5), 9, 2.4, 2.8, 0, M.bus).visible = false;
     { const b = cityBus(); b.position.set(-5.5, 0, Z(21.5)); b.rotation.y = s > 0 ? 0 : Math.PI; world.add(b); }
-    addBox(3, Z(26.5), 2.4, 1.6, 2.4, 0, M.kiosk); deco(3, Z(26.5), 2.5, 1.7, 0.12, 2.36, M.iron); deco(3, Z(25.68), 1.9, 0.04, 0.9, 1.15, M.cream); for (let k = 0; k < 6; k++) deco(3 - 0.75 + k * 0.3, Z(25.66), 0.22, 0.03, 0.3, 1.25 + (k % 2) * 0.38, M.board[k % 2]);
+    addBox(3, Z(26.5), 2.4, 1.6, 2.4, 0, M.kiosk); newsstand(3, Z(26.5), 2.4, 1.6, 2.4, -s);
     car(5, Z(20), false, M.car[s > 0 ? 2 : 3]); car(-3, Z(13), true, M.car[s > 0 ? 1 : 0]);
-    addBox(-9, Z(13.5), 3.5, 0.6, 1, 0, M.barrier); addBox(13.6, Z(12.5), 1.6, 1.2, 1.3, 0, M.kiosk);
+    addBox(-9, Z(13.5), 3.5, 0.6, 1, 0, M.barrier); addBox(13.6, Z(12.5), 1.6, 1.2, 1.3, 0, M.kiosk); skip(13.6, Z(12.5), 1.6, 1.2, 1.3);
     addBox(-1.5, Z(15.8), 3.5, 0.6, 1, 0, M.barrier);
     for (let i = 0; i < 6; i++) addBox(-10.5, Z(11 + i * 1.1), 3, 0.5, 0.02, 0, M.paint, false); // crosswalk
 

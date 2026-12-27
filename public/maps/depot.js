@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rand, boxGeo, world, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
 import { facade, plain, surface } from '../surfaces.js';
 import { as, bogie, cable, chrome, deco, dress, floor, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
+import { lyingTank, wagonSide } from '../scenery.js';
 
 // ---------- Depot: a rail yard (north = -z) ----------
 // West: container yard. Double stacks along x = -19 are joined by catwalks into an upper lane (5.2 m) that runs
@@ -37,12 +38,12 @@ export default function depot() {
   for (const x of [-0.75, 0.75]) addBox(x, 0, 0.12, 63, 0.1, 0, M.metal, false);
   for (let z = -30; z <= 30; z += 1.5) addBox(0, z, 2.4, 0.3, 0.06, 0, M.trim, false);
   for (const z of [-31, 31]) addBox(0, z, 3, 0.8, 1.2, 0, M.buffer); // buffer stops
-  [[-21, 0x8f3a2a], [-8.5, 0x2f5f8f], [8.5, 0x4c7a3a], [21, 0x8f3a2a]].forEach(([z, color]) => {
+  [[-21, 0x8f3a2a], [-8.5, 0x2f5f8f], [8.5, 0x4c7a3a], [21, 0x8f3a2a]].forEach(([z, color], n) => {
     const m = tag(ribs('car' + color, color), 'wall', { frame: M.frame });
     for (const x of [-1.6, 1.6]) wall('z', z - 5, z + 5, x, 0, 3, m, [[z, 2.2, 0, 2.4]], 0.3);
     addBox(0, z - 4.9, 2.9, 0.2, 3, 0, m); addBox(0, z + 4.9, 2.9, 0.2, 3, 0, m);
     addBox(0, z, 3.5, 10.2, 0.3, 3, m);
-    for (const s of [-1, 1]) { for (const k of [-3.3, 3.3]) bogie(s * 1.76, z + k, s); deco(s * 1.79, z, 0.05, 10, 0.14, 0.95, M.frame); deco(s * 1.8, z, 0.06, 7.4, 0.07, 2.52, M.frame); deco(s * 1.81, z + s * 1.75, 0.045, 1.2, 2.2, 0.2, m); for (const k of [-4.9, 4.9]) deco(s * 1.78, z + k, 0.05, 0.1, 2.9, 0.1, M.frame); deco(s * 1.79, z - 3.1, 0.02, 1.3, 0.5, 1.7, M.white); }
+    for (const s of [-1, 1]) { for (const k of [-3.3, 3.3]) bogie(s * 1.76, z + k, s); deco(s * 1.79, z, 0.05, 10, 0.14, 0.95, M.frame); deco(s * 1.8, z, 0.06, 7.4, 0.07, 2.52, M.frame); deco(s * 1.81, z + s * 1.75, 0.045, 1.2, 2.2, 0.2, m); for (const k of [-4.9, 4.9]) deco(s * 1.78, z + k, 0.05, 0.1, 2.9, 0.1, M.frame); wagonSide(color, z - 5, z + 5, s * 1.762, s, 0, 3, [[z, 2.2, 2.4]], n); }
     for (let k = -4.5; k <= 4.6; k += 1.5) deco(0, z + k, 3.44, 0.07, 0.03, 3.3, M.frame);
   });
   pad(4.5, -8.5, 0, -8.5, 3.3); pad(4.5, 21, 0, 21, 3.3);
@@ -107,9 +108,7 @@ export default function depot() {
   // ===== east yard between the train and the warehouse: a tank car on a siding, barriers =====
   for (const x of [6.75, 8.25]) addBox(x, -3, 0.12, 34, 0.1, 0, M.metal, false);
   addBox(7.5, 8.5, 2.6, 9, 3, 0, M.tank).visible = false; // collider; the visible tank is a cylinder
-  const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.3, 1.3, 9, 16), M.tank); tank.rotation.x = Math.PI / 2; tank.position.set(7.5, 1.7, 8.5); tank.castShadow = true; world.add(tank);
-  for (const s of [-1, 1]) { const e = put(new THREE.SphereGeometry(1.3, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M.tank, 7.5, 1.7, 8.5 + s * 4.3, 1, 0.16, 1); e.rotation.x = s * Math.PI / 2; for (const k of [-1, 1]) bogie(7.5 + k * 1.02, 8.5 + s * 2.9, k); }
-  for (const z of [5.2, 8.5, 11.8]) { const h = put(new THREE.CylinderGeometry(1.33, 1.33, 0.1, 18), M.frame, 7.5, 1.7, z); h.rotation.x = Math.PI / 2; } deco(7.5, 8.5, 2.5, 8.9, 0.18, 0.62, M.frame); put(new THREE.CylinderGeometry(0.34, 0.34, 0.16, 14), M.frame, 7.5, 2.98, 8.5);
+  lyingTank(7.5, 1.7, 8.5, 1.3, 9, false); for (const s of [-1, 1]) for (const k of [-1, 1]) bogie(7.5 + k * 1.02, 8.5 + s * 2.9, k); deco(7.5, 8.5, 2.5, 8.9, 0.18, 0.62, M.frame);
   for (const s of [-1, 1]) { deco(6.17, 8.5 + s * 0.2, 0.03, 0.03, 2.3, 0.7, chrome()); } for (let y = 0.9; y < 2.9; y += 0.3) deco(6.17, 8.5, 0.03, 0.4, 0.03, y, chrome());
   for (const [x, z, w, d] of [[6, -14, 4, 0.6], [4.5, -4, 0.6, 2.5], [10, 4, 0.6, 3], [-12, -8, 0.6, 3], [-14, 16, 4, 0.6], [6, 15.5, 4, 0.6], [-13, -26, 4, 0.6], [5, -30, 0.6, 3]]) addBox(x, z, w, d, 1, 0, M.barrier);
   crate(10.5, -16, 0, 1.6); crate(4, 26, 0, 1.6); crate(-4, 24, 0, 1.4); crate(-10, 27, 0, 1.6);

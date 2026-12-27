@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rand, boxGeo, world, addBox, perimeter, stairs, wall, slab, pad, hut, tower, win } from '../kit.js';
 import { frond, palmGeo, plain, surface } from '../surfaces.js';
+import { awning } from '../scenery.js';
 import { as, deco, dress, floor, iron, put, tag, wallLamp } from '../dress.js';
 
 // ---------- Dunes: a canyon town split into three canyons by two rock ridges ----------
@@ -28,15 +29,12 @@ export default function dunes() {
 
   const door = (c, w = 2.4, top = 2.8) => [c, w, 0, top];
   const open = (c, w = 2.6) => [c, w, 0, 9]; // full-height gap in a parapet
-  const sheet = (x, z, w, d, y, m, rx = 0, rz = 0) => {
-    const a = new THREE.Mesh(boxGeo, m); a.scale.set(w, 0.08, d); a.position.set(x, y, z); a.rotation.set(rx, 0, rz); a.castShadow = a.receiveShadow = true; world.add(a);
-  };
   // a market stall: a counter (cover) under an awning on two posts
   const stall = (x, z, alongX, m) => {
     as(addBox(x, z, alongX ? 3.2 : 1, alongX ? 1 : 3.2, 1.1, 0, M.wood), 'crate');
     for (const [u, q] of [[-1.05, 0xb0702c], [-0.1, 0x7c3a22], [0.85, 0xa8963c]]) { const px = x + (alongX ? u : 0), pz = z + (alongX ? 0 : u); put(new THREE.CylinderGeometry(0.3, 0.22, 0.14, 12), M.dark, px, 1.17, pz); put(new THREE.SphereGeometry(0.27, 10, 6), plain('du_heap' + q, { color: q, roughness: 0.95 }), px, 1.2, pz, 1, 0.55, 1); } // baskets of spices
     for (const s of [-1, 1]) deco(x + (alongX ? s * 1.7 : 0), z + (alongX ? 0 : s * 1.7), 0.15, 0.15, 2.7, 0, M.dark);
-    sheet(x, z, alongX ? 3.8 : 2.6, alongX ? 2.6 : 3.8, 2.7, m, alongX ? 0.12 : 0, alongX ? 0 : 0.12);
+    awning(x, 2.72, z, alongX ? 3.8 : 2.6, alongX ? 2.6 : 3.8, m.color.getHex(), alongX ? 0.12 : 0, alongX ? 0 : 0.12);
   };
   // roof beams poking out of a mud wall
   const vigas = (axis, a, b, c, y, s) => {
@@ -134,7 +132,7 @@ export default function dunes() {
   vigas('z', -32, -21, -5, 3.5, 1); vigas('z', -32, -21, 5, 3.5, -1);
   crate(-7, -30.2, 0, 1.4); crate(9.5, -30, 0, 1.6); crate(7, -24, 0, 1.2); crate(-7, -30.2, 4, 1.2);
   stall(-3.4, -30.2, false, M.cloth); stall(3.4, -22.8, false, M.cloth2);
-  sheet(0, -29.6, 9.4, 1.8, 3.1, M.cloth3); sheet(0, -22.4, 9.4, 1.8, 3.1, M.cloth); // awnings strung across the street
+  awning(0, 3.1, -29.6, 9.4, 1.8, 0xb98a35); awning(0, 3.1, -22.4, 9.4, 1.8, 0x8f3626); // awnings strung across the street
   // the market square in front: a well and stalls
   addBox(0, -16, 2.2, 2.2, 0.9, 0, M.stone);
   for (const x of [-0.95, 0.95]) deco(x, -16, 0.15, 0.15, 2.3, 0.9, M.beam);
@@ -211,7 +209,7 @@ export default function dunes() {
   crate(20, -29, 0, 1.6); crate(26, -29.5, 0, 1.4);
   // the bazaar lane, and a ruined granary in the corner
   stall(20.5, 9.5, true, M.cloth); stall(26.5, 9.5, true, M.cloth2); stall(20.5, 18.5, true, M.cloth3); stall(26.5, 18.5, true, M.cloth);
-  sheet(23.5, 14, 10, 3, 3.2, M.cloth2);
+  awning(23.5, 3.2, 14, 10, 3, 0x2d6a75);
   addBox(30.8, 14, 0.6, 3, 1.4, 0, M.mud);
   hut(28.4, 28.6, 6.4, 6, 2.6, M.mud2, 'nw');
   crate(29.5, 30, 0, 1.4); crate(20.5, 30, 0, 1.6);
