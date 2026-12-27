@@ -14,6 +14,7 @@ import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute } from './aud
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
 import { applyLook } from './skins.js';
+import { killerPlate, passEvent, passOver } from './passview.js';
 import { drawFront, frontState, frontUp, profileChanged } from './front.js';
 import { boards, initAccount, postScore, progressSaved, startRun } from './account.js';
 import { $, V3, clamp, rand } from './util.js';
@@ -772,6 +773,7 @@ function kill(t, src, wname, head) {
     deathPos.copy(camera.position); killer = self ? null : src; t.diedAt = now; KS.lastKiller = self ? null : src;
     $('deathBy').textContent = wname === 'Storm' ? 'The storm got you' : own ? `Killed by your own ${wname === 'RPG' ? 'rocket' : wname.toLowerCase()}` : 'Killed by ' + src.name;
     $('deathHow').textContent = wname === 'Storm' ? 'Stay inside the circle.' : own ? 'Aim it a little further away.' : wname + (head ? ' \u00b7 headshot' : '');
+    killerPlate(self ? null : src);
     if (own && by) $('deathHow').textContent += ` ${by.name} gets the kill.`;
     if (down) { // finished off, or bled out, while down
       const fin = src && src !== t;
@@ -1310,6 +1312,7 @@ export function openChest(i, by, fromNet) {
   if (!c || c.open || c.falling) return;
   c.open = true; c.beam.visible = false; c.trims.forEach(m => { m.material = chestSpent; });
   if (state === 'playing') sfx.chest(by === player ? 1 : distVol(c.mesh.position));
+  if (by === player && !fromNet) passEvent({ t: 'chest' });
   const loot = chestLoot(i);
   loot.forEach((it, k) => { const [x, y, z] = spillSpot(c.x, c.y, c.z, 0, 1, c.rot + (k - (loot.length - 1) / 2) * 0.75, 1.3); addItem('c' + i + ':' + k, it, x, y, z, c.x, c.z); });
   if (!fromNet && mode === 'online') netEvent('c', i);
@@ -1708,7 +1711,7 @@ export function showOverXp() {
   fillLevelBar('overBar');
   const ul = $('overUnlocks'); ul.textContent = '';
   for (const u of run.unlocks) { const li = document.createElement('li'); li.textContent = u; ul.append(li); }
-  ul.hidden = !run.unlocks.length;
+  ul.hidden = !run.unlocks.length; passOver();
 }
 export function toMenu() {
   leaveRoom(); mode = 'bots'; game = 'ffa'; stopAim(); fx.flash = 0; updateNetStatus();

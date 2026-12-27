@@ -14,6 +14,7 @@ import { ST, drawStage, onScreen, setMen, shot, turn } from './stage.js';
 import { loadoutChanged } from './hud.js';
 import { cleanRoom, net, netSend } from './netsync.js';
 import { $, clamp } from './util.js';
+import { passScreen, passUnlock, plateFor, toClaim, turnWorn, wornRows } from './passview.js';
 import { currentMap, mapFor, MAPS } from './world.js';
 import { copyInvite, freshCode, GAME_HELP, joinCode, lobbyGroups, lobbyStatus, renderLobbyUI, roomInfo, roomList } from './menu.js';
 import { actionFor, applyQuality, binds, cfg, game, maxTeams, player, prog, saveSettings, settings, squadsOn, startGame, state, teamsOn, toMenu } from './game.js';
@@ -26,10 +27,10 @@ const last = {};
 
 // ---------- pieces ----------
 const key = k => `<span class="key">${k}</span>`, dot = '<i class="dot"></i>', ARROWS = '&#9666; &#9656;';
-const TABS = [['play', 'Play'], ['guns', 'Guns'], ['op', 'Operator'], ['set', 'Settings']], tabs = () => (over ? TABS.slice(1) : TABS);
+const TABS = [['play', 'Play'], ['guns', 'Guns'], ['op', 'Operator'], ['pass', 'Battle Pass'], ['set', 'Settings']], tabs = () => (over ? TABS.slice(1) : TABS);
 function head(title, list = tabs(), on = scr) {
   const li = P.levelInfo(prog.xp);
-  return `<div id="hd"><h1>${title}</h1><div id="tabs">${key('Q')}${list.map(([k, n]) => `<button type="button" id="tab-${k}" data-t="${k}" class="${k === on ? 'on' : ''}">${n}${k === 'guns' && prog.fresh ? `<b class="new">${prog.fresh} new</b>` : ''}</button>`).join('')}<span class="key r">E</span></div>
+  return `<div id="hd"><h1>${title}</h1><div id="tabs">${key('Q')}${list.map(([k, n]) => `<button type="button" id="tab-${k}" data-t="${k}" class="${k === on ? 'on' : ''}">${n}${k === 'guns' && prog.fresh ? `<b class="new">${prog.fresh} new</b>` : ''}${k === 'pass' && toClaim() ? `<b class="new" aria-label="${toClaim()} to claim">${toClaim()}</b>` : ''}</button>`).join('')}<span class="key r">E</span></div>
     ${shop.on ? `<button type="button" id="purse" data-t="me">${shop.coins.toLocaleString()} coins${shop.spin ? '<b class="new">Free spin</b>' : ''}</button>` : ''}<button type="button" id="me" data-t="me" aria-label="Your profile, level ${li.level}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 12l9-7 9 7M3 19l9-7 9 7"/></svg><b>${li.level}</b><span><i>${esc(settings.name)}</i><u><em style="width:${li.need ? 100 * li.into / li.need : 100}%"></em></u></span></button></div>`;
 }
 const foot = (keys, tip = '') => `<div id="ft">${keys.map(([a, b, c]) => `<button type="button" data-k="${c || ''}" tabindex="-1">${key(a)}${b}</button>`).join('')}${tip ? `<span class="tip">${tip}</span>` : ''}</div>`;
@@ -161,7 +162,7 @@ V.lobby = {
     const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, n = 1 + net.remotes.size, e = pick && net.remotes.get(pick);
     return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${n} player${n > 1 ? 's' : ''}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${rows(S, can)}
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
-      <div class="lh" id="lobbyMsg"></div><div class="seats">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(q.color)}"><b><span>${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready'}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
+      <div class="lh" id="lobbyMsg"></div><div class="seats">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(q.color)}">${plateFor(q)}<b><span>${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready'}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`
       + foot([['Enter', 'Select', 'Enter'], ...(can ? [[ARROWS, 'Change']] : [])], ld ? 'You lead this room. Pick a player to hand over the lead or kick them' : 'The leader picks the game and map');
   },
@@ -181,7 +182,7 @@ V.lobby = {
 export function lobbyChanged(groups) {
   if (!up || state !== 'lobby') return;
   const next = groups.flatMap(g => g.list.map(e => ({ e, t: g.t })));
-  const k = JSON.stringify([net.host === net.myPeer, net.host, net.ready, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.ready, e.lv, t])]);
+  const k = JSON.stringify([net.host === net.myPeer, net.host, net.ready, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.ready, e.lv, e.worn, t])]);
   if (k !== lobKey) { lobKey = k; line = next; lineUp(); if (sub === 'pl' && !net.remotes.has(pick)) sub = pick = null; if (scr === 'lobby') draw(foc); } else if (scr === 'lobby') V.lobby.msg();
 }
 // where everyone stands: one row of up to six, the rest behind them in the gaps
@@ -251,7 +252,7 @@ const TURN = { sup: [-0.55, 0.1, 1.1], laser: [2.8, 0.1, 1.3], ext: [0.3, -0.12,
 const G = () => prog.loadout[slot] ?? prog.loadout[0], partOf = id => (/^p\d$/.test(id) ? prog.perks[+id[1]] : id), fitted = o => (PERK[o] ? prog.perks.includes(o) : prog.att[G()].includes(o));
 const open_ = o => (PERK[o] ? P.perkUnlocked(prog, PERK[o].slot, o) : P.attachUnlocked(prog, o)), lvOf = o => (PERK[o] ? PERK[o].lv : ATT[o].level), fit = (a, k) => (a.includes(k) ? a : [...a.slice(-(P.MAX_ATTACH - 1)), k]);
 const plates = () => PLATES.filter(p => !(WEAPONS[G()].noAtt && ATT[p[0]]) && !(G() === 5 && p[0][0] === 'p'));
-const camos = () => [...P.CAMOS.map(c => c[0]), ...(shop.on ? P.premiumOf('camo') : P.premiumOf('camo').filter(id => prog.owned.includes(id)))];
+const camos = () => [...P.CAMOS.map(c => c[0]), ...(shop.on ? P.premiumOf('camo') : P.premiumOf('camo').filter(id => prog.owned.includes(id))), ...P.passGot(prog, 'camo')];
 // a shop look you don't own yet: its price, or that only the spin gives it
 const price = id => (P.PREMIUM[id] && !prog.owned.includes(id) ? P.PREMIUM[id].price : null), priceText = n => (n ? `${n.toLocaleString()} coins` : 'Daily spin only');
 let spot = null; // the part a callout line points at
@@ -297,7 +298,7 @@ async function buyEnter(id, wear, back) {
 let sayT = 0; function say(t) { const e = $('say'); e.textContent = t; e.classList.add('show'); clearTimeout(sayT); sayT = setTimeout(() => e.classList.remove('show'), 2600); }
 // the one turnable model, shared by Guns and Gunsmith
 function stage(o) {
-  if (scr !== 'guns' && scr !== 'smith') return;
+  if (scr !== 'guns' && scr !== 'smith' && scr !== 'pass') return;
   const g = o.gun ?? G(), full = { gun: g, nade: o.nade || null, camo: o.camo || prog.camo[g], att: attOf(g), perks: [...perksOn(g)] };
   if (!view) { view = gunView($('stage'), { ...full, yaw: REST[0], pitch: REST[1], accent: 0x1b5480, rim: 0x6f93ab }); view.onDraw(callout); } else view.set(full);
 }
@@ -324,8 +325,8 @@ function callout() {
 }
 
 // ---------- Operator: your uniform ----------
-const uniforms = () => [...P.UNIFORMS.map(u => u[0]), ...P.EVENT_LOOKS.map(e => e[0]).filter(id => P.uniformUnlocked(prog, id) || (id === EVENT.look && eventOn())), ...P.premiumOf('uniform').filter(id => shop.on || prog.owned.includes(id))];
-const unlockOf = id => { const u = P.UNIFORMS.find(q => q[0] === id), e = P.EVENT_LOOKS.find(q => q[0] === id); return u ? `Level ${u[1]}` : e ? e[1] : priceText(P.PREMIUM[id].price); };
+const uniforms = () => [...P.UNIFORMS.map(u => u[0]), ...P.EVENT_LOOKS.map(e => e[0]).filter(id => P.uniformUnlocked(prog, id) || (id === EVENT.look && eventOn())), ...P.premiumOf('uniform').filter(id => shop.on || prog.owned.includes(id)), ...P.passGot(prog, 'uniform')];
+const unlockOf = id => { const u = P.UNIFORMS.find(q => q[0] === id), e = P.EVENT_LOOKS.find(q => q[0] === id); return u ? `Level ${u[1]}` : e ? e[1] : P.passLooks('uniform').includes(id) ? passUnlock(id) : priceText(P.PREMIUM[id].price); };
 let look = null; // the uniform being looked at
 V.op = {
   html: () => head('Operator') + `<div class="col tight uni">${uniforms().map(id => { const ok = P.uniformUnlocked(prog, id); return `<button type="button" class="row ${ok ? '' : 'off'}" data-f="u_${id}" data-key="${id}" aria-pressed="${prog.uniform === id}"><span class="l">${chip(id)}<span class="n">${P.LOOKS[id].name}</span>${prog.uniform === id ? dot : ok ? '' : P.EVENT_LOOKS.some(e => e[0] === id) ? lock('Event') : lock(unlockOf(id))}</span></button>`; }).join('')}</div><div class="opi" id="opi"></div>${turnHint()}${sub === 'buy' ? buyBox(pick) : ''}` + foot([BACK, ['Enter', 'Wear', 'Enter'], [ARROWS, 'Turn']], 'Your uniform is what other players see'),
@@ -334,6 +335,10 @@ V.op = {
   focus(id) { if (id.startsWith('b_')) return; const k = look = id.slice(2), ok = P.uniformUnlocked(prog, k); $('opi').innerHTML = `<h2>${P.LOOKS[k].name}</h2>${kv([['Unlock', unlockOf(k)], ['Status', prog.uniform === k ? '<em>Wearing</em>' : ok ? 'Ready to wear' : price(k) ? 'For sale' : 'Locked'], ['Matches', prog.matches], ['Won', prog.wins]])}`; },
   enter(id) { const k = id.slice(2); if (id.startsWith('b_')) return buyEnter(id, u => { prog.uniform = u; }, 'u_'); if (P.uniformUnlocked(prog, k)) { prog.uniform = k; changed(); return draw(id); } if (price(k)) { pick = k; open('buy', 'b_yes'); } },
 };
+
+// ---------- Battle Pass (passview.js) ----------
+V.pass = passScreen({ head, foot, row, kv: l => kv(l), val, dot, BACK, ARROWS, draw: id => draw(id), focus: id => focus(id), shots: () => shots(), changed, say,
+  bench: (camo, gun) => { const had = view && view.state.camo === camo; stage({ gun, camo }); if (!had) view.turnTo(...REST); } });
 
 // ---------- Settings ----------
 const ONOFF = [[true, 'On'], [false, 'Off']], pct = v => Math.round(v * 100) + '%';
@@ -375,8 +380,8 @@ function finishRebind(c) {
 
 // ---------- your profile: callsign, account, record ----------
 V.me = {
-  html() { const best = prog.wk.indexOf(Math.max(...prog.wk)), n = prog.wk.reduce((a, b) => a + b, 0), li = P.levelInfo(prog.xp); return head('Profile') + `<div class="opi rec"><h2>Level ${li.level}</h2>${kv([['Next level', li.need ? `${li.into} / ${li.need} XP` : 'Top level'], ['Matches', prog.matches], ['Won', prog.wins], ['Kills', n], ['Headshots', prog.wh.reduce((a, b) => a + b, 0)], ['Best gun', n ? WEAPONS[best].name : 'None yet']])}</div>` + foot([BACK]); },
-  first: null, enter() {}, turn: () => false,
+  html() { const best = prog.wk.indexOf(Math.max(...prog.wk)), n = prog.wk.reduce((a, b) => a + b, 0), li = P.levelInfo(prog.xp); return head('Profile') + `<div class="opi rec">${wornRows(row, cyc)}<h2>Level ${li.level}</h2>${kv([['Next level', li.need ? `${li.into} / ${li.need} XP` : 'Top level'], ['Matches', prog.matches], ['Won', prog.wins], ['Kills', n], ['Headshots', prog.wh.reduce((a, b) => a + b, 0)], ['Best gun', n ? WEAPONS[best].name : 'None yet']])}</div>` + foot([BACK]); },
+  first: null, enter(id) { this.turn(id, 1); }, turn(id, d) { if (!turnWorn(id, d)) return false; changed(); draw(id); return true; },
 };
 
 // ---------- moving about ----------
@@ -399,10 +404,11 @@ function open(s, id) { sub = s; buyMsg = ''; draw(id); if (s === 'find') roomLis
 export function go(s, id) {
   if (s === 'play' && state === 'lobby') s = 'lobby'; const was = scr; scr = s; sub = pick = null; look = null; rebinding = null;
   if ((s === 'guns' || s === 'smith') && up) { if (prog.fresh && s === 'guns') { prog.fresh = 0; changed(); } root.dataset.s = s; stage({}); view.turnTo(...REST); }
-  if (s === 'op') { ST.yaw = 0; ST.spin = 0; }
+  if (s === 'op' || s === 'pass') { ST.yaw = 0; ST.spin = 0; }
   draw(id || (s !== 'smith' && s !== 'set' ? last[s] : null)); if (!calm && was !== s && up) ui.animate([{ opacity: 0 }, { opacity: 1 }], 150);
 }
 function back() {
+  if (V[scr].back?.()) return;
   if (sub) { const s = sub, p = pick; sub = pick = null; return draw(s === 'pick' ? 's_' + slot : s === 'pl' ? 'seat_' + p : s === 'buy' ? (scr === 'op' ? 'u_' : 'c_') + p : s); }
   if (scr === 'smith') return go('guns', 's_' + slot); if (scr === 'create') return go('play', 'new'); if (over) return closeFront(); if (scr === 'lobby') return focus('leave'); if (scr !== 'play') go('play');
 }
@@ -448,7 +454,9 @@ function shots(snap) {
     if (!lobShot) lineUp();
     setMen(line.map(({ e, x, z }) => (e === player ? { ...own, own: false, color: e.color, x, z, turn: 0.32 - x * 0.12 } : { id: e.peer, uniform: P.LOOKS[e.sk] ? e.sk : 'olive', camo: P.LOOKS[e.cm] ? e.cm : 'factory', gun: WEAPONS[e.weapon] ? e.weapon : 3, color: e.color, x, z, turn: 0.32 - x * 0.12 }))); shot(lobShot, snap); return;
   }
-  setMen([{ ...own, turn: scr === 'op' ? 0.4 : 0.5 }]); const wide = innerWidth / innerHeight;
+  const wide = innerWidth / innerHeight;
+  if (scr === 'pass') { const u = V.pass.uniform; setMen(u ? [{ ...own, own: true, uniform: u, turn: 0.4 }] : []); return shot({ fov: 29.5, pos: [0, 1.05, 6.7], at: [0, 0.94, 0], ox: 0, oy: -0.1 }, snap); }
+  setMen([{ ...own, turn: scr === 'op' ? 0.4 : 0.5 }]);
   if (scr === 'op') shot({ fov: 29.5, pos: [0, 1.05, 5.2], at: [0, 0.94, 0], ox: 0.02 * wide, oy: -0.04 }, snap);
   else shot({ fov: 25.5, pos: [0, 1.5, 2.5], at: [0, 1.4, 0], ox: scr === 'play' && !sub ? 0.16 : scr === 'play' || scr === 'create' ? 0.36 : 0.5, oy: 0.02 }, snap);
 }
@@ -480,7 +488,7 @@ export function initFront() {
   let swallow = false; document.addEventListener('mousedown', e => { swallow = false; if (!rebinding) return; e.preventDefault(); e.stopImmediatePropagation(); swallow = true; finishRebind('Mouse' + e.button); }, true);
   document.addEventListener('click', e => { if (swallow) { swallow = false; e.preventDefault(); e.stopImmediatePropagation(); } }, true);
   document.addEventListener('keydown', onKey); ui.addEventListener('click', onClick); root.addEventListener('contextmenu', e => e.preventDefault());
-  ui.addEventListener('pointerover', e => { if (e.pointerType === 'touch' || rebinding || sliding || document.activeElement?.tagName === 'INPUT') return; const f = e.target.closest('[data-f]'); if (!f || f.dataset.f === foc || f.dataset.f.startsWith('cat_') || !reach().includes(f)) return; focus(f.dataset.f); });
+  ui.addEventListener('pointerover', e => { if (e.pointerType === 'touch' || rebinding || sliding || document.activeElement?.tagName === 'INPUT') return; const f = e.target.closest('[data-f]'); if (!f || f.dataset.f === foc || f.dataset.f.startsWith('cat_') || 'still' in f.dataset || !reach().includes(f)) return; focus(f.dataset.f); });
   ui.addEventListener('pointerdown', e => { const s = e.target.closest('[data-sl]'); if (s) { sliding = s.dataset.sl; focus(sliding); slide(e); } }); addEventListener('pointermove', e => { if (sliding) slide(e); }); addEventListener('pointerup', () => { sliding = null; });
   // drag anywhere clear of the menus to turn your soldier
   let drag = null; const T = $('turner'); T.addEventListener('pointerdown', e => { drag = [e.clientX, e.timeStamp]; ST.spin = 0; T.setPointerCapture(e.pointerId); });

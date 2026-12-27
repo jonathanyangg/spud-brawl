@@ -228,7 +228,7 @@ function flagChanged(f, prev) {
   if (state !== 'playing') return;
   const me = player.team | 0;
   if (f.own === me) {
-    if (player.alive && inZone(player, f)) { sfx.kill(); const r = gainXP(150, {}); medal(`Captured ${f.name}`, 150, 'cap'); void r; }
+    if (player.alive && inZone(player, f)) { sfx.kill(); gainXP(150, { cap: true }); medal(`Captured ${f.name}`, 150, 'cap'); }
     else toast('We took <em></em>', f.name, false);
   } else if (f.own >= 0) { sfx.hurt(); toast('We lost <em></em>', f.name, false); }
   else if (prev === me) toast('<em></em> is being taken', f.name, false);

@@ -3,6 +3,7 @@ import { sfx } from '../audio.js';
 import { navPoint, stairWaypoint } from '../bots.js';
 import { JUMP, R, WNAMES } from '../config.js';
 import { awardKill, buildTable, gainXP, toast, updateScoreTop } from '../hud.js';
+import { passEvent } from '../passview.js';
 import { net, netEvent, num, r2 } from '../netsync.js';
 import * as P from '../progress.js';
 import { $, clamp, rand, V3 } from '../util.js';
@@ -56,7 +57,7 @@ export function zombieDied(z, src, wname, head) {
 // every client, when a new wave starts: the downed get back up
 function onWave(w) {
   if (state !== 'playing' && state !== 'paused') return;
-  toast('Wave <em></em>', String(w), false); sfx.kill();
+  toast('Wave <em></em>', String(w), false); sfx.kill(); if (player.kills > 0) passEvent({ t: 'wave', n: w }); // not for walking in on someone else's late wave
   if (!player.alive) { respawn(player); $('death').hidden = true; refreshVM(); relockAfterDeath(); }
 }
 // a free spot at least 12 m from every living player

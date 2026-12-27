@@ -5,6 +5,7 @@ import { LIMIT, MAPS, currentMap, mapFor } from './world.js';
 import { sfx, sfxReload, sfxShot } from './audio.js';
 import { joinRoom } from './net.js';
 import * as P from './progress.js';
+import { ITEMS } from './pass.js';
 import { applyLook } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
@@ -37,8 +38,11 @@ export const r2 = v => Math.round(v * 100) / 100;
 export const num = v => (Number.isFinite(+v) ? +v : 0);
 export const cleanName = v => String(v || '').replace(/[\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁯]/g, '').trim().slice(0, 16);
 // shop looks are valid too, so friends see what you bought (bots never wear them: randomLook uses the free lists)
-const cleanUniform = v => (UNIFORM_IDS.includes(v) || P.premiumOf('uniform').includes(v) || P.EVENT_LOOKS.some(([e]) => e === v) ? v : 'olive');
-const cleanCamo = v => (CAMO_IDS.includes(v) || P.premiumOf('camo').includes(v) ? v : 'factory');
+const cleanUniform = v => (UNIFORM_IDS.includes(v) || P.premiumOf('uniform').includes(v) || P.EVENT_LOOKS.some(([e]) => e === v) || cleanItem(v, 'uniform') ? v : 'olive');
+const cleanCamo = v => (CAMO_IDS.includes(v) || P.premiumOf('camo').includes(v) || cleanItem(v, 'camo') ? v : 'factory');
+// the title, emblem and card beside their name (tt, em, cd): only ones that exist, or nothing (as from an older game)
+const cleanItem = (v, k) => (typeof v === 'string' && Object.hasOwn(ITEMS, v) && ITEMS[v].kind === k ? v : null);
+const cleanWorn = s => ({ title: cleanItem(s.tt, 'title'), emblem: cleanItem(s.em, 'emblem'), card: cleanItem(s.cd, 'card') });
 const cleanLevel = v => clamp(Math.floor(num(v)), 1, P.MAX_LEVEL);
 export const cleanRoom = v => String(v || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20) || 'brawl';
 
@@ -56,6 +60,7 @@ export function netSend(force) {
     a: state === 'playing' && p.alive ? 1 : 0, dd: p.alive ? 0 : 1, hp: Math.ceil(p.hp), k: p.kills, d: p.deaths, ev: net.ev,
     cr: r2(p.crouch), sl: r2(p.slideK), tm: p.team, dr: p.drop ? DROP_ST.indexOf(p.drop.stage) : 0,
     bt: botHost() ? botState() : undefined, sto: botHost() && oneLife() ? stormState() : undefined, tsc: botHost() && teamsOn() ? teamScore() : undefined,
+    tt: prog.title || undefined, em: prog.emblem || undefined, cd: prog.card || undefined,
     sk: prog.uniform, cm: prog.camo[p.guns[p.weapon].id], lv: P.level(prog), su: p.guns[p.weapon].sup ? 1 : 0, lb: state === 'lobby' ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
     vh: p.vehicle && p.alive ? vehicleState(p.vehicle) : undefined, rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
     kn: p.knock && p.alive ? Math.max(1, Math.ceil(p.knock.hp)) : undefined, rv: p.rev && p.alive ? [idOf(p.rev.who), r2(revProg(p))] : undefined,
@@ -142,6 +147,7 @@ export function applyRemote(id, s, seat) {
   r.knock = up && num(s.kn) > 0 ? { hp: clamp(num(s.kn), 0, 100) } : null;
   r.healT = up && Array.isArray(s.hl) ? HEAL_KEYS[s.hl[0] | 0] || null : null; r.healP = Array.isArray(s.hl) ? clamp(num(s.hl[1]), 0, 1) : 0;
   r.revId = up && Array.isArray(s.rv) && typeof s.rv[0] === 'string' ? s.rv[0].slice(0, 16) : null; r.revP = Array.isArray(s.rv) ? clamp(num(s.rv[1]), 0, 1) : 0;
+  r.worn = cleanWorn(s);
   // their look: gun camo follows the weapon in hand; the tag shows their level
   const sk = cleanUniform(s.sk), cm = cleanCamo(s.cm), lv = cleanLevel(s.lv);
   if (sk !== r.sk) { r.sk = sk; applyLook(r.mesh.userData.uniM, sk); }

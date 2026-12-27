@@ -15,6 +15,7 @@ import {
   spec, squadmates, settings, squadsOn, state, storm, stormText, teamScore, teamsOn, versus, zLeft, zoomed
 } from './game.js';
 import { net } from './netsync.js';
+import { markFor, passGain, resetPassRun } from './passview.js';
 import { Q } from './quality.js';
 import { clearPings, drawPings, mapCursorHome } from './ping.js';
 import { VEH, nearVehicle } from './vehicles.js';
@@ -71,7 +72,8 @@ export function buildTable(tbl) {
   sorted().forEach((e, i) => {
     const tr = document.createElement('tr'); if (e.isPlayer) tr.className = 'me';
     const c = (t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); return td; };
-    c(i + 1); const n = c(''); const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = e.color; n.appendChild(dot); n.appendChild(document.createTextNode(e.name));
+    c(i + 1); const n = c(''); const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = e.color; n.appendChild(dot); const mk = markFor(e); if (mk.emblem) { const im = new Image(); im.className = 'emb'; im.src = mk.emblem; im.alt = ''; n.append(im); }
+    n.appendChild(document.createTextNode(e.name)); if (mk.title) { const s = document.createElement('small'); s.className = 'ttl'; s.textContent = mk.title; n.append(s); }
     c(levelOf(e)); c(e.kills); c(e.deaths); tbl.appendChild(tr);
   });
 }
@@ -144,9 +146,9 @@ export function updateHUD(dt) {
 
 // ---------- XP and unlocks ----------
 export const run = { xp: 0, unlocks: [], startLv: 1 }; // this match, for the Match over screen
-export function resetRun() { clearPings(); run.xp = 0; run.unlocks = []; run.startLv = P.level(prog); }
+export function resetRun() { clearPings(); run.xp = 0; run.unlocks = []; run.startLv = P.level(prog); resetPassRun(); }
 export function gainXP(xp, opts) {
-  const r = P.award(prog, xp, opts);
+  const r = P.award(prog, xp, { ...opts, game }); passGain(r.pass);
   run.xp += xp; run.unlocks.push(...r.unlocks);
   saveProgress(); updateProfile();
   return r;
@@ -159,7 +161,7 @@ export function awardKill(wname, head, victim) {
   if (game === 'zombies') xp = Math.round(xp * 0.4); // zombies come in crowds
   const medals = game === 'zombies' || game === 'aim' ? [] : killMedals(victim, wname, head);
   for (const [name, bonus] of medals) { xp += bonus; medal(name, bonus); }
-  const r = gainXP(xp, { kill: { w, head } });
+  const r = gainXP(xp, { kill: { w, head, streak: p.streak, medals: medals.map(m => m[0]) } });
   xpPop(xp, medals.length ? medals[0][0] : p.streak >= 3 ? `${p.streak} streak` : head ? 'headshot' : '');
   if (r.levelUp || r.unlocks.length) showBanner(r.levelUp, r.unlocks);
 }
