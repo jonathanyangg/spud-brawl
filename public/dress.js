@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { WALLS, addBox, boxGeo, world } from './kit.js';
 import { crownGeo, leaves, plain, surface } from './surfaces.js';
+import { parkedCar } from './traffic.js';
 
 export const as = (mesh, kind, opts = {}) => { mesh.userData.as = kind; mesh.userData.opts = opts; return mesh; };
 export const tag = (mat, kind, opts = {}) => { mat.userData.as = kind; mat.userData.opts = opts; return mat; };
@@ -84,22 +85,8 @@ function sandbags(o) {
   const [x, z, w, d, h, y] = size(o), long = w > d, L = long ? w : d, B = Math.min(w, d), rows = Math.max(2, Math.round(h / 0.24)), n = Math.max(2, Math.round(L / 0.62));
   for (let r = 0; r < rows; r++) for (let i = 0; i < n; i++) { const u = ((i + 0.5 + (r % 2 ? 0.25 : -0.25) * (i && i < n - 1 ? 1 : 0)) / n - 0.5) * L, b = new THREE.SphereGeometry(0.5, 8, 6), p = b.attributes.position; for (let q = 0; q < p.count; q++) for (const a of ['X', 'Y', 'Z']) { const v = p['get' + a](q) * 2; p['set' + a](q, Math.sign(v) * Math.abs(v) ** 0.55 / 2); } b.computeVertexNormals(); put(b, o.material, x + (long ? u : 0), y + (r + 0.5) * h / rows, z + (long ? 0 : u), long ? L / n * 1.06 : B * 1.02, h / rows * 1.12, long ? B * 1.02 : L / n * 1.06); }
 }
-// a parked car, 4.2 long: `o` is its lower box, the cabin sits on it (up to 1.6)
-const side = (pts, width, bevel) => { const s = new THREE.Shape(); pts.forEach(([a, b], i) => (i ? s.lineTo(a, b) : s.moveTo(a, b))); const g = new THREE.ExtrudeGeometry(s, { depth: width - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2 }); g.translate(0, 0, -(width - 2 * bevel) / 2); return g; };
-const wheelG = new THREE.CylinderGeometry(0.33, 0.33, 0.24, 18), hubG = new THREE.CylinderGeometry(0.2, 0.2, 0.26, 10); for (const g of [wheelG, hubG]) g.rotateX(Math.PI / 2);
-let CAR = null;
-function car(o) {
-  const [x, z, w, d, , y] = size(o), long = w > d;
-  CAR ||= { body: side([[-2, 0.3], [2, 0.3], [2.02, 0.55], [1.98, 0.74], [1.05, 0.93], [-1.55, 0.95], [-2.03, 0.86], [-2.04, 0.5]], 1.86, 0.05), cab: side([[-1.42, 0.93], [0.98, 0.93], [0.42, 1.46], [0.2, 1.5], [-0.85, 1.5], [-1.05, 1.46]], 1.56, 0.06), glass: side([[-1.3, 0.97], [0.86, 0.97], [0.36, 1.42], [-0.96, 1.42]], 1.62, 0.02), roof: side([[-0.92, 1.44], [0.32, 1.44], [0.2, 1.54], [-0.82, 1.54]], 1.58, 0.05) };
-  const g = new THREE.Group(), add = (geo, m, a = 0, b = 0, c = 0) => { const q = new THREE.Mesh(geo.clone(), m); q.position.set(a, b, c); q.castShadow = q.receiveShadow = true; g.add(q); return q; }, bx = (a, b, c, l, h, t, m) => add(boxGeo, m, a, b, c).scale.set(l, h, t);
-  add(CAR.body, o.material); add(CAR.cab, o.material).scale.set(0.985, 1, 0.985); add(CAR.glass, glass()); add(CAR.roof, o.material);
-  bx(0, 0.24, 0, 3.7, 0.18, 1.6, rubber()); for (const a of [-1.27, 1.27]) for (const c of [-0.82, 0.82]) { add(wheelG, rubber(), a, 0.33, c); add(hubG, chrome(), a, 0.33, c); }
-  for (const c of [-0.62, 0.62]) { bx(2.03, 0.64, c, 0.06, 0.15, 0.4, headlight); bx(-2.06, 0.72, c, 0.05, 0.16, 0.42, tail); }
-  bx(2.05, 0.42, 0, 0.08, 0.16, 1.75, rubber()); bx(-2.07, 0.42, 0, 0.06, 0.16, 1.75, rubber()); bx(2.045, 0.62, 0, 0.05, 0.12, 0.75, iron()); bx(-2.1, 0.45, 0, 0.02, 0.11, 0.42, headlight);
-  bx(-0.28, 1.2, 0, 0.07, 0.5, 1.66, o.material); for (const c of [-0.98, 0.98]) bx(0.62, 0.99, c, 0.12, 0.12, 0.16, o.material);
-  for (const a of [-1.2, -0.28, 0.72]) for (const c of [-0.935, 0.935]) bx(a, 0.65, c, 0.012, 0.5, 0.012, rubber());
-  g.position.set(x, y, z); g.rotation.y = (long ? 0 : Math.PI / 2) + ((x * 7 + z * 3) % 2 > 0 ? Math.PI : 0); world.add(g);
-}
+// a parked car, 4.2 long: `o` is its lower box, the cabin sits on it (up to 1.6). traffic.js draws it
+function car(o) { const [x, z, w, d, , y] = size(o), g = parkedCar(o.material.color.getHex()); g.position.set(x, y, z); g.rotation.y = (w > d ? 0 : Math.PI / 2) + ((x * 7 + z * 3) % 2 > 0 ? Math.PI : 0); world.add(g); }
 // an upright drum or tank filling a square box
 function drum(o, { seg = 20 } = {}) { const [x, z, w, d, h, y] = size(o), r = Math.min(w, d) / 2; put(new THREE.CylinderGeometry(r, r, h, seg), o.material, x, y + h / 2, z); for (const q of [0.02, 0.35, 0.68, 0.98]) put(new THREE.CylinderGeometry(r + 0.025, r + 0.025, Math.min(0.08, h * 0.06), seg), o.material, x, y + h * q, z); }
 function trunk(o) { const [x, z, w, , h, y] = size(o); put(new THREE.CylinderGeometry(w * 0.3, w * 0.52, h, 9), o.material, x, y + h / 2, z); }

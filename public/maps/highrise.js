@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rand, world, boxGeo, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
 import { facade, plain, surface } from '../surfaces.js';
 import { as, cable, chrome, deco, dress, floor, frameWood, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
+import { cityBus } from '../traffic.js';
 
 // ---------- Highrise: a downtown block. North and south halves mirror each other across z = 0 ----------
 // West lane: a three-level parking garage over the middle, a brick walk-up on each side with a fire escape,
@@ -19,7 +20,7 @@ export default function highrise() {
     garage: conc('garage', 0xd6d0c6), floor: surface('hr_floor', 'cfloor', { tile: 3, tint: 0xe9e4da }), step: conc('step', 0xcac4ba, { tile: 2, dirt: 0 }), band: conc('band', 0xa7abb0, { tile: 2.6 }), rail: tag(steel('rail', 0xb98716), 'rail'),
     iron: steel('iron', 0x393d42), plank: surface('hr_plank', 'planks', { tile: 1.6, tint: 0xe0c29c, grain: true, lift: 1.6 }), tram: steel('tram', 0x2f6e58, { rust: 0.1, rough: 0.7 }), bus: steel('bus', 0xc08d18, { rust: 0.08, rough: 0.7 }), cream: steel('cream', 0xd8d2c0, { rust: 0.08 }),
     glass: glass(), kiosk: steel('kiosk', 0x28573f, { rust: 0.15 }), tub: conc('tub', 0xe0dace, { tile: 1.6 }), paint: plain('hr_paint', { color: 0xbdb9ad, roughness: 0.9 }), line: plain('hr_line', { color: 0xb08d34, roughness: 0.9 }), barrier: tag(conc('barrier', 0xeee8dc, { tile: 2 }), 'barrier'),
-    board: [steel('board0', 0xa83a28, { rust: 0.1 }), steel('board1', 0x2a628f, { rust: 0.1 })], car: [car0(0, 0x1f3d5c), car0(1, 0x5c1712), car0(2, 0xb9babb), car0(3, 0x25272a)], pave: surface('hr_pave', 'cfloor', { tile: 2.4, tint: 0xfff8ec }),
+    board: [steel('board0', 0xa83a28, { rust: 0.1 }), steel('board1', 0x2a628f, { rust: 0.1 })], car: [car0(0, 0x1f3d5c), car0(1, 0x5c1712), car0(2, 0x92938f), car0(3, 0x25272a)], pave: surface('hr_pave', 'cfloor', { tile: 2.4, tint: 0xfff8ec }),
   };
   tag(M.brick, 'wall', { frame: M.step, sill: M.step, foot: M.step }); tag(M.tower, 'wall', { frame: M.iron, sill: M.step, foot: M.band, footH: 0.5 }); tag(M.shop, 'wall', { frame: M.iron, sill: M.step, foot: M.band }); tag(M.band, 'wall', { cope: M.step }); tag(M.tram, 'wall', { frame: M.cream });
   const crate = (x, z, y = 0, s = 2) => as(addBox(x, z, s, s, s, y, M.plank), 'crate');
@@ -144,11 +145,7 @@ export default function highrise() {
 
     // the spawn street: a parked bus, a newsstand, a car, barriers in the cross street
     addBox(-5.5, Z(21.5), 9, 2.4, 2.8, 0, M.bus).visible = false;
-    { // the bus, inside its box
-      const x = -5.5, z = Z(21.5); deco(x, z, 8.9, 2.3, 1.15, 0.35, M.bus); deco(x, z, 8.8, 2.2, 0.95, 1.5, M.glass); deco(x, z, 8.9, 2.3, 0.36, 2.43, M.cream); deco(x, z, 8, 1.9, 0.3, 0.12, rubber()); deco(x - 1, z, 2.2, 1.3, 0.1, 2.72, M.iron);
-      for (const k of [-4.35, -3.1, -1.65, -0.2, 1.25, 2.7, 4.35]) for (const e of [-1.12, 1.12]) deco(x + k, z + e, 0.14, 0.09, 0.98, 1.48, M.bus); for (const e of [-1.16, 1.16]) { deco(x, z + e, 8.9, 0.02, 0.1, 1.05, M.cream); for (const k of [-2.9, 2.7]) { for (const [r, w, m] of [[0.47, 0.05, rubber()], [0.25, 0.07, chrome()]]) { const c = put(new THREE.CylinderGeometry(r, r, w, 18), m, x + k, 0.48, z + e); c.rotation.x = Math.PI / 2; } } }
-      for (const [e, m] of [[-4.47, plain('hr_tail', { color: 0x7a120e, roughness: 0.25 })], [4.47, lampOn]]) for (const k of [-0.85, 0.85]) deco(x + e, z + k, 0.03, 0.34, 0.18, 0.72, m); deco(x + 4.46, z, 0.03, 1.5, 0.24, 2.47, iron());
-    }
+    { const b = cityBus(); b.position.set(-5.5, 0, Z(21.5)); b.rotation.y = s > 0 ? 0 : Math.PI; world.add(b); }
     addBox(3, Z(26.5), 2.4, 1.6, 2.4, 0, M.kiosk); deco(3, Z(26.5), 2.5, 1.7, 0.12, 2.36, M.iron); deco(3, Z(25.68), 1.9, 0.04, 0.9, 1.15, M.cream); for (let k = 0; k < 6; k++) deco(3 - 0.75 + k * 0.3, Z(25.66), 0.22, 0.03, 0.3, 1.25 + (k % 2) * 0.38, M.board[k % 2]);
     car(5, Z(20), false, M.car[s > 0 ? 2 : 3]); car(-3, Z(13), true, M.car[s > 0 ? 1 : 0]);
     addBox(-9, Z(13.5), 3.5, 0.6, 1, 0, M.barrier); addBox(13.6, Z(12.5), 1.6, 1.2, 1.3, 0, M.kiosk);
