@@ -1,5 +1,6 @@
 // Renders the gun models (public/guns.js) to pictures, to look them over.
-//   PORT=4331 node server.js &   then   node tools/gunview.mjs <view> [out.png] [ids, e.g. 0,3] [detail] [plain|camo|parts] [WxH]
+//   PORT=4331 node server.js &   then   node tools/gunview.mjs <view> [out.png] [ids, e.g. 0,3] [detail] [plain|camo] [WxH]
+//   ATT=comp,short,holo adds attachments to every gun they fit.
 //   views: side, left, quarter, rear, hip, ads, top; one cell per gun. Also prints triangle counts and build times ("stats").
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
@@ -14,20 +15,20 @@ try {
   p.on('pageerror', e => console.log('PAGE ERROR', e.message)); p.on('console', m => ['error', 'warning'].includes(m.type()) && console.log(m.text()));
   await p.route('**/gunview.html', r => r.fulfill({ contentType: 'text/html', body: HTML }));
   await p.goto(URL0 + '/gunview.html');
-  const res = await p.evaluate(async ({ view, ids, detail, skin, W, H }) => {
-    const THREE = await import('three'), { gunModel } = await import('/guns.js');
+  const res = await p.evaluate(async ({ view, ids, detail, skin, W, H, att }) => {
+    const THREE = await import('three'), { gunBuild } = await import('/guns.js'), { attachFits } = await import('/attachments.js'), gunModel = (id, d) => gunBuild(id, d, att.filter(a => attachFits(a, id)));
     const tris = g => g ? (g.index ? g.index.count : g.attributes.position.count) / 3 : 0;
     if (view === 'stats') {
       const o = [];
       for (const d of [0, 1]) {
         const t = performance.now(); for (const id of [0, 1, 2, 3, 4, 5]) gunModel(id, d); o.push(`detail ${d}: all six built in ${(performance.now() - t).toFixed(1)} ms`);
         for (const id of [0, 1, 2, 3, 4, 5]) {
-          const m = gunModel(id, d), c = Object.fromEntries(['camo', 'dark', 'glass', 'mag', 'pump'].map(k => [k, tris(m[k])])), a = Object.fromEntries(Object.entries(m.parts).map(([k, v]) => [k, v ? tris(v.dark) + tris(v.glass) : 0]));
-          let bad = 0; for (const g of [m.camo, m.dark, m.glass, m.mag, m.pump, ...Object.values(m.parts).flatMap(v => v ? [v.dark, v.glass] : [])]) if (g) for (const k in g.attributes) for (const v of g.attributes[k].array) if (!Number.isFinite(v)) bad++;
+          const m = gunModel(id, d), c = Object.fromEntries(['camo', 'dark', 'glass', 'mag', 'pump'].map(k => [k, tris(m[k])]));
+          let bad = 0; for (const g of [m.camo, m.dark, m.glass, m.mag, m.pump]) if (g) for (const k in g.attributes) for (const v of g.attributes[k].array) if (!Number.isFinite(v)) bad++;
           // anything solid on the line of sight?
           let hit = ''; if (m.reticle) { const mat = new THREE.MeshBasicMaterial({ side: 2 }), from = m.sight.clone(); from.z += 0.15; for (const k of ['camo', 'dark', 'mag', 'pump']) if (m[k]) { const h = new THREE.Raycaster(from, new THREE.Vector3(0, 0, -1)).intersectObject(new THREE.Mesh(m[k], mat)); if (h.length) hit += ` BLOCKED by ${k} at z ${h[0].point.z.toFixed(3)}`; } }
           const s = m.dark.boundingBox.clone().union(m.camo.boundingBox).getSize(new THREE.Vector3());
-          o.push(`  ${id}: gun ${Object.values(c).reduce((x, y) => x + y)} + attachments ${Object.values(a).reduce((x, y) => x + y)}  ${JSON.stringify(c)} ${JSON.stringify(a)} size ${s.toArray().map(v => v.toFixed(3))}${bad ? ' NaN!' + bad : ''}${hit}`);
+          o.push(`  ${id}: gun ${Object.values(c).reduce((x, y) => x + y)}  ${JSON.stringify(c)} size ${s.toArray().map(v => v.toFixed(3))}${bad ? ' NaN!' + bad : ''}${hit}`);
         }
       }
       return o.join('\n');
@@ -42,7 +43,6 @@ try {
     list.forEach((id, i) => {
       const m = gunModel(id, +detail), G = new THREE.Group(), add = (g, mat) => g && G.add(new THREE.Mesh(g, mat));
       add(m.camo, camo); add(m.dark, dark); add(m.glass, glass); add(m.mag, dark); add(m.pump, dark);
-      if (skin === 'parts') for (const a of Object.values(m.parts)) if (a) { add(a.dark, dark); add(a.glass, glass); }
       const box = new THREE.Box3().setFromObject(G), c = box.getCenter(new THREE.Vector3()), s = box.getSize(new THREE.Vector3()); scene.add(G);
       let cam = new THREE.PerspectiveCamera(24, w / h, 0.01, 20); const L = Math.max(s.z, s.y * w / h * 0.9), dist = L * 0.56 / Math.tan(12 * Math.PI / 180) / (w / h);
       const look = (x, y, z, k = 1) => { cam.position.copy(c).add(new THREE.Vector3(x, y, z).normalize().multiplyScalar(dist * k + 0.05)); cam.lookAt(c); };
@@ -52,6 +52,6 @@ try {
       R.setViewport((i % cols) * w, H - (Math.floor(i / cols) + 1) * h, w, h); R.setScissor((i % cols) * w, H - (Math.floor(i / cols) + 1) * h, w, h); R.render(scene, cam); scene.remove(G);
     });
     return R.domElement.toDataURL('image/png');
-  }, { view, ids, detail, skin, W, H });
+  }, { view, ids, detail, skin, W, H, att: (process.env.ATT || '').split(',').filter(Boolean) });
   if (view === 'stats') console.log(res); else writeFileSync(out, Buffer.from(res.split(',')[1], 'base64'));
 } finally { await b.close(); }
