@@ -72,6 +72,8 @@ function options({ g, c, online }) {
   if (online) o.push(['pub', 'Who can join', [[true, 'Anyone'], [false, 'Code only']], c.pub !== false, c.pub !== false ? 'The room is listed under Find a game.' : 'Friends join with the code or your link.']);
   return o;
 }
+// battle royale: say up front that nothing you've unlocked comes along (docs/battle-royale-fairness.md)
+const equal = () => (setup().g === 'br' ? 'Battle Royale: everyone starts equal. Your attachments and perks stay out' : '');
 const optName = o => o[2].find(([v]) => v === o[3])?.[1] ?? o[3];
 function rows(S = setup(), can = true) {
   const set = (id, n, v, x, list) => (can ? row(id, n, list ? val(v) : cyc(id, v), x) : row(id, n, val(v), 'Only the leader can change this.', 'off'));
@@ -116,7 +118,7 @@ V.play = {
     const body = S.online
       ? row('find', 'Find a game', '', 'Join a public room, or a friend with their code.', 'big') + row('new', 'Create a room', '', 'Pick the game and map, then invite friends.') + opp + name
       : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + rows(S) + opp + name;
-    return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col">${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], `Carrying ${prog.loadout.map(g => WEAPONS[g].name).join(', ')}`);
+    return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col">${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], equal() || `Carrying ${prog.loadout.map(g => WEAPONS[g].name).join(', ')}`);
   },
   find: () => `<div class="col fly find"><div id="roomList" aria-live="polite"></div><div class="inp"><label for="joinIn">Join with a code</label><input type="text" id="joinIn" maxlength="20" autocomplete="off" spellcheck="false" placeholder="spud-"><button type="button" class="btn" data-f="join" id="joinBtn">Join</button></div><p>Private rooms aren't listed: use their code or an invite link. In public rooms each player's game reports its own hits, so a modded one can cheat.</p></div>`,
   get first() { return settings.mode === 'online' ? 'find' : 'go'; },
@@ -165,7 +167,7 @@ V.lobby = {
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
       <div class="lh" id="lobbyMsg"></div><div class="seats">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(q.color)}">${plateFor(q)}<b><span>${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready'}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`
-      + foot([['Enter', 'Select', 'Enter'], ...(can ? [[ARROWS, 'Change']] : [])], ld ? 'You lead this room. Pick a player to hand over the lead or kick them' : 'The leader picks the game and map');
+      + foot([['Enter', 'Select', 'Enter'], ...(can ? [[ARROWS, 'Change']] : [])], equal() || (ld ? 'You lead this room. Pick a player to hand over the lead or kick them' : 'The leader picks the game and map'));
   },
   first: 'rdy',
   drawn() { seats = null; this.msg(); },
@@ -225,7 +227,7 @@ V.guns = {
       : [0, 1, 2].map(i => { const g = L[i]; return g === undefined ? `<button type="button" class="gc none" data-f="s_${i}"><span class="k">Slot ${i + 1}</span><span class="nm">Empty</span></button>` : `<button type="button" class="gc" data-f="s_${i}"><span class="k">Slot ${i + 1}</span><span class="nm">${WEAPONS[g].name}</span>${sil(g)}${dots(g)}${kills(g)}</button>`; }).join('')
         + row('thr', 'Throwable', val(THROWABLES[prog.nade].name)) + `<div class="half">${prog.perks.map((p, i) => `<button type="button" class="gc" data-f="k_${i}">${ic(p)}<span class="nm">${PERK[p].name}</span></button>`).join('')}</div>`;
     return head(pk ? `Slot ${slot + 1} weapon` : thr ? 'Throwable' : 'Loadout') + `<div class="col tight">${list}</div><div class="info ${thr ? 'side' : ''}" id="inf"></div>${thr ? turnHint() : ''}${sub ? '' : `<div class="acts"><button type="button" class="btn" data-f="chg">${key('C')}Change gun</button><button type="button" class="btn" data-f="smith">${key('G')}Gunsmith</button></div>`}`
-      + foot([BACK, ['Enter', pk ? 'Carry this gun' : thr ? 'Carry this' : 'Select', 'Enter'], ['Drag', thr ? 'Turn it' : 'Turn the gun']], later() || (pk ? 'Bars compare with the gun you carry now' : thr ? 'You carry one kind of throwable' : 'Perks work on every gun you carry'));
+      + foot([BACK, ['Enter', pk ? 'Carry this gun' : thr ? 'Carry this' : 'Select', 'Enter'], ['Drag', thr ? 'Turn it' : 'Turn the gun']], equal() || later() || (pk ? 'Bars compare with the gun you carry now' : thr ? 'You carry one kind of throwable' : 'Perks work on every gun you carry'));
   },
   first: 's_0',
   show(g, base) { stage({ gun: g }); $('inf').innerHTML = `<h2>${WEAPONS[g].name}</h2><p>${KIND[g]}. ${ABOUT[g]}</p>${bars(nums(g, attOf(g), base ? [] : perksOn(g)), base || nums(g))}`; },
@@ -275,7 +277,7 @@ V.smith = {
     const body = camoTab ? `<div class="camos">${camos().map(c => { const ok = P.camoUnlocked(prog, g, c), pr = price(c); return `<button type="button" class="sq ${ok ? '' : 'off'}" data-f="c_${c}" data-key="${c}">${chip(c)}<span>${P.LOOKS[c].name}</span>${prog.camo[g] === c ? dot : ok ? '' : ic('lock')}</button>`; }).join('')}</div><div class="camoNote" id="cn"></div>`
       : `<svg id="ln"></svg><div id="pls" class="${sub ? 'open' : ''}">${plates().map(plate).join('')}</div>${sub ? this.pop() : ''}`;
     return head(w.name + ' Gunsmith', g === 5 ? [['c1', 'Camo']] : [['c0', 'Attachments'], ['c1', 'Camo']], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : carryText()}</div><div class="sb" id="sb"></div>`
-      + (sub === 'buy' ? buyBox(pick) : '') + foot([BACK, ['Enter', 'Select', 'Enter'], ...(camoTab ? [] : [['X', 'Remove', 'x'], ['R', 'Remove all', 'r']]), ['Drag', 'Turn the gun'], ['Wheel', 'Zoom']], later() || (camoTab ? 'Each gun keeps its own camo' : 'Perks work on every gun you carry'));
+      + (sub === 'buy' ? buyBox(pick) : '') + foot([BACK, ['Enter', 'Select', 'Enter'], ...(camoTab ? [] : [['X', 'Remove', 'x'], ['R', 'Remove all', 'r']]), ['Drag', 'Turn the gun'], ['Wheel', 'Zoom']], equal() || later() || (camoTab ? 'Each gun keeps its own camo' : 'Perks work on every gun you carry'));
   },
   pop() { // everything that goes in one place, with what each does and what a locked one asks for
     const g = G(), on = partOf(sub), pk = isPerk(sub), list = pk ? PERKS[+sub[1]].map(p => p[0]) : ['none', ...attachFor(g, sub)];

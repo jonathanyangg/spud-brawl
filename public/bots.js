@@ -9,7 +9,7 @@ import {
   idOf, isUp, muzzleOf, newEntity, now, oneLife, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, soldierMesh, squadsOn,
   startHeal, startReload, startRevive, state, storm, teams, teamsOn, tracer, tryFire, versus
 } from './game.js';
-import { botHost, cleanName, net, num, r2, remoteDrop, remoteReload } from './netsync.js';
+import { botHost, cleanName, net, num, quiet, r2, remoteDrop, remoteReload } from './netsync.js';
 import { scoresChanged } from './hud.js';
 import { domGoal, domOn } from './modes/cod.js';
 
@@ -247,7 +247,7 @@ export const byId = id => (!id ? null : id === net.myPeer ? player : net.remotes
 export const humansInMatch = () => [player, ...[...net.remotes.values()].filter(r => r.m === net.m)];
 // [id, name, team (-1 none), x, y, z, yaw, pitch, weapon, alive, kills, deaths, fired since last time, crouch, hp, drop stage,
 //  reload length (0: not reloading), knock bar (0: standing), heal in hand (0 none, else 1 + its HEAL_KEYS index), how far
-//  along, who they're reviving ('' nobody), how far along]
+//  along, who they're reviving ('' nobody), how far along, how quiet the gun in hand is]
 export function botState() {
   return ents.filter(e => e.ai).map(b => {
     const f = b.fired ? 1 : 0; b.fired = false;
@@ -255,7 +255,7 @@ export function botState() {
       b.alive ? 1 : 0, b.kills, b.deaths, f, r2(b.crouch), Math.ceil(b.hp), b.drop ? DROP_ST.indexOf(b.drop.stage) : 0,
       b.reloading ? r2(b.reloadEnd - b.reloadStart) : 0, b.knock ? Math.max(1, Math.ceil(b.knock.hp)) : 0,
       b.useT ? HEAL_KEYS.indexOf(b.useT.type) + 1 : 0, b.useT ? r2(clamp((now - b.useT.start) / (b.useT.end - b.useT.start), 0, 1)) : 0,
-      b.rev ? idOf(b.rev.who) : '', b.rev ? r2(revProg(b)) : 0];
+      b.rev ? idOf(b.rev.who) : '', b.rev ? r2(revProg(b)) : 0, quiet(b.guns[b.weapon])];
   });
 }
 export function syncBots(list) {
@@ -282,7 +282,7 @@ export function syncBots(list) {
     remoteDrop(b, a[15]); remoteReload(b, num(a[16]));
     b.knock = b.alive && num(a[17]) > 0 ? { hp: clamp(num(a[17]), 0, 100) } : null;
     b.healT = b.alive ? HEAL_KEYS[(a[18] | 0) - 1] || null : null; b.healP = clamp(num(a[19]), 0, 1);
-    b.revId = b.alive && typeof a[20] === 'string' && a[20] ? a[20].slice(0, 16) : null; b.revP = clamp(num(a[21]), 0, 1);
+    b.revId = b.alive && typeof a[20] === 'string' && a[20] ? a[20].slice(0, 16) : null; b.revP = clamp(num(a[21]), 0, 1); b.su = a[22] === 1; b.hush = b.su || a[22] === 2;
     if (a[12] === 1 && b.alive) botShotFx(b);
   }
   for (const [id, b] of net.bots) if (!seen.has(id)) removeNetBot(b);
@@ -290,10 +290,10 @@ export function syncBots(list) {
 // a host bot fired: a tracer along its aim and the sound
 function botShotFx(b) {
   const w = WEAPONS[b.weapon]; if (w.kind === 'melee') return;
-  b.shotAt = b.firedAt = now; // a red dot, and the recoil
+  b.shotAt = now; if (!b.hush) b.firedAt = now; // the recoil, and a red dot
   eyePos(b, _o); fwdVec(b.yaw, b.pitch, _f);
   tracer(muzzleOf(b), _o.clone().addScaledVector(_f, rayWorld(_o, _f, w.range)), false);
-  sfxShot(w.id, distVol(b.pos));
+  sfxShot(w.id, distVol(b.pos) * (b.su ? 0.35 : 1));
 }
 export function removeNetBot(b) {
   scene.remove(b.mesh); net.bots.delete(b.peer);

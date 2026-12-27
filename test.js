@@ -14,9 +14,10 @@ import { GAMES } from './public/config.js';
 import { paintPattern } from './public/patterns.js';
 import { cardUrl, emblemUrl, plateHtml } from './public/emblems.js';
 import { buildNav, navToward } from './public/nav.js';
-import { WEAPONS, WNAMES } from './public/config.js';
+import { AMMO_OF, RARITY, WEAPONS, WNAMES } from './public/config.js';
 import { ATTACH, SLOTS, attachFits, withPart } from './public/attachments.js';
 import { check as balance } from './tools/balance.mjs';
+import { BUILDS, brGun, gunTitle, nextPart, packGun, partsOf, unpackGun } from './public/brguns.js';
 
 // ---------- progression ----------
 {
@@ -235,6 +236,24 @@ import { check as balance } from './tools/balance.mjs';
   // plates carry a name as text, never as markup
   assert.ok(!plateHtml({ title: 't_front', emblem: 'e_wolf', card: 'k_dawn' }, '<img src=x>').includes('<img src=x'));
   console.log('battle pass ok');
+}
+
+// ---------- battle royale guns: decided by the loot, never by who holds them ----------
+{
+  const body = w => Math.ceil(100 / (w.dmg * w.pellets) - 1e-9), before = JSON.stringify(WEAPONS);
+  for (let w = 0; w < 5; w++) for (let b = 0; b < (w < 4 ? BUILDS.length : 1); b++) for (let r = 0; r < RARITY.length; r++) {
+    const g = brGun(w, r, b), ids = partsOf(w, r, b), at = `${gunTitle(g)}: ${ids}`;
+    assert.equal(ids.length, w < 4 ? r + 1 : 0, at + ' one more part each rarity');
+    assert.deepEqual(g.att, ids, at + ' every part fits the gun'); assert.equal(new Set(ids.map(a => P.ATTACH[a].slot)).size, ids.length, at + ' one part a slot');
+    if (r) assert.deepEqual(partsOf(w, r - 1, b), ids.slice(0, -1), at + ' keeps the parts it had');
+    assert.equal(nextPart(g), r === 4 ? null : w === 4 ? 'tune' : partsOf(w, r + 1, b)[r + 1], at + ' next part');
+    assert.ok(g.dmg <= WEAPONS[w].dmg * 1.12 + 1e-9, at + ' rarity stays a small bonus'); if (w === 2 || w === 3) assert.equal(body(g), body(WEAPONS[w]), at + ' no fewer body shots');
+    assert.deepEqual(unpackGun(packGun(w, r, b)), { w, r, b });
+  }
+  assert.equal(JSON.stringify(WEAPONS), before, 'the weapon table is never changed');
+  assert.deepEqual(unpackGun(23), { w: 3, r: 2, b: 0 }, 'id + 10 x rarity still reads');
+  for (const bad of [-1, 5, 6, 9, 50, 53, 99, 104, 400, 403, 1000, 1e9, 3.5, NaN, Infinity, '3', null, undefined, {}, [3]]) assert.equal(unpackGun(bad), null, `not a gun: ${bad}`);
+  assert.equal(nextPart(WEAPONS[5]), null, 'no kit on the knife');
 }
 
 // ---------- economy ----------
@@ -850,6 +869,36 @@ if (chromium) {
     assert.deepEqual(pg.errors, [], 'no page errors');
     console.log('browser (accounts off) ok');
     await pg.context().close(); // don't leave its match running behind the checks below
+
+    // battle royale: a new player and one with everything unlocked are the same soldier
+    const maxed = { xp: 1e7, wk: Array(6).fill(5000), wh: Array(6).fill(5000), att: [['mono', 'heavy', 'holo', 'tac', 'drum'], ['mono', 'heavy', 'holo', 'tac', 'drum'], ['mono', 'heavy', 'x10', 'tac', 'fast'], ['mono', 'heavy', 'x3', 'tac', 'drum'], [], []], loadout: [3, 0, 2], perks: ['quick', 'rush', 'legs'], nade: 'flash' };
+    const inBR = async save => {
+      const q = await page(PORT);
+      await q.addInitScript(s => { localStorage.setItem('spudbrawl', JSON.stringify({ quality: 'low', game: 'br', map: 'depot', bots: 3, name: s ? 'amimutted' : 'Newbie' })); if (s) localStorage.setItem('spudbrawl-progress', JSON.stringify(s)); }, save);
+      await q.goto(`http://localhost:${PORT}/`); await q.waitForFunction(() => window.__spud?.state === 'menu');
+      assert.match(await q.innerText('#ui'), /everyone starts equal/i, 'the menu says so');
+      const out = await q.evaluate(() => {
+        const s = __spud, p = s.player, menu = p.guns.length; s.newBrSeed('test'); s.startGame(); const start = p.guns.map(g => ({ ...g })); p.protectUntil = 0; p.drop = null; p.onGround = true; p.vel.set(0, 0, 0);
+        s.newBrSeed('test'); const loot = s.CH.list.map(c => s.chestLoot(c.i)), guns = [];
+        for (const [w, r, b] of [[3, 2, 2], [0, 0, 0], [2, 4, 1], [4, 1, 0], [1, 3, 3]]) {
+          p.guns.length = p.ammo.length = 1; p.weapon = 0; const id = `t${w}`; s.addItem(id, { kind: 'gun', w, r, b, qty: 99 }, p.pos.x, p.pos.y, p.pos.z); s.useKey(p);
+          const i = p.weapon, g = p.guns[i], spread = s.currentSpread(p); p.ammo[i] = 0; p.res = { light: 9, shells: 9, heavy: 9, rockets: 9 }; s.startReload(p); guns.push({ g: { ...g }, spread, reload: +(p.reloadEnd - p.reloadStart).toFixed(4) }); p.reloading = false;
+          if (r < 4) { s.addItem(id + 'k', { kind: 'kit', qty: 1 }, p.pos.x, p.pos.y, p.pos.z); s.useKey(p); guns.push({ ...p.guns[p.weapon] }); }
+        }
+        // a drop goes out and comes back the same; nonsense comes back as nothing
+        const gun = { kind: 'gun', w: 3, qty: 7, r: 4, b: 3 }, kit = { kind: 'kit', qty: 1 }, sent = s.decItems(s.encItems([gun, kit])), bad = s.decItems([0, 5, 1, 0, 53, 9, 0, 403, 9, 0, 999, 9, 0, -3, 9, 0, 3.5, 9, 9, 0, 1]), big = s.decItems([0, 3, 999]);
+        s.boom(p, 50); return { menu, start, loot, guns, sent, bad, big, hp: p.hp, nade: s.throws(p) };
+      });
+      assert.deepEqual(q.errors, [], 'no page errors'); await q.context().close(); return out;
+    };
+    const fresh = await inBR(null), vet = await inBR(maxed);
+    assert.deepEqual(vet, { ...fresh, menu: vet.menu }, 'the same start, loot, guns, spread, reload and blast damage');
+    assert.deepEqual(fresh.start.map(g => g.name), ['Knife']); assert.equal(fresh.hp, 50, 'no perk softens a blast');
+    assert.ok(fresh.loot.length > 5 && fresh.loot.every(l => l[0].kind === 'gun' && l[0].qty === brGun(l[0].w, l[0].r, l[0].b).mag && l[1].type === AMMO_OF[l[0].w]), 'every chest holds a gun and its ammo');
+    assert.equal(fresh.guns[0].reload, +brGun(3, 2, 2).reload.toFixed(4), 'no perk speeds a reload'); assert.deepEqual(fresh.guns[0].g.att, ['sup', 'vert', 'holo']);
+    assert.deepEqual([fresh.guns[1].rar, fresh.guns[1].att], [3, ['sup', 'vert', 'holo', 'ext']], 'a kit adds the next part');
+    assert.deepEqual(fresh.sent, [{ kind: 'gun', w: 3, r: 4, b: 3, qty: 7 }, { kind: 'kit', qty: 1 }]); assert.deepEqual(fresh.bad, [], 'guns that cannot exist are dropped'); assert.equal(fresh.big[0].qty, 30, 'no more rounds than its magazine');
+    console.log('battle royale fairness ok');
 
     // accounts on (mock Supabase): magic link, balance, spin, buy, sign out
     const b = await page(AP), profile = async () => { await b.waitForFunction(() => window.__spud?.state === 'menu'); await b.click('#me'); }; // the account is on the profile screen

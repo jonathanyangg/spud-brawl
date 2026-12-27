@@ -18,7 +18,9 @@ straight in.
   the other team holds it; it pauses while both teams are in it). Every 2 seconds each flag your team holds scores a
   point; first to 150 wins. Team size and how players split work like Team Deathmatch, and bots play the flags.
 - **Battle Royale:** one life. Everyone starts on a blimp that crosses the map: jump out over land, fall, open
-  your glider and steer down. You land with only a knife. Chests (E) hold a gun, ammo for it and sometimes a bandage
+  your glider and steer down. You land with only a knife, and everyone starts equal: your attachments and perks stay out
+  (`docs/battle-royale-fairness.md`). A chest gun comes in one of four builds (Rush, Marksman, Quiet, Heavy) with one part
+  at Common up to five at Legendary, and a parts kit (E, on the gun in your hands) takes it up a rarity. Chests (E) hold a gun, ammo for it and sometimes a bandage
   or medkit (B or N; it takes a few seconds standing still; moving cancels it), and sometimes frags (G to throw). X drops
   the gun in your hands. Pick Solo, Duos, Trios or Squads, and for team play how many squads are in the match (up to 12 soldiers): online, players in the same room fill squads in the order they
   join and bots fill the rest (or, with No fill, you play your squad short); a party of 2 to 4 always shares one squad,
@@ -32,7 +34,7 @@ straight in.
   heals and frags they're short of, run guns dry, and throw frags. About 75 seconds after the drop the blimp comes back
   for a second pass and drops a supply crate on a parachute. The map shows its route, a ring where it will land and a countdown, and a marker
   in view shows how far away it is. Inside: one Epic or
-  Legendary gun with extra ammo, a medkit, bandages and frags. The storm closes in over five phases, sized to the
+  Legendary gun with extra ammo, a parts kit, a medkit, bandages and frags. The storm closes in over five phases, sized to the
   map, and starts after the drop. A minimap shows the circle, the blimp's route and chests near you. Last one
   standing wins.
 - **Zombies** (co-op waves), **Gun Game**, **Moon Knives** (knives only, low gravity), **Snipers Only** (one body shot
@@ -53,7 +55,7 @@ straight in.
   row), Unstoppable (10), and Captured A/B/C in Domination.
 - **Killcam:** after you die in a mode where you come back, the camera watches from behind whoever got you, and the
   card says how much health they had left.
-- **Perks** (Armory, Loadout tab): one from each of three slots. Quick Peel (reload 30% faster) or Thick Skin (40%
+- **Perks** (Armory, Loadout tab; not in Battle Royale): one from each of three slots. Quick Peel (reload 30% faster) or Thick Skin (40%
   less explosive damage); Root Ghost (never a red dot or on an enemy scan) or Starch Rush (killstreaks need one kill
   fewer); Steady Spud (tighter hip fire) or Long Legs (sprint 10% faster).
 
@@ -104,6 +106,7 @@ that version into the import map in `index.html`, so no CDN is needed. Run `npm 
 - `public/modes/`: one mode's own rules per file (`br.js`: storm, drop, chests, supply drop; `zombies.js`; `aim.js`), plus `runs.js`, the leaderboard run token and the over card's leaderboard line
 - `public/bots.js`: bot brains, the roster, and the host's bots on everyone else's screen
 - `public/netsync.js`: online play (the presence each game streams, other players' events, who hosts the room)
+- `public/brguns.js`: battle royale guns: builds, parts by rarity, and their number on the network
 - `public/hud.js`: the HUD, kill feed and scoreboard, XP banners, the battle royale minimap
 - `public/ping.js`: pings (Z marks a spot or enemy for your squad or team; click the full map to ping there, dead or alive)
 - `public/util.js`: small shared helpers
