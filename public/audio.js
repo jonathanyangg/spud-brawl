@@ -1,5 +1,5 @@
-// Procedural sound effects (Web Audio, no files).
-import { loadSamples } from './samples.js';
+// Sound effects: recordings (samples.js) where there are some, and sounds made in Web Audio for the rest and until they've loaded.
+import { loadSamples, play } from './samples.js';
 // ---------- audio ----------
 let ac = null, master = null, noiseBuf = null, muted = false, vol = 1;
 // muting silences the master bus, so it covers the music too
@@ -25,12 +25,16 @@ function noise(dur, freq, vol, type = 'lowpass', q = 1, at = 0) {
   s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
   return s;
 }
-// rushing air while you fall: one looping noise, louder and sharper with speed (0 stops it)
+// rushing air while you fall: a looping recording of a gale, louder and sharper with speed (0 stops it)
 let air = null;
 export function wind(k) {
   if (!ac || (!air && k <= 0)) return;
-  if (!air) { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true; f.type = 'bandpass'; f.Q.value = 0.5; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(master); s.start(); air = { s, f, g }; }
-  const t = ac.currentTime; air.f.frequency.setTargetAtTime(350 + 1100 * k, t, 0.15); air.g.gain.setTargetAtTime(muted ? 0 : 0.28 * k, t, 0.12);
+  if (!air) {
+    const a = play('wind', { v: 0.01, low: 400, loop: true });
+    if (a) { a.src.loopStart = 0.2; a.src.loopEnd = 6.2; air = { s: a.src, f: a.filter, g: a.gain, real: true }; } // the file repeats after exactly 6 s, with spare at both ends
+    else { const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = noiseBuf; s.loop = true; f.type = 'bandpass'; f.Q.value = 0.5; g.gain.value = 0; s.connect(f); f.connect(g); g.connect(master); s.start(); air = { s, f, g }; }
+  }
+  const t = ac.currentTime; air.f.frequency.setTargetAtTime(air.real ? 500 + 5500 * k * k : 350 + 1100 * k, t, 0.15); air.g.gain.setTargetAtTime(muted ? 0 : (air.real ? AIR : 0.28) * k, t, 0.12);
   if (k <= 0) { air.s.stop(t + 0.8); air = null; }
 }
 function tone(freq, dur, vol, type = 'square', to, at = 0) {
@@ -82,7 +86,9 @@ export function sfxReload(wi, dur, v = 1, shells = 4) {
   const srcs = steps.flatMap(([k, at]) => RL[k](at * dur, v * RL_GAIN)).filter(Boolean);
   return () => { for (const s of srcs) try { s.stop(); } catch (e) {} };
 }
-export const sfx = {
+// ---------- everything but guns ----------
+// made sounds: only heard until the recordings have loaded
+const made = {
   hit: () => tone(1250, 0.05, 0.16, 'square', 900),
   ping: () => { tone(1320, 0.07, 0.12, 'sine', 1560); setTimeout(() => tone(1760, 0.1, 0.1, 'sine'), 70); },
   pingEnemy: () => { tone(980, 0.06, 0.14, 'square', 1200); setTimeout(() => tone(980, 0.06, 0.14, 'square', 1200), 110); },
@@ -94,6 +100,7 @@ export const sfx = {
   pick: () => tone(900, 0.05, 0.1, 'triangle', 1300),
   // a footstep: a soft scuff and a low thud (v: loudness, from distance and how fast they move)
   step: (v = 1) => { noise(0.06, 700 + Math.random() * 400, 0.16 * v, 'bandpass', 1.4); tone(85 + Math.random() * 20, 0.05, 0.07 * v, 'sine', 55); },
+  crash: (v = 1) => made.land(v),
   land: (v = 1) => { noise(0.12, 500, 0.25 * v, 'bandpass', 1); tone(70, 0.09, 0.12 * v, 'sine', 45); },
   heal: () => { tone(520, 0.12, 0.12, 'sine', 780); setTimeout(() => tone(780, 0.2, 0.12, 'sine'), 120); },
   glider: () => noise(0.5, 500, 0.2, 'bandpass', 0.8),
@@ -102,4 +109,37 @@ export const sfx = {
   slide: () => noise(0.45, 700, 0.22, 'bandpass', 0.6),
   stun: v => { noise(0.5, 1200, 0.5 * v, 'bandpass', 3); tone(220, 0.5, 0.25 * v, 'sine', 110); },
   flash: v => { noise(0.3, 5000, 0.6 * v, 'highpass'); tone(3200, 1.2, 0.12 * v, 'sine', 3000); },
+};
+// a recording a little higher or lower each time, or null if it isn't loaded yet
+const rec = (name, v, o = {}) => play(name, { ...o, v, rate: (o.rate || 1) * (0.96 + Math.random() * 0.08) });
+const AIR = 0.4;
+let healing = null;
+// v: loudness, from distance and how fast they move; ground: what's underfoot (footing.js), grass if not given
+export const sfx = {
+  hit: () => rec('ui-hit', 0.36) || made.hit(),
+  head: () => rec('ui-head', 0.4) || made.head(),
+  kill: () => rec('ui-kill', 0.5) || made.kill(),
+  hurt: () => rec('hurt', 0.5) || made.hurt(),
+  ping: () => rec('ping', 0.4) || made.ping(),
+  pingEnemy: () => rec('ping-enemy', 0.42) || made.pingEnemy(),
+  // near and far are different recordings: the blast itself up close, a dull roll from across the map, some of each between
+  boom: v => {
+    const near = Math.max(0, Math.min(1, (v - 0.4) / 0.4)), a = near > 0 && rec('boom', 1.2 * v * Math.sqrt(near), { low: near < 1 ? 900 + 9000 * near : 0 });
+    const b = near < 1 && rec('boom-far', 1.1 * v * Math.sqrt(1 - near)); if (!a && !b) made.boom(v);
+  },
+  stun: v => rec('stun', 0.85 * v, { low: v < 0.7 ? 1000 + 9000 * v : 0 }) || made.stun(v),
+  flash: v => { if (!rec('flash', v, { low: v < 0.7 ? 1000 + 9000 * v : 0 })) return made.flash(v); if (v > 0.6) rec('ring', 0.1 * (v - 0.6), { at: 0.05 }); }, // your ears ring if it went off near you
+  chest: (v = 1) => rec('chest', 0.42 * v) || made.chest(v),
+  pick: () => rec('pick', 0.3) || made.pick(),
+  // run: a sprint comes down harder and lower, with your kit shifting on you
+  step: (v = 1, ground = 'grass', run = false) => { if (!rec('step-' + ground, 0.24 * v, { rate: run ? 0.93 : 1 })) return made.step(v); if (run) rec('gear', 0.15 * v); },
+  land: (v = 1, ground = 'grass') => { if (!rec('land', 0.32 * v)) return made.land(v); rec('step-' + ground, 0.2 * v, { rate: 0.9 }); },
+  crash: (v = 1) => rec('crash', 0.38 * v) || made.crash(v), // something heavy and metal: a tractor into a wall, a crate landing
+  heal: () => rec('heal', 0.45) || made.heal(),
+  // the work of a heal, spread over the time it takes; healing(null) breaks it off
+  healing: (kind, secs) => { if (healing) healing.stop(0.08); healing = kind ? play(kind, { v: 0.36, rate: (kind === 'medkit' ? 5 : 2.2) / secs }) : null; },
+  glider: () => rec('glider', 0.35) || made.glider(),
+  pad: () => rec('pad', 0.5) || made.pad(),
+  toss: (pin = true) => { if (!rec('toss', 0.26, { at: pin ? 0.07 : 0 })) return made.toss(); if (pin) rec('pin', 0.22); },
+  slide: () => rec('slide', 0.42) || made.slide(),
 };

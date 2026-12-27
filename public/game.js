@@ -10,6 +10,7 @@ import {
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
+import { underfoot } from './footing.js';
 import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
@@ -371,7 +372,7 @@ export function poseSoldier(e, dt) {
   const ph = Math.floor(u.bob / Math.PI);
   if (ph !== u.stepPh) {
     u.stepPh = ph;
-    if (e !== player && sp > 2 && c < 0.5 && !e.seated && !e.drop && !e.zombie && e.alive !== false && state === 'playing') { const v = distVol(e.pos) * (sp > 6.5 ? 1 : 0.7); if (v > 0.08) sfx.step(v * 0.9); }
+    if (e !== player && sp > 2 && c < 0.5 && !e.seated && !e.drop && !e.zombie && e.alive !== false && state === 'playing') { const v = distVol(e.pos) * (sp > 6.5 ? 1 : 0.7); if (v > 0.08) sfx.step(v * 0.9, underfoot(e.pos), sp > 7.5); }
   }
   const sw = Math.sin(u.bob) * 0.7 * run * (1 - 0.5 * c);
   const hipY = HIP - 0.35 * c - 0.57 * s;
@@ -1595,7 +1596,9 @@ export function startHeal(e, want) {
     return;
   }
   e.useT = { type, start: now, end: now + HEALS[type].time, puff: now }; e.reloading = false; e.sprint = false;
+  if (e.isPlayer) { sfx.healing(type, HEALS[type].time); healHeard = true; }
 }
+let healHeard = false; // the sound of your heal is playing
 function updateHeal(e) {
   const u = e.useT; if (!u) return;
   if (!e.alive) { e.useT = null; return; }
@@ -1877,6 +1880,7 @@ export function tick(t) {
       if (e.reloading && now >= e.reloadEnd) finishReload(e);
       if (e.rlStop && !e.reloading) { if (now < e.reloadEnd - 0.05) e.rlStop(); e.rlStop = null; } // cut short: so is its sound
       if (e.useT && !e.remote) updateHeal(e);
+      if (healHeard && e === player && !e.useT) { healHeard = false; sfx.healing(null); } // done, or broken off
       if (!e.remote && (e.knock || e.rev)) { updateKnock(e, dt); updateRevive(e); }
     }
     if (mode === 'online') { updateRemotes(dt); updateRoster(); }
