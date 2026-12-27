@@ -5,7 +5,7 @@ the same knife; every gun is decided by the chest it came from. Uniforms and cam
 looks.
 
 **What was wrong.** Guns you picked up got your own unlocked attachments. Your three perks worked (faster reload, less
-blast damage, tighter hip fire, faster sprint). One callsign hit 1.5x as hard. Bots and new players got none of it.
+blast damage, tighter hip fire, faster sprint). One callsign hits 1.5x as hard, an easter egg that stays on purpose. Bots and new players got none of it.
 
 ## How other games do it
 

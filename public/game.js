@@ -74,8 +74,8 @@ const PROGRESS_KEY = 'spudbrawl-progress';
 let progRaw = null; try { progRaw = localStorage.getItem(PROGRESS_KEY); } catch (e) {}
 export const prog = P.loadProgress(progRaw);
 export function saveProgress() { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(prog)); } catch (e) {} progressSaved(); } // progressSaved: cloud copy, if signed in
-// this callsign hits 1.5x as hard (guns and frags), but not in battle royale, where everyone starts equal
-const isMuted = name => !oneLife() && String(name || '').trim().toLowerCase() === 'amimutted';
+// an easter egg, on in every mode: this callsign hits 1.5x as hard (guns and frags)
+const isMuted = name => String(name || '').trim().toLowerCase() === 'amimutted';
 export const binds = { ...DEFAULT_BINDS };
 if (settings.binds && typeof settings.binds === 'object') {
   const sb = settings.binds;
