@@ -41,7 +41,7 @@ function streakReached() {
 export function useStreak() {
   if (!streaksOn() || !player.alive || state !== 'playing' || !KS.ready.length) return;
   const id = KS.ready.shift(), s = STREAKS.find(x => x.id === id);
-  sfx.pad();
+  sfx.ping();
   if (id === 'scan') {
     KS.scanUntil = now + 25; toast('<em></em> overhead: enemies show on your minimap', s.name, false);
     if (mode === 'online') netEvent('ks', 0);
@@ -231,7 +231,7 @@ function flagChanged(f, prev) {
   if (f.own === me) {
     if (player.alive && inZone(player, f)) { sfx.kill(); gainXP(150, { cap: true }); medal(`Captured ${f.name}`, 150, 'cap'); }
     else toast('We took <em></em>', f.name, false);
-  } else if (f.own >= 0) { sfx.hurt(); toast('We lost <em></em>', f.name, false); }
+  } else if (f.own >= 0) { sfx.pingEnemy(); toast('We lost <em></em>', f.name, false); }
   else if (prev === me) toast('<em></em> is being taken', f.name, false);
 }
 // what the host sends: each flag's v and holder, then the scores

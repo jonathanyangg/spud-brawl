@@ -141,7 +141,7 @@ function stepVehicle(v, dt, turn) {
   let hit = false;
   const nx = v.x + vx * dt; if (floorAt(v, nx, v.z) !== Infinity) v.x = nx; else hit = true;
   const nz = v.z + vz * dt; if (floorAt(v, v.x, nz) !== Infinity) v.z = nz; else hit = true;
-  if (hit) { if (Math.abs(v.speed) > 5) { sfx.land(Math.min(1, Math.abs(v.speed) / 12)); } v.speed *= -0.2; }
+  if (hit) { if (Math.abs(v.speed) > 5) { sfx.crash(Math.min(1, Math.abs(v.speed) / 12)); } v.speed *= -0.2; }
   const floor = floorAt(v, v.x, v.z), ground = floor === Infinity ? v.y : floor;
   if (v.y > ground + 0.01) { v.vy -= G * dt; v.y = Math.max(ground, v.y + v.vy * dt); } else { v.y = ground; v.vy = 0; }
   if (v.y <= ground) v.vy = 0;

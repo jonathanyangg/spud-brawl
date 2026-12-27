@@ -117,7 +117,8 @@ that version into the import map in `index.html`, so no CDN is needed. Run `npm 
 - `public/nav.js`: the ground grid bots and zombies path on
 - `tools/mapcheck.mjs`: builds maps in Node and checks spawns, stairs, pads and that the ground is all connected (`node tools/mapcheck.mjs [map] --png` also draws a top-down picture)
 - `public/config.js`: weapons, movement speeds, bot skill, default key bindings
-- `public/audio.js`: generated sound effects
+- `public/audio.js`: sound effects: which recording plays when, and generated ones until they've loaded
+- `public/footing.js`: what's underfoot, for footsteps
 - `public/music.js`: generated soundtrack (Web Audio, no files). Only the menu theme plays; matches have no music
 - `public/progress.js`: XP, levels, unlock rules and attachment stats (pure logic, tested by `npm test`)
 - `public/skins.js`: camo patterns drawn on a canvas, used on soldiers, guns and Armory swatches
