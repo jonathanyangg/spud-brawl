@@ -17,7 +17,7 @@ import { cleanRoom, net, netSend } from './netsync.js';
 import { $, clamp } from './util.js';
 import { currentMap, mapFor, MAPS } from './world.js';
 import { copyInvite, freshCode, GAME_HELP, joinCode, lobbyGroups, lobbyStatus, renderLobbyUI, roomInfo, roomList } from './menu.js';
-import { actionFor, applyQuality, binds, cfg, game, maxTeams, player, prog, saveSettings, settings, squadsOn, startGame, state, teamsOn, toMenu } from './game.js';
+import { actionFor, applyQuality, binds, cfg, game, maxTeams, player, prog, saveProgress, saveSettings, settings, squadsOn, startGame, state, teamsOn, toMenu } from './game.js';
 
 const root = $('front'), ui = $('ui'), qs = (q, r = ui) => r.querySelector(q), qa = (q, r = ui) => [...r.querySelectorAll(q)];
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches, esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -30,10 +30,13 @@ const key = k => `<span class="key">${k}</span>`, dot = '<i class="dot"></i>', A
 const TABS = [['play', 'Play'], ['guns', 'Guns'], ['op', 'Operator'], ['set', 'Settings']], tabs = () => (over ? TABS.slice(1) : TABS);
 function head(title, list = tabs(), on = scr) {
   const li = P.levelInfo(prog.xp);
-  return `<div id="hd"><h1>${title}</h1><div id="tabs">${key('Q')}${list.map(([k, n]) => `<button type="button" id="tab-${k}" data-t="${k}" class="${k === on ? 'on' : ''}">${n}${k === 'guns' && prog.fresh ? `<b class="new">${prog.fresh} new</b>` : ''}</button>`).join('')}<span class="key r">E</span></div>
+  return `<div id="hd"><h1>${title}</h1><div id="tabs">${key('Q')}${list.map(([k, n]) => `<button type="button" id="tab-${k}" data-t="${k}" class="${k === on ? 'on' : ''}">${n}${k === 'guns' || k === 'op' ? count(prog.news.filter(q => (q[0] === 'u') === (k === 'op'))) : ''}</button>`).join('')}<span class="key r">E</span></div>
     ${shop.on ? `<button type="button" id="purse" data-t="me">${shop.coins.toLocaleString()} coins${shop.spin ? '<b class="new">Free spin</b>' : ''}</button>` : ''}<button type="button" id="me" data-t="me" aria-label="Your profile, level ${li.level}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 12l9-7 9 7M3 19l9-7 9 7"/></svg><b>${li.level}</b><span><i>${esc(settings.name)}</i><u><em style="width:${li.need ? 100 * li.into / li.need : 100}%"></em></u></span></button></div>`;
 }
 const foot = (keys, tip = '') => `<div id="ft">${keys.map(([a, b, c]) => `<button type="button" data-k="${c || ''}" tabindex="-1">${key(a)}${b}</button>`).join('')}${tip ? `<span class="tip">${tip}</span>` : ''}</div>`;
+// the tag on whatever you've unlocked and not looked at yet, and on the way to it (with how many). Looking takes it off, from the next time the screen is drawn
+const tag = (...keys) => (P.isNew(prog, ...keys) ? '<b class="nu">New</b>' : ''), count = l => (l.length ? `<b class="nu">${l.length} new</b>` : '');
+const looked = (...keys) => { if (P.looked(prog, ...keys)) saveProgress(); };
 const BACK = ['Esc', 'Back', 'Escape'];
 const row = (id, name, v = '', text = '', cls = '', more = '', dom = '') => `<button type="button" class="row ${cls}" data-f="${id}" ${dom}><span class="l"><span class="n">${name}</span>${v}</span>${text || more ? `<span class="x">${text}${more}</span>` : ''}</button>`;
 const val = v => `<span class="v">${v}</span>`, cyc = (id, v) => `<span class="v plain">${v}</span><span class="arr"><span data-d="-1" data-of="${id}">&#9666;</span><span class="v">${v}</span><span data-d="1" data-of="${id}">&#9656;</span></span>`;
@@ -218,21 +221,24 @@ const attOf = g => prog.att[g].filter(a => P.attachUnlocked(prog, a, g)), perksO
 const pips = g => Array.from({ length: P.carryMax(prog, g) }, (_, i) => `<i class="dot ${i < attOf(g).length ? '' : 'no'}"></i>`).join(''), dots = g => (WEAPONS[g].noAtt ? '' : `<span class="dots">${pips(g)}</span>`); // one for each part it can carry
 // kills with it, and how far to its next camo
 function kills(g) { const next = P.CAMOS.find(([id, k]) => Number.isFinite(k) && !P.camoUnlocked(prog, g, id)), k = prog.wk[g]; return `<span class="lv">${k} kill${k === 1 ? '' : 's'}<u><i style="width:${next ? clamp(100 * k / next[1], 0, 100) : 100}%"></i></u></span>`; }
+// the names of what's new for a gun, under its numbers
+const gotText = g => { const l = P.newsFor(prog, g).map(k => (k[0] === 'w' ? 'This gun' : P.newsName(prog, k))), n = l.length; return n ? `<p class="got"><b class="nu">New</b>${l.slice(0, 4).join(', ')}${n > 4 ? ` and ${n - 4} more` : ''}</p>` : ''; };
 V.guns = {
   html() {
     const L = prog.loadout, thr = sub === 'thr', pk = sub === 'pick';
-    const list = pk ? WEAPONS.map((w, g) => { const ok = P.weaponUnlocked(prog, g), at = L.indexOf(g); return `<button type="button" class="gc short ${ok ? '' : 'off'}" data-f="g_${g}"><span class="nm">${w.name}</span>${sil(g)}${at >= 0 ? `<span class="dots">${dot}<span class="k">Slot ${at + 1}</span></span>` : ''}${ok ? kills(g) : lock(`Level ${w.level}`)}</button>`; }).join('') + (L.length > 1 && slot < L.length ? row('g_none', 'Leave this slot empty') : '')
-      : thr ? Object.entries(THROWABLES).map(([k, t]) => row('t_' + k, t.name, k === prog.nade ? dot : P.throwableUnlocked(prog, k) ? '' : lock(`Level ${t.level}`), '', 'trow ' + (P.throwableUnlocked(prog, k) ? '' : 'off'))).join('')
-      : [0, 1, 2].map(i => { const g = L[i]; return g === undefined ? `<button type="button" class="gc none" data-f="s_${i}"><span class="k">Slot ${i + 1}</span><span class="nm">Empty</span></button>` : `<button type="button" class="gc" data-f="s_${i}"><span class="k">Slot ${i + 1}</span><span class="nm">${WEAPONS[g].name}</span>${sil(g)}${dots(g)}${kills(g)}</button>`; }).join('')
-        + row('thr', 'Throwable', val(THROWABLES[prog.nade].name)) + `<div class="half">${prog.perks.map((p, i) => `<button type="button" class="gc" data-f="k_${i}">${ic(p)}<span class="nm">${PERK[p].name}</span></button>`).join('')}</div>`;
-    return head(pk ? `Slot ${slot + 1} weapon` : thr ? 'Throwable' : 'Loadout') + `<div class="col tight">${list}</div><div class="info ${thr ? 'side' : ''}" id="inf"></div>${thr ? turnHint() : ''}${sub ? '' : `<div class="acts"><button type="button" class="btn" data-f="chg">${key('C')}Change gun</button><button type="button" class="btn" data-f="smith">${key('G')}Gunsmith</button></div>`}`
+    const list = pk ? WEAPONS.map((w, g) => { const ok = P.weaponUnlocked(prog, g), at = L.indexOf(g); return `<button type="button" class="gc short ${ok ? '' : 'off'}" data-f="g_${g}"><span class="nm">${w.name}${tag('w' + g) || count(P.newsFor(prog, g))}</span>${sil(g)}${at >= 0 ? `<span class="dots">${dot}<span class="k">Slot ${at + 1}</span></span>` : ''}${ok ? kills(g) : lock(`Level ${w.level}`)}</button>`; }).join('') + (L.length > 1 && slot < L.length ? row('g_none', 'Leave this slot empty') : '')
+      : thr ? Object.entries(THROWABLES).map(([k, t]) => row('t_' + k, t.name + tag('t' + k), k === prog.nade ? dot : P.throwableUnlocked(prog, k) ? '' : lock(`Level ${t.level}`), '', 'trow ' + (P.throwableUnlocked(prog, k) ? '' : 'off'))).join('')
+      : [0, 1, 2].map(i => { const g = L[i]; return g === undefined ? `<button type="button" class="gc none" data-f="s_${i}"><span class="k">Slot ${i + 1}</span><span class="nm">Empty</span></button>` : `<button type="button" class="gc" data-f="s_${i}"><span class="k">Slot ${i + 1}</span><span class="nm">${WEAPONS[g].name}${count(P.newsFor(prog, g))}</span>${sil(g)}${dots(g)}${kills(g)}</button>`; }).join('')
+        + row('thr', 'Throwable' + count(prog.news.filter(k => k[0] === 't')), val(THROWABLES[prog.nade].name)) + `<div class="half">${prog.perks.map((p, i) => `<button type="button" class="gc" data-f="k_${i}">${ic(p)}<span class="nm">${PERK[p].name}</span>${tag(...PERKS[i].map(q => 'p' + q[0]))}</button>`).join('')}</div>`;
+    return head(pk ? `Slot ${slot + 1} weapon` : thr ? 'Throwable' : 'Loadout') + `<div class="col tight">${list}</div><div class="info ${thr ? 'side' : ''}" id="inf"></div>${thr ? turnHint() : ''}${sub ? '' : `<div class="acts"><button type="button" class="btn" data-f="chg">${key('C')}Change gun${count([0, 1, 2, 3, 4, 5].filter(g => !L.includes(g)).flatMap(g => P.newsFor(prog, g)).filter((k, i, l) => /\d/.test(k[1]) && l.indexOf(k) === i))}</button><button type="button" class="btn" data-f="smith">${key('G')}Gunsmith<span id="gsNew"></span></button></div>`}`
       + foot([BACK, ['Enter', pk ? 'Carry this gun' : thr ? 'Carry this' : 'Select', 'Enter'], ['Drag', thr ? 'Turn it' : 'Turn the gun']], equal() || later() || (pk ? 'Bars compare with the gun you carry now' : thr ? 'You carry one kind of throwable' : 'Perks work on every gun you carry'));
   },
   first: 's_0',
-  show(g, base) { stage({ gun: g }); $('inf').innerHTML = `<h2>${WEAPONS[g].name}</h2><p>${KIND[g]}. ${ABOUT[g]}</p>${bars(nums(g, attOf(g), base ? [] : perksOn(g)), base || nums(g))}`; },
+  show(g, base) { stage({ gun: g }); $('inf').innerHTML = `<h2>${WEAPONS[g].name}</h2><p>${KIND[g]}. ${ABOUT[g]}</p>${bars(nums(g, attOf(g), base ? [] : perksOn(g)), base || nums(g))}${gotText(g)}`; const n = $('gsNew'); if (n) n.innerHTML = count(P.newsFor(prog, g).filter(k => k[0] !== 'w')); },
   turn(id, d) { if (sub !== 'thr') return false; view.push(d); return true; },
   focus(id) {
     const k = id.slice(2), t = id[1] === '_' ? id[0] : '';
+    if (t === 't') looked('t' + k); if (t === 'g') looked('w' + k);
     if (t === 't') { const w = THROWABLES[k], on = prog.nade === k, ok = P.throwableUnlocked(prog, k); stage({ nade: k }); view.turnTo(view.state.yaw, 0.12, 1); $('inf').innerHTML = `<h2>${w.name}</h2><p>${NADES[k][1]}</p>${kv([['Type', NADES[k][0]], ['Next one ready in', `${w.cd} s`], ['Status', on ? '<em>Carrying</em>' : ok ? 'Ready to carry' : `Unlocks at level ${w.level}`]])}`; return; }
     if (t === 's' && prog.loadout[+k] !== undefined) { slot = +k; this.show(prog.loadout[slot]); }
     if (t === 's' && prog.loadout[+k] === undefined) { slot = +k; $('inf').innerHTML = '<h2>Empty</h2><p>Carry up to three guns. Pick one for this slot.</p>'; }
@@ -264,7 +270,7 @@ const plates = () => [...(WEAPONS[G()].noAtt ? [] : SLOTS.filter(([s]) => attach
 // a gun that carries all it can takes a part only in place of the one in the same slot
 const full = s => !isPerk(s) && !inSlot(s) && attOf(G()).length >= P.carryMax(prog, G());
 function fullText() { const g = G(), n = P.carryMax(prog, g), next = P.carryNext(prog, g); return `Your ${WEAPONS[g].name} carries ${n} parts and has ${n} on. Take one off first${next ? `, or get ${next[1]} kills with it to carry ${next[0]}` : ''}.`; }
-function carryText() { const g = G(), n = attOf(g).length, max = P.carryMax(prog, g), next = P.carryNext(prog, g); return `<span>${n} of ${max} parts</span>${pips(g)}${next ? `<span class="nx">Carry ${next[0]} at ${next[1]} kills<u><i style="width:${100 * prog.wk[g] / next[1]}%"></i></u>${prog.wk[g]}/${next[1]}</span>` : ''}`; }
+function carryText() { const g = G(), n = attOf(g).length, max = P.carryMax(prog, g), next = P.carryNext(prog, g); return `<span>${n} of ${max} parts${tag(`n${g}${max}`)}</span>${pips(g)}${next ? `<span class="nx">Carry ${next[0]} at ${next[1]} kills<u><i style="width:${100 * prog.wk[g] / next[1]}%"></i></u>${prog.wk[g]}/${next[1]}</span>` : ''}`; }
 const camos = () => [...P.CAMOS.map(c => c[0]), ...(shop.on ? P.premiumOf('camo') : P.premiumOf('camo').filter(id => prog.owned.includes(id)))];
 // a shop look you don't own yet: its price, or that only the spin gives it
 const price = id => (P.PREMIUM[id] && !prog.owned.includes(id) ? P.PREMIUM[id].price : null), priceText = n => (n ? `${n.toLocaleString()} coins` : 'Daily spin only');
@@ -272,10 +278,10 @@ let spot = null; // the part a callout line points at
 V.smith = {
   html() {
     const g = G(), w = WEAPONS[g];
-    const plate = ([id, nm]) => { const o = partOf(id), any = o || attachFor(g, id).some(open_); return `<button type="button" class="plate ${o ? 'f' : ''} ${isPerk(id) ? 'pk' : ''}" data-f="${id}">${ic(o || (any ? attachFor(g, id)[0] : 'lock'))}<span class="k">${nm}</span><span class="nm">${o ? (PERK[o] || ATT[o]).name : any ? 'Empty' : 'Locked'}</span>${o ? dot : ''}</button>`; };
-    const body = camoTab ? `<div class="camos">${camos().map(c => { const ok = P.camoUnlocked(prog, g, c), pr = price(c); return `<button type="button" class="sq ${ok ? '' : 'off'}" data-f="c_${c}" data-key="${c}">${chip(c)}<span>${P.LOOKS[c].name}</span>${prog.camo[g] === c ? dot : ok ? '' : ic('lock')}</button>`; }).join('')}</div><div class="camoNote" id="cn"></div>`
+    const plate = ([id, nm]) => { const o = partOf(id), any = o || attachFor(g, id).some(open_); return `<button type="button" class="plate ${o ? 'f' : ''} ${isPerk(id) ? 'pk' : ''}" data-f="${id}">${ic(o || (any ? attachFor(g, id)[0] : 'lock'))}<span class="k">${nm}${isPerk(id) ? tag(...PERKS[+id[1]].map(q => 'p' + q[0])) : tag(...attachFor(g, id).map(a => P.partKey(a, g)))}</span><span class="nm">${o ? (PERK[o] || ATT[o]).name : any ? 'Empty' : 'Locked'}</span>${o ? dot : ''}</button>`; };
+    const body = camoTab ? `<div class="camos">${camos().map(c => { const ok = P.camoUnlocked(prog, g, c), pr = price(c); return `<button type="button" class="sq ${ok ? '' : 'off'}" data-f="c_${c}" data-key="${c}">${chip(c)}<span>${P.LOOKS[c].name}</span>${tag(`c${g}${c}`)}${prog.camo[g] === c ? dot : ok ? '' : ic('lock')}</button>`; }).join('')}</div><div class="camoNote" id="cn"></div>`
       : `<svg id="ln"></svg><div id="pls" class="${sub ? 'open' : ''}">${plates().map(plate).join('')}</div>${sub ? this.pop() : ''}`;
-    return head(w.name + ' Gunsmith', g === 5 ? [['c1', 'Camo']] : [['c0', 'Attachments'], ['c1', 'Camo']], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : carryText()}</div><div class="sb" id="sb"></div>`
+    return head(w.name + ' Gunsmith', [...(g === 5 ? [] : [['c0', 'Attachments' + count([...P.newsFor(prog, g).filter(k => k[0] === 'a' || k[0] === 'n'), ...prog.news.filter(k => k[0] === 'p')])]]), ['c1', 'Camo' + count(P.newsFor(prog, g).filter(k => k[0] === 'c'))]], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : carryText()}</div><div class="sb" id="sb"></div>`
       + (sub === 'buy' ? buyBox(pick) : '') + foot([BACK, ['Enter', 'Select', 'Enter'], ...(camoTab ? [] : [['X', 'Remove', 'x'], ['R', 'Remove all', 'r']]), ['Drag', 'Turn the gun'], ['Wheel', 'Zoom']], equal() || later() || (camoTab ? 'Each gun keeps its own camo' : 'Perks work on every gun you carry'));
   },
   pop() { // everything that goes in one place, with what each does and what a locked one asks for
@@ -283,17 +289,17 @@ V.smith = {
     return `<div class="pop opts"><h4>${plates().find(p => p[0] === sub)[1]}</h4>${full(sub) ? `<p class="full" id="full">${fullText()}</p>` : ''}${list.map(k => {
       if (k === 'none') return row('o_none', `${ic('none')}None`, on ? '' : dot, 'The gun as it came.');
       const D = PERK[k] || ATT[k], ok = open_(k), need = ok || pk ? null : P.attachNeed(prog, k, g);
-      return row('o_' + k, `${ic(ok ? k : 'lock')}${D.name}`, k === on ? dot : ok ? '' : pk ? val(`Level ${D.lv}`) : '', `${D.desc}.`, ok ? '' : 'off', need ? `<span class="need">${need.text}<span><u><i style="width:${100 * need.done}%"></i></u><b>${need.short}</b></span></span>` : '');
+      return row('o_' + k, `${ic(ok ? k : 'lock')}${D.name}${tag(pk ? 'p' + k : P.partKey(k, g))}`, k === on ? dot : ok ? '' : pk ? val(`Level ${D.lv}`) : '', `${D.desc}.`, ok ? '' : 'off', need ? `<span class="need">${need.text}<span><u><i style="width:${100 * need.done}%"></i></u><b>${need.short}</b></span></span>` : '');
     }).join('')}</div>`;
   },
   get first() { return camoTab ? 'c_' + prog.camo[G()] : plates()[0]?.[0]; },
-  drawn() { place(); this.nums(); },
+  drawn() { place(); this.nums(); if (!camoTab) looked(`n${G()}${P.carryMax(prog, G())}`); },
   // the gun as it is against a bare one, or a part you're looking at against the gun as it is
   nums(att, perks) { const g = G(), now = nums(g, attOf(g), perksOn(g)); $('sb').innerHTML = `<p>${att ? 'Against your gun as it is' : 'Against the bare gun'}</p>${att ? bars(nums(g, att, perks), now, SMITH) : bars(now, nums(g), SMITH)}`; },
   focus(id) {
     if (id.startsWith('b_')) return;
-    if (id.startsWith('c_')) { const c = id.slice(2), g = G(), ok = P.camoUnlocked(prog, g, c), pr = price(c); stage({ camo: c }); $('cn').textContent = `${P.LOOKS[c].name}: ${prog.camo[g] === c ? 'on your gun' : ok ? 'ready to use' : pr !== null ? `${priceText(pr)}, fits every gun` : `needs ${P.camoNeed(prog, g, c)}`}`; return; }
-    if (id.startsWith('o_')) { const k = id.slice(2), a = attOf(G()); point(k === 'none' ? sub : k, true, k === 'none' ? null : k); if (PERK[k]) this.nums(a, prog.perks.map((p, i) => (i === PERK[k].slot ? k : p))); else this.nums(k === 'none' ? a.filter(x => ATT[x].slot !== sub) : withPart(a, k), perksOn(G())); return; }
+    if (id.startsWith('c_')) { const c = id.slice(2), g = G(), ok = P.camoUnlocked(prog, g, c); looked(`c${g}${c}`); const pr = price(c); stage({ camo: c }); $('cn').textContent = `${P.LOOKS[c].name}: ${prog.camo[g] === c ? 'on your gun' : ok ? 'ready to use' : pr !== null ? `${priceText(pr)}, fits every gun` : `needs ${P.camoNeed(prog, g, c)}`}`; return; }
+    if (id.startsWith('o_')) { const k = id.slice(2), a = attOf(G()); if (k !== 'none') looked(PERK[k] ? 'p' + k : P.partKey(k, G())); point(k === 'none' ? sub : k, true, k === 'none' ? null : k); if (PERK[k]) this.nums(a, prog.perks.map((p, i) => (i === PERK[k].slot ? k : p))); else this.nums(k === 'none' ? a.filter(x => ATT[x].slot !== sub) : withPart(a, k), perksOn(G())); return; }
     const o = partOf(id); point(o || id, false, o || (id === 'laser' ? null : id)); this.nums(); // (there's a part called laser too)
   },
   enter(id) {
@@ -354,10 +360,10 @@ const uniforms = () => [...P.UNIFORMS.map(u => u[0]), ...P.EVENT_LOOKS.map(e => 
 const unlockOf = id => { const u = P.UNIFORMS.find(q => q[0] === id), e = P.EVENT_LOOKS.find(q => q[0] === id); return u ? `Level ${u[1]}` : e ? e[1] : priceText(P.PREMIUM[id].price); };
 let look = null; // the uniform being looked at
 V.op = {
-  html: () => head('Operator') + `<div class="col tight uni">${uniforms().map(id => { const ok = P.uniformUnlocked(prog, id); return `<button type="button" class="row ${ok ? '' : 'off'}" data-f="u_${id}" data-key="${id}" aria-pressed="${prog.uniform === id}"><span class="l">${chip(id)}<span class="n">${P.LOOKS[id].name}</span>${prog.uniform === id ? dot : ok ? '' : P.EVENT_LOOKS.some(e => e[0] === id) ? lock('Event') : lock(unlockOf(id))}</span></button>`; }).join('')}</div><div class="opi" id="opi"></div>${turnHint()}${sub === 'buy' ? buyBox(pick) : ''}` + foot([BACK, ['Enter', 'Wear', 'Enter'], [ARROWS, 'Turn']], 'Your uniform is what other players see'),
+  html: () => head('Operator') + `<div class="col tight uni">${uniforms().map(id => { const ok = P.uniformUnlocked(prog, id); return `<button type="button" class="row ${ok ? '' : 'off'}" data-f="u_${id}" data-key="${id}" aria-pressed="${prog.uniform === id}"><span class="l">${chip(id)}<span class="n">${P.LOOKS[id].name}${tag('u' + id)}</span>${prog.uniform === id ? dot : ok ? '' : P.EVENT_LOOKS.some(e => e[0] === id) ? lock('Event') : lock(unlockOf(id))}</span></button>`; }).join('')}</div><div class="opi" id="opi"></div>${turnHint()}${sub === 'buy' ? buyBox(pick) : ''}` + foot([BACK, ['Enter', 'Wear', 'Enter'], [ARROWS, 'Turn']], 'Your uniform is what other players see'),
   get first() { return 'u_' + prog.uniform; },
   turn(id, d) { turn(-d * 2.2); return true; },
-  focus(id) { if (id.startsWith('b_')) return; const k = look = id.slice(2), ok = P.uniformUnlocked(prog, k); $('opi').innerHTML = `<h2>${P.LOOKS[k].name}</h2>${kv([['Unlock', unlockOf(k)], ['Status', prog.uniform === k ? '<em>Wearing</em>' : ok ? 'Ready to wear' : price(k) ? 'For sale' : 'Locked'], ['Matches', prog.matches], ['Won', prog.wins]])}`; },
+  focus(id) { if (id.startsWith('b_')) return; const k = look = id.slice(2), ok = P.uniformUnlocked(prog, k); looked('u' + k); $('opi').innerHTML = `<h2>${P.LOOKS[k].name}</h2>${kv([['Unlock', unlockOf(k)], ['Status', prog.uniform === k ? '<em>Wearing</em>' : ok ? 'Ready to wear' : price(k) ? 'For sale' : 'Locked'], ['Matches', prog.matches], ['Won', prog.wins]])}`; },
   enter(id) { const k = id.slice(2); if (id.startsWith('b_')) return buyEnter(id, u => { prog.uniform = u; }, 'u_'); if (P.uniformUnlocked(prog, k)) { prog.uniform = k; changed(); return draw(id); } if (price(k)) { pick = k; open('buy', 'b_yes'); } },
 };
 
@@ -424,7 +430,7 @@ function draw(id) {
 function open(s, id) { sub = s; buyMsg = ''; draw(id); if (s === 'find') roomList.now?.(); }
 export function go(s, id) {
   if (s === 'play' && state === 'lobby') s = 'lobby'; const was = scr; scr = s; sub = pick = null; look = null; rebinding = null;
-  if ((s === 'guns' || s === 'smith') && up) { if (prog.fresh && s === 'guns') { prog.fresh = 0; changed(); } root.dataset.s = s; stage({}); view.turnTo(...REST); }
+  if ((s === 'guns' || s === 'smith') && up) { root.dataset.s = s; stage({}); view.turnTo(...REST); }
   if (s === 'op') { ST.yaw = 0; ST.spin = 0; }
   draw(id || (s !== 'smith' && s !== 'set' ? last[s] : null)); if (!calm && was !== s && up) ui.animate([{ opacity: 0 }, { opacity: 1 }], 150);
 }

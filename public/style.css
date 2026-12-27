@@ -26,6 +26,7 @@ a{color:var(--ah)}
 .key{display:inline-flex;align-items:center;justify-content:center;min-width:2.3rem;height:max(16px,1.8rem);padding:0 .5rem;background:#c5d0d8;color:#0c1319;font:600 max(12px,1.1rem)/1 Saira,sans-serif;border-radius:2px;text-shadow:none;letter-spacing:0;text-transform:none}
 .btn{min-height:max(30px,3.8rem);padding:.3rem 1.8rem;background:rgba(43,57,69,.8);display:inline-flex;align-items:center;justify-content:center;gap:1rem;letter-spacing:.05em;text-transform:uppercase;font-size:max(12px,1.35rem);white-space:nowrap}
 .btn:hover:not(:disabled),.btn.on,.btn.ready{background:var(--sel);box-shadow:var(--edge)}
+.nu{display:inline-block;flex:none;margin-left:.8rem;padding:.25em .5em;vertical-align:.12em;background:var(--y);color:#151a1e;font:600 max(11px,1.05rem)/1 Saira,sans-serif;letter-spacing:.03em;text-transform:none;white-space:nowrap}.half .nu{position:absolute;right:.5rem;top:.5rem;margin:0}.plate .k{white-space:nowrap;margin-right:-1.8rem}.plate .nu{margin-left:.5rem;padding:.2em .4em}.sq .nu{position:absolute;left:.5rem;top:.5rem;margin:0}.got{line-height:1.4}.got .nu{margin:0 .8rem 0 0}
 .new{font-weight:500;font-size:max(12px,1.1rem);letter-spacing:.04em;text-transform:none;color:var(--y);margin-left:.8rem}
 .ic{width:2.4rem;height:2.4rem;fill:#e4ecf1;flex:none}
 .sil{display:block;width:100%;height:100%;object-fit:contain;transform:scaleX(-1)}

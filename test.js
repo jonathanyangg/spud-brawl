@@ -44,6 +44,11 @@ import { BUILDS, brGun, gunTitle, nextPart, packGun, partsOf, unpackGun } from '
   assert.equal(r.levelUp, P.level(q)); assert.ok(r.levelUp >= 4);
   assert.ok(r.unlocks.includes('Woodland uniform') && r.unlocks.includes('Extended mag'), r.unlocks.join());
   assert.equal(q.fresh, r.unlocks.length); assert.equal(q.matches, 1); assert.equal(q.wins, 1);
+  // each new thing is marked until you look at it, and the marks survive a reload; made-up ones don't
+  assert.ok(P.isNew(q, 'uwoodland') && q.news.includes(P.partKey('ext', 0)) && P.newsFor(q, 0).map(k => P.newsName(q, k)).includes('Extended mag'));
+  const nw = P.loadProgress(JSON.stringify({ ...q, news: [...q.news, 'ugold', 'junk', q.news[0]] })); assert.deepEqual([nw.news, nw.fresh], [q.news, q.fresh]);
+  assert.ok(P.looked(nw, 'uwoodland')); assert.ok(!P.looked(nw, 'uwoodland')); assert.ok(!P.isNew(nw, 'uwoodland')); assert.equal(nw.fresh, q.fresh - 1);
+  assert.deepEqual([P.loadProgress(JSON.stringify({ fresh: 5 })).fresh, P.newsFor(P.newProgress(), 0)], [0, []], 'an old save has a count but no names');
   P.award(q, 50, { kill: { w: WEAPONS.length, head: false } }); assert.deepEqual(q.wk, [1, 0, 0, 0, 0, 0], 'frag kills count toward no gun');
   P.award(q, -500); assert.equal(q.xp, 3150, 'negative XP is ignored');
 

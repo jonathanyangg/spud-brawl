@@ -67,7 +67,7 @@ export const CAMOS = [['factory', 0, 0], ['woodland', 10, 0], ['desert', 25, 0],
 
 const fill = v => Array.from({ length: N }, () => (typeof v === 'function' ? v() : v));
 export const newProgress = () => ({ xp: 0, wk: fill(0), wh: fill(0), uniform: 'olive', camo: fill('factory'), att: fill(() => []),
-  loadout: [0, 1, 2], nade: 'frag', perks: [...PERK_DEFAULT], matches: 0, wins: 0, fresh: 0, bestAim: 0, owned: [], ev: [] });
+  loadout: [0, 1, 2], nade: 'frag', perks: [...PERK_DEFAULT], matches: 0, wins: 0, fresh: 0, news: [], bestAim: 0, owned: [], ev: [] }); // news: what's unlocked and not looked at yet (keys as in unlockLabels); fresh: how many
 const cleanOwned = v => (Array.isArray(v) ? [...new Set(v)].filter(id => Object.hasOwn(PREMIUM, id)) : []);
 // localStorage is user-editable: keep only well-formed values.
 // owned: the server's list of premium items; when given it replaces whatever the save claims.
@@ -79,7 +79,7 @@ export function loadProgress(raw, owned) {
   if (owned === undefined) p.owned = cleanOwned(o.owned); // a local cache of what the server said; cosmetic only
   const n = v => (Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0);
   p.ev = cleanEv(o.ev);
-  p.xp = n(o.xp); p.matches = n(o.matches); p.wins = n(o.wins); p.fresh = n(o.fresh); p.bestAim = n(o.bestAim);
+  p.xp = n(o.xp); p.matches = n(o.matches); p.wins = n(o.wins); p.bestAim = n(o.bestAim);
   for (let i = 0; i < N; i++) { p.wk[i] = n(o.wk?.[i]); p.wh[i] = n(o.wh?.[i]); }
   for (let i = 0; i < N; i++) { // after all kill counts: nebula depends on other weapons
     if (camoUnlocked(p, i, o.camo?.[i])) p.camo[i] = o.camo[i];
@@ -92,6 +92,7 @@ export function loadProgress(raw, owned) {
   }
   if (throwableUnlocked(p, o.nade)) p.nade = o.nade;
   if (Array.isArray(o.perks)) for (let i = 0; i < PERKS.length; i++) if (perkUnlocked(p, i, o.perks[i])) p.perks[i] = o.perks[i];
+  if (Array.isArray(o.news)) { const has = unlockLabels(p); p.news = [...new Set(o.news)].filter(k => has.has(k)); p.fresh = p.news.length; }
   return p;
 }
 
@@ -177,6 +178,7 @@ function unlockLabels(p) {
   for (let i = 0; i < N; i++) if (!WEAPONS[i].noAtt && carryMax(p, i) > CARRY[0][0]) out.set(`n${i}${carryMax(p, i)}`, `${WEAPONS[i].name} carries ${carryMax(p, i)} parts`);
   for (let i = 0; i < N; i++) if (weaponUnlocked(p, i)) out.set('w' + i, WEAPONS[i].name);
   for (const t in THROWABLES) if (throwableUnlocked(p, t)) out.set('t' + t, THROWABLES[t].name);
+  PERKS.forEach((l, i) => { for (const [id, name] of l) if (perkUnlocked(p, i, id)) out.set('p' + id, `${name} perk`); });
   return out;
 }
 // Add XP (and a kill or match result); returns the new level, if any, and what just unlocked.
@@ -188,10 +190,20 @@ export function award(p, xp, { kill, match, win, event } = {}) {
   if (match) p.matches++;
   if (win) p.wins++;
   if (event) p.ev = cleanEv([...(p.ev || []), event]);
-  const unlocks = [...unlockLabels(p)].filter(([k]) => !before.has(k)).map(([, v]) => v);
-  p.fresh += unlocks.length;
+  const got = [...unlockLabels(p)].filter(([k]) => !before.has(k)), unlocks = got.map(([, v]) => v);
+  p.news = [...new Set([...p.news, ...got.map(([k]) => k)])]; p.fresh = p.news.length;
   return { levelUp: level(p) > lvl ? level(p) : null, unlocks };
 }
+
+// ---------- what's new: marked in the menus until you look at it ----------
+// a part earned by level is one key for every gun, one earned by kills has the gun's number in it
+export const partKey = (id, wi) => (ATTACH[id].unlock.level ? 'a' + id : `a${wi}${id}`);
+export const isNew = (p, ...keys) => keys.some(k => p.news.includes(k));
+// everything new for one gun: itself, its camos, its parts and how many it carries
+export const newsFor = (p, wi) => p.news.filter(k => (/^[acnw]\d/.test(k) ? +k[1] === wi : k[0] === 'a' && !WEAPONS[wi].noAtt && attachFits(k.slice(1), wi)));
+export const newsName = (p, k) => (unlockLabels(p).get(k) || '').split(' \u00b7 ')[0];
+// you've looked at these; true if any was new
+export function looked(p, ...keys) { const n = p.news.length; p.news = p.news.filter(k => !keys.includes(k)); p.fresh = p.news.length; return p.fresh < n; }
 
 // one weapon with your equipped attachments applied (a copy; WEAPONS is never changed)
 export function armedWeapon(p, i) {
