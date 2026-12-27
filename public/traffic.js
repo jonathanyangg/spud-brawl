@@ -18,15 +18,15 @@ function skin(rows) {
 // a body: its outline half across at each x, from the sill to the middle of the roof, mirrored, and closed at both ends
 function shell(xs, half) {
   const rows = xs.map(([x, k]) => { const o = half(x, k), h = [[k, 0], [...o[0]], ...o]; return [...h.map(([y, z]) => [x, y, z]), ...h.slice(0, -1).reverse().map(([y, z]) => [x, y, -z])]; });
-  const shut = (r, x) => { const y = (Math.min(...r.map(p => p[1])) + Math.max(...r.map(p => p[1]))) / 2; return [0.66, 0.33, 0].map(k => r.map(p => [x, y + (p[1] - y) * k, p[2] * k])); };
+  const shut = (r, x) => { const y = (Math.min(...r.map(p => p[1])) + Math.max(...r.map(p => p[1]))) / 2; return [0.5, 0].map(k => r.map(p => [x, y + (p[1] - y) * k, p[2] * k])); };
   return skin([...shut(rows[0], xs[0][0]).reverse(), ...rows, ...shut(rows.at(-1), xs.at(-1)[0])]);
 }
 // where the arches are: extra outline points round each wheel, [x, height of the sill]
 function stations(x0, x1, step, wheels, r, cy, sill) {
   const out = [], end = 0.24; const plainAt = x => out.push([x, sill(x)]);
-  for (let i = 0; i <= 7; i++) plainAt(x0 + end * (1 - Math.cos(i / 7 * Math.PI / 2))); for (let i = 1; i <= 7; i++) plainAt(x1 - end * (1 - Math.sin(i / 7 * Math.PI / 2)));
+  for (let i = 0; i <= 4; i++) plainAt(x0 + end * (1 - Math.cos(i / 4 * Math.PI / 2))); for (let i = 0; i <= 4; i++) plainAt(x1 - end * (1 - Math.sin(i / 4 * Math.PI / 2)));
   for (let x = x0 + end + step; x < x1 - end; x += step) if (!wheels.some(w => Math.abs(x - w) < r + 0.02)) plainAt(x);
-  for (const w of wheels) { plainAt(w - r - 0.001); plainAt(w + r + 0.001); for (let i = 0; i <= 14; i++) { const a = Math.PI * (1 - i / 14); out.push([w + Math.cos(a) * r, Math.max(sill(w), cy + Math.sin(a) * r)]); } }
+  for (const w of wheels) { plainAt(w - r - 0.001); plainAt(w + r + 0.001); for (let i = 0; i <= 10; i++) { const a = Math.PI * (1 - i / 10); out.push([w + Math.cos(a) * r, Math.max(sill(w), cy + Math.sin(a) * r)]); } }
   return out.sort((a, b) => a[0] - b[0]);
 }
 // lay the sheet on: `pick(x, y, z, way)` gives the sheet position in 0..1 for a point on a side facing `way` (+-1 x, +-2 z, 3 up)
@@ -61,9 +61,9 @@ export const seam = (c, pts, dark = 0.7, w = 2.4) => { for (const [o, s] of [[1.
 // a tyre and rim facing +z, radius R, w wide, its outer face at z 0. Heavy ones have the bus's deep steel dish and bolts
 const WHEELS = {};
 function wheel(R, w, heavy) {
-  const key = [R, w, heavy].join(); if (WHEELS[key]) return WHEELS[key]; const V = (a, b) => new THREE.Vector2(a, b), rim = R * (heavy ? 0.6 : 0.66), turn = (pts, seg = 28) => { const g = new THREE.LatheGeometry(pts.map(p => V(...p)), seg); g.rotateX(Math.PI / 2); return g.toNonIndexed(); };
+  const key = [R, w, heavy].join(); if (WHEELS[key]) return WHEELS[key]; const V = (a, b) => new THREE.Vector2(a, b), rim = R * (heavy ? 0.6 : 0.66), turn = (pts, seg = heavy ? 24 : 20) => { const g = new THREE.LatheGeometry(pts.map(p => V(...p)), seg); g.rotateX(Math.PI / 2); return g.toNonIndexed(); };
   const tyre = [turn([[rim, -0.02], [rim + 0.01, 0], [R * 0.86, 0], [R * 0.955, -0.022], [R, -0.06], [R, -w + 0.05], [R * 0.93, -w], [rim, -w]].reverse())];
-  for (let i = 0; i < 30; i++) { const b = new THREE.BoxGeometry(0.022, 0.03, w * 0.8).toNonIndexed(); b.translate(0, R - 0.008, -w / 2); b.rotateZ(i / 30 * Math.PI * 2); tyre.push(b); } // tread
+  if (heavy) for (let i = 0; i < 24; i++) { const b = new THREE.BoxGeometry(0.03, 0.03, w * 0.8).toNonIndexed(); b.translate(0, R - 0.008, -w / 2); b.rotateZ(i / 24 * Math.PI * 2); tyre.push(b); } // tread
   const metal = [], dark = []; if (heavy) {
     metal.push(turn([[0.001, -0.02], [R * 0.17, -0.02], [R * 0.2, -0.05], [R * 0.2, -0.1], [R * 0.42, -0.12], [R * 0.52, -0.05], [rim, -0.004], [rim, -0.03]].reverse()));
     for (let i = 0; i < 10; i++) { const b = new THREE.CylinderGeometry(0.018, 0.018, 0.05, 6).toNonIndexed(); b.rotateX(Math.PI / 2); b.translate(R * 0.31, 0, -0.095); b.rotateZ(i / 10 * Math.PI * 2); metal.push(b); }
@@ -81,7 +81,7 @@ function build() {
   const g = new THREE.Group(); const add = (geo, m, x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0) => { const q = new THREE.Mesh(geo, m); q.position.set(x, y, z); q.rotation.set(rx, ry, rz); q.castShadow = q.receiveShadow = true; g.add(q); return q; };
   return { g, add, box: (m, w, h, d, x, y, z, ry, rx, rz) => add(new THREE.BoxGeometry(w, h, d), m, x, y, z, ry, rx, rz),
     rod: (m, a, b, r) => { const A = new THREE.Vector3(...a), d = new THREE.Vector3(...b).sub(A), q = add(new THREE.CylinderGeometry(r, r, d.length(), 6), m, ...A.clone().addScaledVector(d, 0.5).toArray()); q.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize()); return q; },
-    wheels: (xs, R, w, out, heavy) => { const k = wheel(R, w, heavy); for (const x of xs) for (const s of [-1, 1]) for (const [n, m] of [['tyre', tyreM()], ['metal', alloy()], ['dark', black()]]) add(k[n], m, x, R, s * out, s < 0 ? Math.PI : 0); } };
+    wheels: (xs, R, w, out, heavy) => { const k = wheel(R, w, heavy); for (const x of xs) for (const s of [-1, 1]) for (const [n, m] of [['tyre', tyreM()], ['metal', alloy()], ['dark', black()]]) add(k[n], m, x, R, s * out, s < 0 ? Math.PI : 0).castShadow = n === 'tyre'; } };
 }
 
 // ---------- the car: a four-door saloon ----------
@@ -120,11 +120,11 @@ function carPaint(tint) {
 }
 function carGeo() {
   if (carG) return carG;
-  const xs = stations(-2.08, 2.08, 0.16, LAMPS, 0.385, 0.32, x => 0.25 + Math.max(0, Math.abs(x) - 1.75) * 0.18);
+  const xs = stations(-2.08, 2.08, 0.3, LAMPS, 0.385, 0.32, x => 0.25 + Math.max(0, Math.abs(x) - 1.75) * 0.18);
   const body = shell(xs, (x, lo) => {
     const t = TOP(x), w = WIDE(x), s = Math.max(lo + 0.02, t - 0.1), out = [], arch = lo > 0.3 && Math.abs(Math.abs(x) - 1.27) < 0.39 ? 0.018 : 0;
-    for (let i = 0; i <= 6; i++) { const y = lo + (s - lo) * i / 6; out.push([y, w * (0.965 + 0.035 * Math.sin(clamp((y - 0.2) / 0.55, 0, 1) * Math.PI / 2) - 0.02 * clamp((y - 0.74) * 6, 0, 1)) + arch * (1 - i / 6) ** 2]); }
-    const e = out.at(-1)[1]; for (let i = 1; i <= 5; i++) { const a = i / 5 * Math.PI / 2; out.push([s + (t - 0.025 - s) * Math.sin(a), e - 0.09 * (1 - Math.cos(a))]); } for (const k of [0.6, 0.3, 0]) out.push([t - 0.025 * k * k, (e - 0.09) * k]); return out;
+    for (let i = 0; i <= 4; i++) { const y = lo + (s - lo) * i / 4; out.push([y, w * (0.965 + 0.035 * Math.sin(clamp((y - 0.2) / 0.55, 0, 1) * Math.PI / 2) - 0.02 * clamp((y - 0.74) * 6, 0, 1)) + arch * (1 - i / 4) ** 2]); }
+    const e = out.at(-1)[1]; for (let i = 1; i <= 3; i++) { const a = i / 3 * Math.PI / 2; out.push([s + (t - 0.025 - s) * Math.sin(a), e - 0.09 * (1 - Math.cos(a))]); } for (const k of [0.5, 0]) out.push([t - 0.025 * k * k, (e - 0.09) * k]); return out;
   });
   const flat = (x, y, z, way) => (way === 1 ? [(256 - z / 1.9 * 512) / 1024, (256 + (1.05 - y) / 1.05 * 256) / 1024] : way === -1 ? [(768 + z / 1.9 * 512) / 1024, (256 + (1.05 - y) / 1.05 * 256) / 1024] : way === 3 ? [SX(x) / 1024, (640 + z / 1.9 * 256) / 1024] : [SX(x) / 1024, Math.min(254, (1.05 - y) / 1.05 * 256) / 1024]);
   // the cabin: rings from the waist to the roof. Columns are grouped so the pillars can be cut from the same shape
@@ -132,7 +132,7 @@ function carGeo() {
     const xf = mix(1.12, 0.3, k) + o, xb = mix(-1.72, -0.98, k) - o, hz = mix(0.815, 0.6, k) + o + Math.sin(k * Math.PI) * 0.02, r = 0.2, y = mix(0.93, 1.475, k), H = []; const bow = z => 0.07 * (1 - (z / hz) ** 2);
     for (const q of [0, 0.35, 0.7]) H.push([xf + bow(q * hz) - 0.0, y, q * (hz - r)]); for (let i = 0; i <= 5; i++) { const a = i / 5 * Math.PI / 2; H.push([xf + bow(hz - r) * Math.cos(a) - r + r * Math.cos(a), y, hz - r + r * Math.sin(a)]); }
     const a = xf - r, b = xb + r; for (const q of [0.04, 0.45, 0.53, 0.93]) H.push([mix(a, b, q), y, hz]); for (let i = 0; i <= 5; i++) { const t = i / 5 * Math.PI / 2; H.push([b - r * Math.sin(t), y, hz - r + r * Math.cos(t)]); } for (const q of [0.7, 0.35, 0]) H.push([xb - bow(q * hz) * 0.5, y, q * (hz - r)]); return H;
-  }, ks = [0, 0.2, 0.4, 0.6, 0.8, 1], mirror = g => { const m = g.clone(); m.scale(1, 1, -1); const i = m.index.array; for (let n = 0; n < i.length; n += 3) [i[n], i[n + 1]] = [i[n + 1], i[n]]; m.computeVertexNormals(); return m; }, strip = (from, to, o, lo = 0, hi = 1) => skin(ks.filter(k => k >= lo && k <= hi).map(k => ring(k, o).slice(from, to + 1)));
+  }, ks = [0, 0.4, 0.8, 1], mirror = g => { const m = g.clone(); m.scale(1, 1, -1); const i = m.index.array; for (let n = 0; n < i.length; n += 3) [i[n], i[n + 1]] = [i[n + 1], i[n]]; m.computeVertexNormals(); return m; }, strip = (from, to, o, lo = 0, hi = 1) => skin(ks.filter(k => k >= lo && k <= hi).map(k => ring(k, o).slice(from, to + 1)));
   const twice = gs => mergeGeometries(gs.flatMap(g => [g, mirror(g)])), glassG = twice([strip(0, 21, 0)]);
   const paint = [strip(3, 9, 0.012), strip(10, 11, 0.012), strip(12, 18, 0.012), strip(0, 21, 0.014, 0.8, 1)];
   const top = [1, 0.9, 0.6, 0.3, 0].map((k, i) => ring(1, 0.014).map(([x, y, z]) => [-0.34 + (x + 0.34) * k, y + [0, 0.028, 0.05, 0.058, 0.06][i], z * k])); paint.push(skin(top));
@@ -141,9 +141,9 @@ function carGeo() {
 let clearG = null;
 export function parkedCar(tint) {
   const { g, add, box, rod, wheels } = build(), G = carGeo(), m = carPaint(tint), trim = plain('tr_trim', { color: 0x141517, roughness: 0.7 });
-  add(G.body, m); add(G.pillars, m); add(G.glass, clearG ||= plain('tr_glass', { color: 0x12181c, roughness: 0.06, metalness: 0.35 }));
+  add(G.body, m); add(G.pillars, m).castShadow = false; add(G.glass, clearG ||= plain('tr_glass', { color: 0x12181c, roughness: 0.06, metalness: 0.35 }));
   box(black(), 3.7, 0.42, 1.2, 0, 0.5, 0); box(black(), 1.5, 0.16, 1.55, 0, 0.27, 0); wheels(LAMPS, 0.32, 0.2, 0.9, false);
-  for (const s of [-1, 1]) { const q = add(new THREE.SphereGeometry(0.1, 12, 8), m, 0.74, 1.02, s * 0.9); q.scale.set(0.6, 0.62, 0.55); box(trim, 0.08, 0.03, 0.12, 0.76, 0.98, s * 0.83); box(chrome(), 0.006, 0.09, 0.075, 0.685, 1.02, s * 0.9); rod(trim, [1.13, 0.965, s * 0.12 - 0.3], [0.82, 1.17, s * 0.12 + 0.12], 0.008); }
+  for (const s of [-1, 1]) { const q = add(new THREE.SphereGeometry(0.1, 8, 6), m, 0.74, 1.02, s * 0.9); q.scale.set(0.6, 0.62, 0.55); box(trim, 0.08, 0.03, 0.12, 0.76, 0.98, s * 0.83); box(chrome(), 0.006, 0.09, 0.075, 0.685, 1.02, s * 0.9); rod(trim, [1.13, 0.965, s * 0.12 - 0.3], [0.82, 1.17, s * 0.12 + 0.12], 0.008); }
   rod(trim, [-0.85, 1.52, 0], [-1.05, 1.6, 0], 0.006); box(iron(), 0.12, 0.05, 0.05, -2.05, 0.3, 0.5); return g;
 }
 
