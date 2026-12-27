@@ -255,7 +255,7 @@ const kv = list => list.map(([a, b]) => `<div class="kv">${a}<b>${b}</b></div>`)
 // where the gun turns to when you look at a slot or a perk: [yaw, pitch, zoom]
 const TURN = { muzzle: [-0.55, 0.1, 1.1], barrel: [-0.4, 0.1, 1.15], optic: [-0.35, 0.3, 1.3], laser: [2.8, 0.1, 1.3], grip: [-0.3, -0.16, 1.35], mag: [0.3, -0.12, 1.4], stock: [2.75, 0.08, 1.1], ammo: [0.35, -0.2, 1.4], quick: [0.35, -0.2, 1.45], thick: [0.15, 0.02, 1.5], ghost: [-0.4, 0.1, 1.3], rush: [0.25, -0.1, 1.45], steady: [0.3, -0.02, 1.45], legs: [0.12, -0.12, 1.05] }, REST = [-0.12, 0.07, 1];
 // the point on the gun a slot's line goes to when there's no part to point at
-const POINT = { muzzle: 'muzzle', barrel: 'barrel', optic: 'optic', laser: 'laser', grip: 'fore', mag: 'mag', stock: 'stock', ammo: 'mag' }, UNDER = ['grip', 'mag', 'ammo'], isPerk = id => /^p\d$/.test(id);
+const POINT = { muzzle: 'muzzle', barrel: 'barrel', optic: 'optic', laser: 'laser', grip: 'fore', mag: 'mag', stock: 'stock', ammo: 'ammo' }, UNDER = ['grip', 'mag', 'ammo'], isPerk = id => /^p\d$/.test(id);
 const G = () => prog.loadout[slot] ?? prog.loadout[0], inSlot = s => attOf(G()).find(a => ATT[a].slot === s), partOf = id => (isPerk(id) ? prog.perks[+id[1]] : inSlot(id));
 const open_ = o => (PERK[o] ? P.perkUnlocked(prog, PERK[o].slot, o) : P.attachUnlocked(prog, o, G()));
 const plates = () => [...(WEAPONS[G()].noAtt ? [] : SLOTS.filter(([s]) => attachFor(G(), s).length)), ...(G() === 5 ? [] : prog.perks.map((p, i) => ['p' + i, `Perk ${i + 1}`]))];
@@ -279,7 +279,7 @@ V.smith = {
   pop() { // everything that goes in one place, with what each does and what a locked one asks for
     const g = G(), on = partOf(sub), pk = isPerk(sub), list = pk ? PERKS[+sub[1]].map(p => p[0]) : ['none', ...attachFor(g, sub)];
     return `<div class="pop opts"><h4>${plates().find(p => p[0] === sub)[1]}</h4>${full(sub) ? `<p class="full" id="full">${fullText()}</p>` : ''}${list.map(k => {
-      if (k === 'none') return row('o_none', `${ic('none')}None`, on ? '' : dot, 'Leave it bare.');
+      if (k === 'none') return row('o_none', `${ic('none')}None`, on ? '' : dot, 'The gun as it came.');
       const D = PERK[k] || ATT[k], ok = open_(k), need = ok || pk ? null : P.attachNeed(prog, k, g);
       return row('o_' + k, `${ic(ok ? k : 'lock')}${D.name}`, k === on ? dot : ok ? '' : pk ? val(`Level ${D.lv}`) : '', `${D.desc}.`, ok ? '' : 'off', need ? `<span class="need">${need.text}<span><u><i style="width:${100 * need.done}%"></i></u><b>${need.short}</b></span></span>` : '');
     }).join('')}</div>`;
@@ -291,8 +291,8 @@ V.smith = {
   focus(id) {
     if (id.startsWith('b_')) return;
     if (id.startsWith('c_')) { const c = id.slice(2), g = G(), ok = P.camoUnlocked(prog, g, c), pr = price(c); stage({ camo: c }); $('cn').textContent = `${P.LOOKS[c].name}: ${prog.camo[g] === c ? 'on your gun' : ok ? 'ready to use' : pr !== null ? `${priceText(pr)}, fits every gun` : `needs ${P.camoNeed(prog, g, c)}`}`; return; }
-    if (id.startsWith('o_')) { const k = id.slice(2), a = attOf(G()); point(k === 'none' ? sub : k, true); if (PERK[k]) this.nums(a, prog.perks.map((p, i) => (i === PERK[k].slot ? k : p))); else this.nums(k === 'none' ? a.filter(x => ATT[x].slot !== sub) : withPart(a, k), perksOn(G())); return; }
-    point(partOf(id) || id); this.nums();
+    if (id.startsWith('o_')) { const k = id.slice(2), a = attOf(G()); point(k === 'none' ? sub : k, true, k === 'none' ? null : k); if (PERK[k]) this.nums(a, prog.perks.map((p, i) => (i === PERK[k].slot ? k : p))); else this.nums(k === 'none' ? a.filter(x => ATT[x].slot !== sub) : withPart(a, k), perksOn(G())); return; }
+    const o = partOf(id); point(o || id, false, o || (id === 'laser' ? null : id)); this.nums(); // (there's a part called laser too)
   },
   enter(id) {
     const g = G(), k = id.slice(2);
@@ -319,9 +319,9 @@ function stage(o) {
   const g = o.gun ?? G(), full = { gun: g, nade: o.nade || null, camo: o.camo || prog.camo[g], att: attOf(g), perks: [...perksOn(g)] };
   if (!view) { view = gunView($('stage'), { ...full, yaw: REST[0], pitch: REST[1], accent: 0x1b5480, rim: 0x6f93ab }); view.onDraw(callout); } else view.set(full);
 }
-// p: a part, a perk or an empty slot
-function point(p, near) { spot = p; if (!view) return; view.highlight(ATT[p] || PERK[p] ? p : null); const t = p && TURN[ATT[p]?.slot || p]; if (t) view.turnTo(t[0], t[1], 1 + (t[2] - 1) * (near ? 0.5 : 0.25)); else view.turnTo(...REST); callout(); }
-const spotAt = p => (!POINT[p] && view.at(p)) || view.at(POINT[ATT[p]?.slot || p]) || view.at('grip');
+// p: a part, a perk or an empty slot; glow: what lights up
+function point(p, near, glow = p) { spot = p; if (!view) return; view.highlight(glow); const t = p && TURN[ATT[p]?.slot || p]; if (t) view.turnTo(t[0], t[1], 1 + (t[2] - 1) * (near ? 0.5 : 0.25)); else view.turnTo(...REST); callout(); }
+const spotAt = p => (!POINT[p] && view.at(p)) || view.at(POINT[ATT[p]?.slot || p]) || view.at('mag') || view.at('grip');
 let spots = {}; // where each plate is: [x, y, w, h, under the gun]
 // Parts sit in two rows, over and under the gun, in the order they come along it; perks stack at the right; the open list
 // takes the right side, and the gun moves over for it (.opt)
