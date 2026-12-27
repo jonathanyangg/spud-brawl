@@ -40,6 +40,16 @@ export function softLock() {
   quietLock = true; setTimeout(() => { quietLock = false; }, 400);
   try { const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
 }
+// the inventory frees the mouse and takes it back. Both take the browser a moment, so opening and closing quickly could cross
+// over: `freeing` says the mouse coming loose is ours, not you pressing Esc to pause
+let freeing = false;
+export function letGo(...acts) { for (const a of acts) keys[binds[a]] = false; }
+export function freeMouse() { if (document.pointerLockElement) { freeing = true; document.exitPointerLock(); } }
+export function takeMouse(tries = 8) {
+  if (freeing || locked || plWorks === false || state !== 'playing' || !player.alive) return; // still coming loose: pointerlockchange asks again
+  softLock(); // the browser may say no for a second or so: keep asking, you can move meanwhile
+  if (tries) setTimeout(() => { if (!invOpen) takeMouse(tries - 1); }, 200);
+}
 // back from the dead in a bot game: take the mouse again (or ask for a click if the browser says no)
 export function relockAfterDeath() {
   if (locked || plWorks === false || state !== 'playing') return;
@@ -222,7 +232,8 @@ export function initInput() {
   });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas;
-    if (locked) { plWorks = true; if (state === 'paused') setState('playing'); if (invOpen) document.exitPointerLock(); } // caught late: the inventory needs the mouse
+    if (locked) { plWorks = true; if (state === 'paused') setState('playing'); if (invOpen) freeMouse(); } // caught late: the inventory needs the mouse
+    else if (freeing) { freeing = false; if (!invOpen) takeMouse(); }
     else if (state === 'playing' && !invOpen && player.alive) { setState('paused'); } // dead: the mouse is free for the death screen buttons
   });
   document.addEventListener('pointerlockerror', () => { if (!quietLock && plWorks !== true) plWorks = false; });
@@ -264,7 +275,7 @@ export function initInput() {
     if (invOpen) {
       if (!e.repeat && (e.code === binds.inv || e.code === 'Escape')) { e.preventDefault(); closeInv(); return; }
       const a = actionFor(e.code);
-      if (['fwd', 'back', 'left', 'right', 'jump', 'sprint', 'crouch'].includes(a)) keys[e.code] = true;
+      if (['fwd', 'back', 'left', 'right', 'jump', 'sprint', 'crouch'].includes(a)) { keys[e.code] = true; if (a === 'crouch' && !e.repeat) crouchTap = true; } // all of moving works, sliding too
       else if (!e.repeat && (a === 'bandage' || a === 'medkit')) startHeal(player, a);
       return;
     }

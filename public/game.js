@@ -45,7 +45,7 @@ export {
 import {
   applyInvite, enterLobby, initMenu, inviteLink, outOfMatch, readyOutFrame, renderLobbyUI, toggleReadyOut, updateLobby, updateReadyOut
 } from './menu.js';
-import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlayer, zoomed } from './player.js';
+import { freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
@@ -1149,17 +1149,19 @@ function swapSlots(e, i, j) {
 // opens over the game (which keeps running) and frees the mouse: guns you can drag into a new order or click to hold,
 // with their numbers on hover, and the ammo and heals you carry
 export let invOpen = false, invKey = '', invDrag = -1;
+let invFrom = null, invGhost = null, invPress = ''; // the gun being dragged: where from, its picture under the mouse; what the mouse went down on
+function invDrop() { invDrag = -1; invFrom = null; invGhost?.remove(); invGhost = null; $('inv').classList.remove('over'); }
 export function openInv() {
   const p = player;
   if (!p.alive || p.drop || state !== 'playing') return;
   invOpen = true; invKey = ''; renderInv(); $('inv').hidden = false;
-  releaseAim(true);
-  if (document.pointerLockElement) document.exitPointerLock();
+  letGo('shoot', 'scope'); releaseAim(true); // everything you move with stays held
+  freeMouse();
 }
 export function closeInv(relock = true) {
   if (!invOpen) return;
-  invOpen = false; $('inv').hidden = true; invHint(''); invDrag = -1;
-  if (relock && state === 'playing' && plWorks !== false) requestLock();
+  invOpen = false; $('inv').hidden = true; invHint(''); invDrop();
+  if (relock) takeMouse();
 }
 const invMelee = g => g.kind === 'melee', invPic = g => `/ui/inv${g.id}${g.id < 4 && g.build !== undefined ? `-${g.build | 0}${g.rar | 0}` : ''}.v1.webp`;
 // [name, what to show, 0..1 for the bar] - the bars run to the best a gun in the match can have
@@ -1184,11 +1186,33 @@ const THROWN = { frag: { rows: () => [['Damage', FRAGS.dmg], ['Blast', `${FRAGS.
 const invThrow = () => { if (!nadesOn()) return null; const k = THROWABLES[player.nade] ? player.nade : 'frag', t = THROWABLES[k]; return { k, kind: 'throw', name: t.name, have: 1, pic: k, rows: [...THROWN[k].rows(), ['Comes back', `${t.cd}s`]], text: THROWN[k].text, key: binds.nade }; };
 let invHover = ''; // 'g0'..'g3' or a supply's name: what the stats panel shows
 {
-  const inv = $('inv'), out = ev => ev.target === inv; // a gun let go of outside the bar is dropped
-  inv.addEventListener('dragover', ev => { if (invDrag >= 0 && out(ev) && oneLife()) { ev.preventDefault(); inv.classList.add('over'); } });
-  inv.addEventListener('dragleave', () => inv.classList.remove('over'));
-  inv.addEventListener('drop', ev => { inv.classList.remove('over'); if (!out(ev)) return; ev.preventDefault(); if (invDrag >= 0 && oneLife()) dropGun(player, invDrag); invDrag = -1; renderInv(); });
+  const inv = $('inv'), out = ev => ev.target === inv; let swallow = false; // a gun let go of outside the bar is dropped
+  // dragging a gun is done with plain pointer events: the browser's own drag and drop hides key presses from the page while
+  // it lasts, so a key let go of mid-drag stayed down and walked you off
+  const under = ev => document.elementFromPoint(ev.clientX, ev.clientY), slotAt = el => el?.closest('#invGuns [data-s]');
+  inv.addEventListener('pointerdown', ev => {
+    const el = ev.target.closest('[data-inv]'); invPress = el ? el.dataset.inv : ''; swallow = false; invFrom = null;
+    if (ev.pointerType === 'mouse' && ev.button === 0 && el?.dataset.i && !touchUI() && player.guns.length > 1) invFrom = { x: ev.clientX, y: ev.clientY, el, i: +el.dataset.i };
+  });
+  addEventListener('pointermove', ev => {
+    if (!invFrom || !invOpen) return;
+    if (!(ev.buttons & 1)) { invDrop(); renderInv(); return; } // let go of outside the window
+    if (invDrag < 0) {
+      if (Math.hypot(ev.clientX - invFrom.x, ev.clientY - invFrom.y) < 6) return;
+      invDrag = invFrom.i; invFrom.el.classList.add('drag'); invHint(''); invGhost = invFrom.el.querySelector('img').cloneNode(); invGhost.id = 'invGhost'; inv.append(invGhost);
+    }
+    invGhost.style.transform = `translate(${ev.clientX}px,${ev.clientY}px) translate(-50%,-50%)`;
+    const el = under(ev), to = slotAt(el); inv.classList.toggle('over', el === inv && oneLife()); for (const s of $('invGuns').children) s.classList.toggle('over', s === to);
+  });
+  addEventListener('pointerup', ev => {
+    if (invDrag < 0 || !invOpen) { invFrom = null; return; }
+    const i = invDrag, el = under(ev), to = slotAt(el); invDrop(); swallow = true; // the click that follows isn't one
+    if (to) moveToSlot(player, i, +to.dataset.s); else if (el === inv && oneLife()) dropGun(player, i);
+    renderInv();
+  });
+  addEventListener('pointercancel', () => { if (invFrom) { invDrop(); if (invOpen) renderInv(); } });
   inv.addEventListener('contextmenu', ev => ev.preventDefault());
+  inv.addEventListener('click', ev => { if (swallow) { swallow = false; ev.stopPropagation(); ev.preventDefault(); } }, true);
   inv.addEventListener('click', ev => { if (!out(ev)) return; if (touchUI() && invHover) invHint(''); else closeInv(); });
 }
 const invSig = () => { const p = player; return [p.weapon, ...p.guns.map((g, i) => g.name + (g.rar | 0) + (g.build | 0) + ':' + p.ammo[i] + '@' + g.slot), JSON.stringify(p.res), JSON.stringify(p.heals), p.frags, !!p.knock, binds.w1, binds.w2, binds.w3, binds.w4].join('|'); };
@@ -1201,23 +1225,19 @@ function renderInv() {
     el.addEventListener('pointerenter', ev => { if (ev.pointerType === 'mouse' && invDrag < 0) invHint(id); }); el.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') invHint(''); });
     el.addEventListener('focus', () => { if (el.matches(':focus-visible')) invHint(id); });
     el.addEventListener('click', () => { if (touchUI()) invHint(id); if (click && (!touchUI() || id[0] === 'g')) click(); });
-    el.addEventListener('contextmenu', ev => { ev.preventDefault(); if (!touchUI() && drop) drop(); });
+    el.addEventListener('contextmenu', ev => { ev.preventDefault(); if (!touchUI() && drop && invPress === id) drop(); }); // not when you open it with the aim button down and let go over a gun
   };
   for (let s = 0; s < (br ? MAX_SLOTS : p.guns.length); s++) {
     const i = slotIdx(p, s), g = p.guns[i], el = document.createElement('button');
-    // every slot, full or not, takes a dropped gun
-    el.addEventListener('dragover', ev => { if (invDrag >= 0) { ev.preventDefault(); el.classList.add('over'); } }); el.addEventListener('dragleave', () => el.classList.remove('over'));
-    el.addEventListener('drop', ev => { ev.preventDefault(); if (invDrag >= 0) moveToSlot(p, invDrag, s); invDrag = -1; renderInv(); });
+    el.dataset.s = s; // every slot, full or not, takes a dropped gun
     const key = `<span class="k">${touchUI() ? '' : keyName(binds['w' + (s + 1)] || '')}</span>`;
     if (!g) { el.type = 'button'; el.className = 'invGun empty'; el.tabIndex = -1; el.innerHTML = `<span class="n">Empty</span>${key}`; slots.append(el); continue; }
-    el.className = `invGun${i === p.weapon ? ' on' : ''}${invMelee(g) ? ' melee' : ''}`; el.draggable = !touchUI() && p.guns.length > 1; el.dataset.i = i;
+    el.className = `invGun${i === p.weapon ? ' on' : ''}${invMelee(g) ? ' melee' : ''}`; el.dataset.i = i;
     if (br && !invMelee(g)) el.style.setProperty('--rar', rarCss(g.rar));
     const am = AMMO_OF[g.id];
     el.innerHTML = `<span class="n">${styleName(g)}</span>${key}<img src="${invPic(g)}" alt="" draggable="false">${am ? `<span class="a">${p.ammo[i]} <s>/ ${br ? p.res[am] | 0 : g.mag}</s></span>` : ''}<span class="p">${(g.att || []).map(a => `<i>${ic(a)}</i>`).join('')}</span>`;
     wire(el, 'g' + s, () => { switchWeapon(p, i); renderInv(); }, br ? () => { dropGun(p, i); renderInv(); } : null);
     if (!br && !invMelee(g) && g.att?.length) gunPicture({ gun: g.id, att: g.att, camo: prog.camo[g.id] }, u => { const m = el.querySelector('img'); if (m) m.src = u; }); // your own build, drawn once
-    el.addEventListener('dragstart', ev => { invDrag = i; el.classList.add('drag'); invHint(''); ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); });
-    el.addEventListener('dragend', () => { invDrag = -1; $('inv').classList.remove('over'); renderInv(); });
     slots.append(el);
   }
   for (const it of invSupplies()) {
