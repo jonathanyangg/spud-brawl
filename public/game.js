@@ -11,7 +11,7 @@ import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, bo
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
 import { underfoot } from './footing.js';
-import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
+import { initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
 import { brGun, gunTitle, nextPart, packGun, partNames, rollBuild, styleName, unpackGun } from './brguns.js';
@@ -493,6 +493,8 @@ function updateFallen(p, dt) {
 }
 
 export const distVol = pos => state === 'playing' ? clamp(1 - pos.distanceTo(camera.position) / 60, 0, 1) * 0.7 : 0;
+// which side a sound comes from: -1 left .. 1 right, by the way I face
+export const panOf = pos => { const m = camera.matrixWorld.elements, x = pos.x - camera.position.x, z = pos.z - camera.position.z, d = Math.hypot(x, z); return d < 1 ? 0 : clamp((x * m[0] + z * m[2]) / d, -1, 1) * 0.7; };
 
 // ---------- game state ----------
 export let state = 'menu', now = 0, mode = 'bots', game = 'ffa';
@@ -630,15 +632,16 @@ export function startReload(e) {
   const w = e.guns[e.weapon];
   if (e.reloading || e.useT || e.knock || e.ammo[e.weapon] >= w.mag) return;
   const at = AMMO_OF[w.id];
-  if (carries(e) && at && !(e.res[at] > 0)) { if (e.isPlayer && now > (e.noAmmoAt || 0)) { toast('Out of <em></em>', AMMO[at].name, false); e.noAmmoAt = now + 1.5; } return; }
+  if (carries(e) && at && !(e.res[at] > 0)) { if (e.isPlayer && now > (e.noAmmoAt || 0)) { sfxDry(); toast('Out of <em></em>', AMMO[at].name, false); e.noAmmoAt = now + 1.5; } return; }
   const rt = w.reload * (perk(e, 'quick') ? 0.7 : 1); // Quick Peel
   e.reloading = true; e.reloadStart = now; e.reloadEnd = now + rt; e.reloadWeapon = e.weapon;
   if (e.rlStop) e.rlStop();
-  e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon]);
+  e.cycStop?.(); // reloading works the pump or bolt itself
+  e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon], e.isPlayer ? 0 : panOf(e.pos));
 }
 export function switchWeapon(e, i) {
   if (i === e.weapon || i < 0 || i >= e.guns.length) return;
-  e.prevWeapon = e.weapon; e.weapon = i; e.reloading = false; e.useT = null;
+  e.prevWeapon = e.weapon; e.weapon = i; e.reloading = false; e.useT = null; e.cycStop?.();
   e.nextShot = Math.max(e.nextShot, now + 0.3);
   if (e.isPlayer) { vm.switchT = 0.3; refreshVM(); }
   if (e.ammo[i] <= 0) startReload(e);
@@ -689,10 +692,10 @@ export function tryFire(e) {
     }
   }
   if (e.isPlayer) {
-    sfxShot(w.id, w.sup ? 0.35 : 1);
+    e.cycStop = sfxShot(w.id, 1, { sup: w.sup, by: e, mine: true, cycle: e.ammo[e.weapon] > 0 });
     e.pitch = clamp(e.pitch + w.kick * rand(0.7, 1.1), -1.45, 1.45); e.yaw += w.kick * rand(-0.35, 0.35);
     vm.kick = Math.min(1, vm.kick + (w.id === 0 || w.id === 3 ? 0.35 : 1)); if (!w.sup && !melee) vm.flashUntil = now + 0.045;
-  } else sfxShot(w.id, distVol(e.pos) * (w.sup ? 0.35 : 1));
+  } else sfxShot(w.id, distVol(e.pos), { sup: w.sup, by: e, pan: panOf(e.pos) });
   if (!melee && e.ammo[e.weapon] <= 0) startReload(e);
   return true;
 }
