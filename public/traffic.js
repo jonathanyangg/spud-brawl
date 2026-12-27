@@ -16,7 +16,7 @@ function skin(rows) {
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); return g;
 }
 // a body: its outline half across at each x, from the sill to the middle of the roof, mirrored, and closed at both ends
-function shell(xs, half) {
+export function shell(xs, half) {
   const rows = xs.map(([x, k]) => { const o = half(x, k), h = [[k, 0], [...o[0]], ...o]; return [...h.map(([y, z]) => [x, y, z]), ...h.slice(0, -1).reverse().map(([y, z]) => [x, y, -z])]; });
   const shut = (r, x) => { const y = (Math.min(...r.map(p => p[1])) + Math.max(...r.map(p => p[1]))) / 2; return [0.5, 0].map(k => r.map(p => [x, y + (p[1] - y) * k, p[2] * k])); };
   return skin([...shut(rows[0], xs[0][0]).reverse(), ...rows, ...shut(rows.at(-1), xs.at(-1)[0])]);
@@ -30,7 +30,7 @@ function stations(x0, x1, step, wheels, r, cy, sill) {
   return out.sort((a, b) => a[0] - b[0]);
 }
 // lay the sheet on: `pick(x, y, z, way)` gives the sheet position in 0..1 for a point on a side facing `way` (+-1 x, +-2 z, 3 up)
-function sheetUV(geo, pick) {
+export function sheetUV(geo, pick) {
   const g = geo.toNonIndexed(), p = g.attributes.position, uv = new Float32Array(p.count * 2), a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
   for (let i = 0; i < p.count; i += 3) {
     a.fromBufferAttribute(p, i); b.fromBufferAttribute(p, i + 1).sub(a); c.fromBufferAttribute(p, i + 2).sub(a); b.cross(c).normalize();

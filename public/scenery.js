@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { world } from './kit.js';
 import { plain, surface } from './surfaces.js';
-import { dice, seam, sheet, weather } from './traffic.js';
+import { dice, seam, sheet, sheetUV, shell, weather } from './traffic.js';
 
 const made = new Map(), once = (key, make) => { if (!made.has(key)) made.set(key, make()); return made.get(key); };
 const FONT = '"Barlow Condensed","Arial Narrow",sans-serif', say = (c, t, x, y, px, col, w = 700, max) => { c.fillStyle = col; c.font = `${w} ${px}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, x, y, max); };
@@ -102,6 +102,40 @@ export function lyingTank(x, y, z, R, L, alongX, { color = '#34393d', text = 'SB
 }
 // legs under a lying tank, and its pipework
 export function saddles(x, z, R, L, alongX) { for (const k of [-0.3, 0.3]) box(surface('sc_pad', 'concrete', { tile: 1.6, tint: 0xb9b8b2 }), alongX ? 0.35 : R * 1.5, R * 0.62, alongX ? R * 1.5 : 0.35, x + (alongX ? k * L : 0), R * 0.31, z + (alongX ? 0 : k * L)); }
+
+// ---------- railings and cranes ----------
+// chips and rust over painted steel
+const worn = (c, r, w, h, n) => { for (let i = 0; i < n; i++) { const x = r() * w, y = r() < 0.5 ? h * (1 - r() * 0.2) : r() * h, s = 2 + r() * h * 0.06; c.fillStyle = `rgba(${r() < 0.6 ? '98,56,30' : '52,50,48'},${0.25 + r() * 0.55})`; c.beginPath(); c.ellipse(x, y, s * (0.6 + r()), s * (0.4 + r() * 0.6), r() * 3, 0, 7); c.fill(); if (r() < 0.3) { const l = c.createLinearGradient(0, y, 0, y + s * 7); l.addColorStop(0, 'rgba(98,56,30,.4)'); l.addColorStop(1, 'rgba(98,56,30,0)'); c.fillStyle = l; c.fillRect(x - 1, y, 2 + r() * 3, s * 7); } } };
+const repeat = m => { for (const t of [m.map, m.roughnessMap]) t.wrapS = t.wrapT = THREE.RepeatWrapping; return m; };
+// both sides of a solid guard rail: pressed steel mesh in a painted frame, a bay every 1.6 m. Solid to look at, as it is to shoot at
+export function railSkin(x, z, L, B, h, y, long, color) {
+  const m = once('rail' + color, () => repeat(sheet(512, 320, ({ c, box: b, both, ...p }) => { const r = dice(color % 9973 + 5), css = '#' + new THREE.Color(color).lerp(new THREE.Color(0x55504a), 0.18).getHexString(); b(css, 0.6, 0, 0, 512, 320); b('#1a1c1e', 0.9, 34, 44, 444, 226, 10);
+    for (let i = -8; i < 26; i++) { c.lineWidth = 5; c.strokeStyle = '#5d6265'; c.save(); c.beginPath(); c.roundRect(34, 44, 444, 226, 10); c.clip(); for (const s of [-1, 1]) { c.strokeStyle = s > 0 ? '#6b7073' : '#4c5154'; c.beginPath(); c.moveTo(i * 26, 40); c.lineTo(i * 26 + s * 120, 280); c.stroke(); } c.restore(); }
+    seam(c, [[34, 44], [478, 44], [478, 270], [34, 270], [34, 44]], 0.6, 3); for (const X of [16, 496]) for (const Y of [24, 160, 296]) { both('rgba(0,0,0,.5)', 0.5, q => q.arc(X, Y, 7, 0, 7)); both('#8a8d8e', 0.4, q => q.arc(X - 1, Y - 1, 5, 0, 7)); } worn(c, r, 512, 320, 46); weather({ c, ...p }, r, 0, 0, 512, 320, 1.6); })));
+  const n = Math.max(1, Math.round(L / 1.6)); for (const s of [-1, 1]) skin(m, L, h, x + (long ? 0 : s * (B / 2 + 0.013)), y + h / 2, z + (long ? s * (B / 2 + 0.013) : 0), long ? (s > 0 ? 0 : Math.PI) : s * Math.PI / 2, [0, 0, n, 1]);
+}
+const girderM = color => once('girder' + color, () => repeat(sheet(1024, 256, ({ c, box: b, both, ...p }) => { const r = dice(41), css = '#' + new THREE.Color(color).lerp(new THREE.Color(0x55504a), 0.2).getHexString(); b(css, 0.6, 0, 0, 1024, 256); for (const Y of [0, 220]) { b('rgba(255,255,255,.1)', null, 0, Y, 1024, 5); b('rgba(0,0,0,.35)', null, 0, Y ? 214 : 36, 1024, 6); for (let k = 14; k < 1024; k += 32) { both('rgba(0,0,0,.5)', 0.5, q => q.arc(k, Y + 19, 6, 0, 7)); both(css, 0.5, q => q.arc(k - 1.4, Y + 17.4, 4.6, 0, 7)); } }
+  for (let i = 0; i < 4; i++) { const X = i * 256; b('rgba(0,0,0,.4)', 0.6, X + 14, 40, 5, 176); b('rgba(255,255,255,.14)', null, X, 40, 14, 176); seam(c, [[X + 60, 72], [X + 214, 72], [X + 214, 184], [X + 60, 184], [X + 60, 72]], 0.3, 3); } worn(c, r, 1024, 256, 80); weather({ c, ...p }, r, 0, 0, 1024, 256, 1.5); })));
+// plates and rivets along both sides of a crane's beam: L long about (x, z), its top `h` above y, B thick
+export function girder(x, z, L, B, h, y, long, color, words = '') {
+  const m = girderM(color), n = Math.max(1, Math.round(L / (h * 4))); for (const s of [-1, 1]) { const at = d => [x + (long ? 0 : s * (B / 2 + d)), z + (long ? s * (B / 2 + d) : 0)], ry = long ? (s > 0 ? 0 : Math.PI) : s * Math.PI / 2, [a, b] = at(0.02); skin(m, L, h, a, y + h / 2, b, ry, [0, 0, n, 1]);
+    if (words) { const w = once('words' + words, () => sheet(1024, 160, ({ c, box: q }) => { q('#17191a', 0.7, 0, 0, 1024, 160); for (let i = -1; i < 12; i++) for (const X of [0, 824]) { c.save(); c.beginPath(); c.rect(X, 0, 200, 160); c.clip(); c.fillStyle = '#c59a2c'; c.beginPath(); c.moveTo(X + i * 80, 160); c.lineTo(X + i * 80 + 40, 160); c.lineTo(X + i * 80 + 160, 0); c.lineTo(X + i * 80 + 120, 0); c.fill(); c.restore(); } say(c, words, 512, 84, 118, '#ddd6c0', 700, 590); worn(c, dice(6), 1024, 160, 40); })), [p, q] = at(0.034); skin(w, Math.min(L * 0.4, h * 0.72 * 6.4), h * 0.72, p, y + h / 2, q, ry); } }
+}
+// a crane's leg, B square: hazard stripes at the foot, plates above, a bolted base
+export function craneLeg(x, z, B, h, color) {
+  const m = girderM(color), haz = once('haz', () => repeat(sheet(256, 256, ({ c, box: b, both, ...p }) => { b('#c59a2c', 0.6, 0, 0, 256, 256); c.fillStyle = '#17191a'; for (let i = -2; i < 4; i++) { c.beginPath(); c.moveTo(i * 128, 256); c.lineTo(i * 128 + 64, 256); c.lineTo(i * 128 + 320, 0); c.lineTo(i * 128 + 256, 0); c.fill(); } worn(c, dice(12), 256, 256, 40); weather({ c, ...p }, dice(4), 0, 0, 256, 256, 2); })));
+  for (let k = 0; k < 4; k++) { const ry = k * Math.PI / 2, d = B / 2 + 0.018, X = x + Math.sin(ry) * d, Z = z + Math.cos(ry) * d; skin(haz, B, 1.5, X, 0.85, Z, ry, [0, 0, 1, 1.5 / B]); const g = new THREE.PlaneGeometry(h - 1.6, B); g.attributes.uv.array.forEach((v, i, u) => { if (i % 2 === 0) u[i] = v * (h - 1.6) / (B * 4); }); g.rotateZ(Math.PI / 2); add(g, m, X, 1.6 + (h - 1.6) / 2, Z, ry).castShadow = false; } box(steel(), B + 0.24, 0.1, B + 0.24, x, 0.05, z);
+}
+
+// ---------- a small fishing boat, 3 m, bow toward +x, frozen in up to its waterline ----------
+export function boat(x, z) {
+  const hull = once('hull', () => sheet(1024, 256, ({ c, box: b, both, ...p }) => { const r = dice(19); b('#7a2c22', 0.55, 0, 0, 1024, 256); b('#b9b5a8', 0.5, 0, 0, 1024, 58); b('#22343c', 0.6, 0, 58, 1024, 10); for (let y = 92; y < 256; y += 34) { b('rgba(0,0,0,.4)', null, 0, y, 1024, 3); b('rgba(255,255,255,.1)', null, 0, y + 3, 1024, 2); } say(c, 'TATER TOT', 720, 30, 46, '#23343c'); say(c, 'SB 31', 200, 30, 40, '#23343c'); worn(c, r, 1024, 256, 90); weather({ c, ...p }, r, 0, 0, 1024, 256, 1.6); const f = c.createLinearGradient(0, 256, 0, 176); f.addColorStop(0, 'rgba(214,228,236,.95)'); f.addColorStop(1, 'rgba(214,228,236,0)'); c.fillStyle = f; c.fillRect(0, 170, 1024, 86); }));
+  const wide = u => 0.6 * Math.sqrt(Math.max(0, 1 - Math.max(0, u) ** 2.4)) * (u < -0.7 ? 1 - (-0.7 - u) * 0.4 : 1), top = u => 0.8 + 0.2 * Math.max(0, u) ** 2, body = shell([-1, -0.85, -0.6, -0.3, 0, 0.25, 0.45, 0.62, 0.77, 0.88, 0.96, 0.995].map(u => [u, 0]), u => { const w = Math.max(0.02, wide(u)), t = top(u); return [[0, w * 0.72], [0.25, w * 0.86], [0.55, w * 0.96], [t, w], [t + 0.03, w * 0.99], [t + 0.03, w * 0.88], [t - 0.12, w * 0.86], [t - 0.14, 0]]; }); body.scale(1.5, 1, 1); body.computeVertexNormals();
+  add(sheetUV(body, (a, y, c, way) => (way === 3 ? [0.02 + (a + 1.5) / 3 * 0.2, 0.9] : [way === -2 ? (1.5 - a) / 3 : (a + 1.5) / 3, 1 - y / 1.02])), hull, x, 0, z);
+  const cab = once('cab', () => sheet(512, 256, ({ c, box: b, both, ...p }) => { const r = dice(23); b('#a9a69a', 0.5, 0, 0, 512, 256); for (const X of [24, 280]) { b('#0a0c0d', 0.5, X, 34, 208, 112, 12); const l = c.createLinearGradient(0, 34, 0, 146); l.addColorStop(0, '#3d4a52'); l.addColorStop(1, '#10171b'); b(l, 0.07, X + 8, 42, 192, 96, 8); b('#a9a69a', 0.5, X + 98, 38, 12, 104); } b('#7a2c22', 0.55, 0, 196, 512, 22); worn(c, r, 512, 256, 40); weather({ c, ...p }, r, 0, 0, 512, 256, 1.5); }));
+  const cx = x - 0.9; box(cab, 0.8, 0.62, 0.9, cx, 1.03, z); box(plain('sc_snowcap', { color: 0xdfe7ee, roughness: 0.95 }), 0.94, 0.09, 1.04, cx, 1.36, z); box(dark(), 0.05, 0.5, 0.05, cx - 0.2, 1.62, z); for (const s of [-1, 1]) for (const u of [-0.2, 0.5]) { const t = add(new THREE.TorusGeometry(0.13, 0.055, 6, 14), plain('tr_tyre', { color: 0x1b1a19, roughness: 0.96 }), x + u * 1.5, 0.55, z + s * (wide(u) + 0.03)); t.castShadow = false; }
+  box(surface('sc_thwart', 'planks', { tile: 1.2, tint: 0xb79c78, grain: true }), 0.26, 0.05, 0.95, x + 0.35, 0.8, z);
+}
 
 // ---------- cloth ----------
 // an awning w by d: canvas that sags between its poles, striped, faded, with a scalloped edge. Its middle is at (x, y, z)

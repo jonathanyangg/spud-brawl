@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { rand, boxGeo, world, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
 import { facade, plain, surface } from '../surfaces.js';
 import { as, bogie, cable, chrome, deco, dress, floor, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
-import { lyingTank, wagonSide } from '../scenery.js';
+import { craneLeg, girder, lyingTank, wagonSide } from '../scenery.js';
 
 // ---------- Depot: a rail yard (north = -z) ----------
 // West: container yard. Double stacks along x = -19 are joined by catwalks into an upper lane (5.2 m) that runs
@@ -98,8 +98,8 @@ export default function depot() {
   pad(-14, -4, -19, -4, 5.2); pad(-24, -19, -19, -18.5, 5.2); pad(-25, 20.5, -19, 18, 5.2, 0, 2.5);
 
   // ===== gantry crane across the middle (deck 6.0); its east end runs onto the warehouse roof =====
-  for (const x of [-13, 13]) for (const z of [-1.6, 1.6]) addBox(x, z, 0.5, 0.5, 5.6, 0, M.cab);
-  addBox(0, 0, 26.6, 2.8, 0.4, 5.6, M.cab);
+  for (const x of [-13, 13]) for (const z of [-1.6, 1.6]) { addBox(x, z, 0.5, 0.5, 5.6, 0, M.cab); craneLeg(x, z, 0.5, 5.6, 0xc7951a); }
+  addBox(0, 0, 26.6, 2.8, 0.4, 5.6, M.cab); girder(0, 0, 26.6, 2.8, 0.4, 5.6, true, 0xc7951a, 'SWL 30 T');
   addBox(-2.5, 0, 2, 1.2, 2, 6, M.metal); addBox(-2.5, 0, 2.1, 1.3, 0.2, 8, M.cab);
   container(5.5, 0, true, 0xc8702a, 2.9); // hanging load
   for (const x of [3.5, 7.5]) addBox(x, 0, 0.08, 0.08, 0.1, 5.5, M.metal, false);

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { WALLS, addBox, boxGeo, world } from './kit.js';
 import { crownGeo, leaves, plain, surface } from './surfaces.js';
 import { parkedCar } from './traffic.js';
+import { railSkin } from './scenery.js';
 
 export const as = (mesh, kind, opts = {}) => { mesh.userData.as = kind; mesh.userData.opts = opts; return mesh; };
 export const tag = (mat, kind, opts = {}) => { mat.userData.as = kind; mat.userData.opts = opts; return mat; };
@@ -71,8 +72,8 @@ function container(o, { end = 1 } = {}) {
 // a panel with a handrail along the top and posts
 function rail(o) {
   const [x, z, w, d, h, y] = size(o), long = w > d, L = long ? w : d, B = Math.min(w, d), P = (u, lu, lv, hh, y0) => deco(x + (long ? u : 0), z + (long ? 0 : u), long ? lu : lv, long ? lv : lu, hh, y0, o.material);
-  if (h > 1.6 || B > 0.35 || L < 0.6) return; P(0, L, B + 0.05, 0.07, y + h - 0.05); P(0, L, B + 0.03, 0.09, y + 0.02);
-  for (let i = 0, n = Math.max(1, Math.round(L / 1.6)); i <= n; i++) P((i / n - 0.5) * (L - 0.08), 0.07, B + 0.04, h, y);
+  if (h > 1.6 || B > 0.35 || L < 0.6) return; railSkin(x, z, L, B, h, y, long, o.material.color.getHex()); P(0, L, B + 0.07, 0.07, y + h - 0.05);
+  for (let i = 0, n = Math.max(1, Math.round(L / 1.6)); i <= n; i++) P((i / n - 0.5) * (L - 0.08), 0.07, B + 0.06, h, y);
 }
 // a cast concrete road barrier
 const barrierG = (() => { const s = new THREE.Shape(); [[-0.5, 0], [0.5, 0], [0.5, 0.12], [0.4, 0.34], [0.33, 1], [-0.33, 1], [-0.4, 0.34], [-0.5, 0.12]].forEach(([a, b], i) => (i ? s.lineTo(a, b) : s.moveTo(a, b))); const g = new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }); g.translate(0, 0, -0.5); return g; })();

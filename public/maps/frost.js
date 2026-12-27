@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rand, ICE, world, addBox, perimeter, stairs, wall, slab, win, pad, hut } from '../kit.js';
 import { firGeo, needles, plain, surface } from '../surfaces.js';
-import { lyingTank, saddles } from '../scenery.js';
+import { boat, lyingTank, saddles } from '../scenery.js';
 import { as, dress, floor, frameWood, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
 
 // ---------- Frostbite: a snowed-in mountain outpost round a frozen lake ----------
@@ -40,7 +40,7 @@ export default function frost() {
   icePlane(-11, 11, -8, 8);
   hut(0, 0, 5, 4, 2.6, M.logs, 'ns'); addBox(0, 0, 5.6, 4.6, 0.3, 2.6, M.drift); for (const s of [-1, 1]) for (const k of [-1, 1]) B(k * 1.06 - 0.06, k * 1.06 + 0.06, s * 2.22 - 0.03, s * 2.22 + 0.03, 2.5, M.post, 0, false);
   for (const [x, z] of [[-7, -4], [7, 4], [-4, 5.5], [5, -5.5], [8.5, -2], [-8.5, 3]]) as(addBox(x, z, 1.8, 1.2, 1.2, 0, M.iceBlock), 'lump', { p: 7, rough: 0.07 });
-  B(-7.5, -4.5, -0.6, 0.6, 0.9, M.red); B(-7.3, -6.5, -0.5, 0.5, 0.5, M.white, 0.9); B(-7.45, -4.55, -0.63, 0.63, 0.12, M.white, 0.7, false); B(-7.52, -4.48, -0.62, 0.62, 0.16, M.metal, 0, false); B(-7.1, -6.7, -0.53, 0.53, 0.24, glass(), 1.05, false); // a frozen-in boat
+  B(-7.5, -4.5, -0.6, 0.6, 0.9, M.red).visible = false; B(-7.3, -6.5, -0.5, 0.5, 0.5, M.white, 0.9).visible = false; boat(-6, 0); // a frozen-in boat
   const holeG = new THREE.CircleGeometry(0.5, 16);
   for (const [x, z] of [[-3, -5], [3, 6], [-9, -6], [9, 6], [4, -1.5]]) mesh(holeG, M.dark, x, 0.03, z).rotation.x = -Math.PI / 2;
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { rand, boxGeo, world, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
 import { plain, surface } from '../surfaces.js';
 import { as, cable, chrome, deco, dress, floor, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
+import { craneLeg, girder } from '../scenery.js';
 
 // ---------- Stackyard: a tiny walled container yard, fights in seconds ----------
 // Three floors: the ground (2.6 m containers, run-through containers as tunnels), the 2.6 m deck (dock, container
@@ -87,8 +88,8 @@ export default function stack() {
   step(5, 14, 1, 0); // -> SE block
   box(2, 14.5, true, ORANGE, 4.4); // hanging, top 7
   pad(-2.5, 10, 1.5, 14.5, 7, 0, 1.5); pad(13, 13.5, 4, 14.5, 7, 2.6, 1.5);
-  for (const x of [-4, 8]) for (const z of [11.5, 17.5]) addBox(x, z, 0.5, 0.5, 10, 0, M.crane);
-  for (const z of [11.5, 17.5]) addBox(2, z, 12.5, 0.6, 0.8, 10, M.crane, false);
+  for (const x of [-4, 8]) for (const z of [11.5, 17.5]) { addBox(x, z, 0.5, 0.5, 10, 0, M.crane); craneLeg(x, z, 0.5, 10, 0xc7951a); }
+  for (const z of [11.5, 17.5]) { addBox(2, z, 12.5, 0.6, 0.8, 10, M.crane, false); girder(2, z, 12.5, 0.6, 0.8, 10, true, 0xc7951a, 'YARD 4 · SWL 30 T'); }
   for (const x of [-4, 8]) { for (let y = 1; y < 9.6; y += 1.45) { const a = deco(x, 14.5, 0.09, 6.2, 0.09, y, M.crane); a.rotation.x = (y * 10 % 2 > 1 ? 1 : -1) * 0.2; a.visible = y > 7.2; } for (const z of [11.5, 17.5]) { deco(x, z, 0.62, 0.62, 0.5, 0, M.dark); deco(x, z, 0.56, 0.56, 0.08, 5, M.dark); } }
   addBox(2, 14.5, 2, 6.6, 0.6, 10.2, M.crane, false); addBox(2, 14.5, 1.6, 1.6, 0.8, 9.4, M.dark, false); // trolley
   for (const x of [-0.5, 4.5]) addBox(x, 14.5, 0.06, 0.06, 2.4, 7, M.dark, false); // cables
