@@ -56,7 +56,7 @@ export function netSend(force) {
     a: state === 'playing' && p.alive ? 1 : 0, dd: p.alive ? 0 : 1, hp: Math.ceil(p.hp), k: p.kills, d: p.deaths, ev: net.ev,
     cr: r2(p.crouch), sl: r2(p.slideK), tm: p.team, dr: p.drop ? DROP_ST.indexOf(p.drop.stage) : 0,
     bt: botHost() ? botState() : undefined, sto: botHost() && oneLife() ? stormState() : undefined, tsc: botHost() && teamsOn() ? teamScore() : undefined,
-    sk: prog.uniform, cm: prog.camo[p.guns[p.weapon].id], lv: P.level(prog), su: p.guns[p.weapon].sup ? 1 : 0, lb: state === 'lobby' ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
+    sk: prog.uniform, cm: prog.camo[p.guns[p.weapon].id], lv: P.level(prog), su: p.guns[p.weapon].sup ? 1 : p.guns[p.weapon].hush ? 2 : 0, lb: state === 'lobby' ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
     vh: p.vehicle && p.alive ? vehicleState(p.vehicle) : undefined, rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
     kn: p.knock && p.alive ? Math.max(1, Math.ceil(p.knock.hp)) : undefined, rv: p.rev && p.alive ? [idOf(p.rev.who), r2(revProg(p))] : undefined,
     hl: p.useT && p.alive ? [HEAL_KEYS.indexOf(p.useT.type), r2(clamp((now - p.useT.start) / (p.useT.end - p.useT.start), 0, 1))] : undefined,
@@ -136,7 +136,7 @@ export function applyRemote(id, s, seat) {
   r.hp = num(s.hp); r.kills = Math.max(0, s.k | 0); r.deaths = Math.max(0, s.d | 0); r.m = s.m | 0;
   r.lobby = s.lb === 1; r.ready = s.rd === 1; r.over = s.ov === 1; r.dead = s.dd === 1; // lb: waiting in the lobby; a: in play right now; dd: actually down (paused players are neither)
   r.gh = s.gh === 1; // Root Ghost: never a red dot on my minimap
-  r.crouch = clamp(num(s.cr), 0, 1); r.slideK = clamp(num(s.sl), 0, 1); r.su = s.su === 1;
+  r.crouch = clamp(num(s.cr), 0, 1); r.slideK = clamp(num(s.sl), 0, 1); r.su = s.su === 1; r.hush = s.su === 2; // 2: subsonic rounds, loud but no red dot (older games read it as a plain gun)
   // knocked down (their knock bar), the heal in their hands, who they're reviving: for their pose and the bars
   const up = s.a === 1;
   r.knock = up && num(s.kn) > 0 ? { hp: clamp(num(s.kn), 0, 100) } : null;
@@ -176,7 +176,7 @@ function handleNetEvent(r, e) {
     for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false);
     sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos) * (r.su ? 0.35 : 1));
     r.shotAt = now;
-    if (!r.su && WEAPONS[e[2] | 0]?.kind !== 'melee') r.firedAt = now; // a red dot for a moment
+    if (!r.su && !r.hush && WEAPONS[e[2] | 0]?.kind !== 'melee') r.firedAt = now; // a red dot for a moment
   } else if (type === 'h') {
     // a hit on me, or (if I run the zombies) on one of my zombies
     const wn = wname(e[5]), amt = clamp(num(e[3]), 0, 250);

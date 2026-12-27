@@ -4,6 +4,7 @@
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
+import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
 import { shop } from './account.js';
 import { setVolume } from './audio.js';
@@ -201,13 +202,18 @@ const WORN = { quick: 'Pull cord on the magazine', thick: 'Steel plate on the re
 const lv = () => P.level(prog), changed = () => { loadoutChanged(); }, later = () => (over ? 'Changes to your guns apply when you next respawn' : '');
 // a gun's numbers with these attachments and perks
 function nums(g, att = [], perks = []) {
-  const w = { ...WEAPONS[g] }; for (const a of att) ATT[a].mod(w); const p = k => perks.includes(k);
-  return { mag: w.mag, reload: w.reload * (p('quick') ? 0.7 : 1), range: w.range, spread: w.spread * (w.hipK || 1) * (p('steady') ? 0.75 : 1), dmg: w.dmg * w.pellets, rate: 60 / w.rate, move: (w.speed || 1) * (p('legs') ? 1.1 : 1) };
+  const w = applyParts({ ...WEAPONS[g] }, att), p = k => perks.includes(k), run = (w.speed || 1) * (p('legs') ? 1.1 : 1), zoom = v => Math.tan(37.5 * Math.PI / 180) / Math.tan(v * Math.PI / 360);
+  return { mag: w.mag, reload: w.reload * (p('quick') ? 0.7 : 1), range: w.range, spread: w.spread, hip: (w.spread + (w.scope ? 0.05 : 0)) * (w.hipK || 1) * (p('steady') ? 0.75 : 1), wander: w.spread + 0.012 * (w.moveK || 1), kick: w.kick, dmg: w.dmg * w.pellets, rate: 60 / w.rate,
+    ads: w.adsK || 1, walk: (w.speed || 1) * (w.adsMove || 1), zoom: zoom(w.fov), move: run };
 }
-const STATS = [['Accuracy', 'spread', v => 1 - v / 0.09, v => Math.round((1 - v / 0.09) * 100), 1], ['Damage', 'dmg', v => v / 135, v => v], ['Range', 'range', v => v / 145, v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' m'], ['Fire rate', 'rate', v => v / 760, v => Math.round(v)], ['Magazine', 'mag', v => v / 48, v => v], ['Reload', 'reload', v => (v ? 1 - v / 3.6 : 0), v => (v ? v.toFixed(1) + ' s' : 'None'), 1], ['Mobility', 'move', v => (v - 0.7) / 0.6, v => Math.round(v * 100)]];
-const bars = (now, base) => `<div class="stats">${STATS.map(([n, k, f, t, inv]) => { const a = clamp(f(base[k]), 0.02, 1), b = clamp(f(now[k]), 0.02, 1), same = Math.abs(now[k] - base[k]) < 1e-6, up_ = inv ? now[k] < base[k] : now[k] > base[k], c = same ? '' : up_ ? 'up' : 'dn'; return `<span>${n}</span><div class="bar"><em class="${c}" style="left:${Math.min(a, b) * 100}%;width:${same ? 0 : Math.max(1, Math.abs(a - b) * 100)}%"></em><i style="width:${Math.min(a, b) * 100}%"></i></div><b class="${c}">${t(now[k])}</b>`; }).join('')}</div>`;
-const attOf = g => prog.att[g].filter(a => P.attachUnlocked(prog, a)), perksOn = g => (g === 5 ? [] : prog.perks);
-const dots = g => (WEAPONS[g].noAtt ? '' : `<span class="dots">${[0, 1].map(i => `<i class="dot ${i < prog.att[g].length ? '' : 'no'}"></i>`).join('')}</span>`);
+// [name, number, how full its bar is, how it's written, 1 when less is better]. Spread and recoil go on a root scale, so small numbers still show a change
+const tight = (max, q = Math.sqrt) => [v => 1 - q(v / max), v => Math.round(100 * (1 - q(v / max))), 1], pc = v => Math.round(v * 100);
+const S1 = { acc: ['Accuracy', 'spread', ...tight(0.09)], hip: ['Hip fire', 'hip', ...tight(0.12)], wander: ['On the move', 'wander', ...tight(0.12)], kick: ['Recoil control', 'kick', ...tight(0.11)], dmg: ['Damage', 'dmg', v => v / 135, v => v], range: ['Range', 'range', v => v / 180, v => (v < 10 ? v.toFixed(1) : Math.round(v)) + ' m'], rate: ['Fire rate', 'rate', v => v / 760, v => Math.round(v)], mag: ['Magazine', 'mag', v => v / 62, v => v],
+  reload: ['Reload', 'reload', v => (v ? 1 - v / 3.6 : 0), v => (v ? v.toFixed(1) + ' s' : 'None'), 1], zoom: ['Zoom', 'zoom', v => v / 7.2, v => v.toFixed(1) + 'x'], ads: ['Aim speed', 'ads', v => (v - 0.45) / 1.1, pc], walk: ['Aim walk', 'walk', v => (v - 0.7) / 0.6, pc], move: ['Mobility', 'move', v => (v - 0.7) / 0.6, pc] };
+const CARD = ['acc', 'kick', 'dmg', 'range', 'rate', 'mag', 'reload', 'ads', 'move'], SMITH = ['acc', 'hip', 'wander', 'kick', 'range', 'zoom', 'mag', 'reload', 'ads', 'walk', 'move']; // all of a gun; only what parts and perks can change
+const bars = (now, base, list = CARD) => `<div class="stats">${list.map(q => { const [n, k, f, t, inv] = S1[q], a = clamp(f(base[k]), 0.02, 1), b = clamp(f(now[k]), 0.02, 1), same = Math.abs(now[k] - base[k]) < 1e-6, up_ = inv ? now[k] < base[k] : now[k] > base[k], c = same ? '' : up_ ? 'up' : 'dn'; return `<span>${n}</span><div class="bar"><em class="${c}" style="left:${Math.min(a, b) * 100}%;width:${same ? 0 : Math.max(1, Math.abs(a - b) * 100)}%"></em><i style="width:${Math.min(a, b) * 100}%"></i></div><b class="${c}">${t(now[k])}</b>`; }).join('')}</div>`;
+const attOf = g => prog.att[g].filter(a => P.attachUnlocked(prog, a, g)), perksOn = g => (g === 5 ? [] : prog.perks);
+const pips = g => Array.from({ length: P.carryMax(prog, g) }, (_, i) => `<i class="dot ${i < attOf(g).length ? '' : 'no'}"></i>`).join(''), dots = g => (WEAPONS[g].noAtt ? '' : `<span class="dots">${pips(g)}</span>`); // one for each part it can carry
 // kills with it, and how far to its next camo
 function kills(g) { const next = P.CAMOS.find(([id, k]) => Number.isFinite(k) && !P.camoUnlocked(prog, g, id)), k = prog.wk[g]; return `<span class="lv">${k} kill${k === 1 ? '' : 's'}<u><i style="width:${next ? clamp(100 * k / next[1], 0, 100) : 100}%"></i></u></span>`; }
 V.guns = {
@@ -246,44 +252,56 @@ V.guns = {
 const kv = list => list.map(([a, b]) => `<div class="kv">${a}<b>${b}</b></div>`).join('');
 
 // ---------- Gunsmith: attachments, perks and camos, each shown on the gun itself ----------
-const PLATES = [['sup', 'Muzzle', 0], ['laser', 'Laser', 0], ['p1', 'Perk 2', 0], ['p0', 'Perk 1', 0], ['p2', 'Perk 3', 1], ['ext', 'Magazine', 1], ['fast', 'Mag pull', 1]];
-const TURN = { sup: [-0.55, 0.1, 1.1], laser: [2.8, 0.1, 1.3], ext: [0.3, -0.12, 1.4], fast: [0.35, -0.2, 1.4], quick: [0.35, -0.2, 1.45], thick: [0.15, 0.02, 1.5], ghost: [-0.4, 0.1, 1.3], rush: [0.25, -0.1, 1.45], steady: [0.3, -0.02, 1.45], legs: [0.12, -0.12, 1.05] }, REST = [-0.12, 0.07, 1];
-const G = () => prog.loadout[slot] ?? prog.loadout[0], partOf = id => (/^p\d$/.test(id) ? prog.perks[+id[1]] : id), fitted = o => (PERK[o] ? prog.perks.includes(o) : prog.att[G()].includes(o));
-const open_ = o => (PERK[o] ? P.perkUnlocked(prog, PERK[o].slot, o) : P.attachUnlocked(prog, o)), lvOf = o => (PERK[o] ? PERK[o].lv : ATT[o].level), fit = (a, k) => (a.includes(k) ? a : [...a.slice(-(P.MAX_ATTACH - 1)), k]);
-const plates = () => PLATES.filter(p => !(WEAPONS[G()].noAtt && ATT[p[0]]) && !(G() === 5 && p[0][0] === 'p'));
+// where the gun turns to when you look at a slot or a perk: [yaw, pitch, zoom]
+const TURN = { muzzle: [-0.55, 0.1, 1.1], barrel: [-0.4, 0.1, 1.15], optic: [-0.35, 0.3, 1.3], laser: [2.8, 0.1, 1.3], grip: [-0.3, -0.16, 1.35], mag: [0.3, -0.12, 1.4], stock: [2.75, 0.08, 1.1], ammo: [0.35, -0.2, 1.4], quick: [0.35, -0.2, 1.45], thick: [0.15, 0.02, 1.5], ghost: [-0.4, 0.1, 1.3], rush: [0.25, -0.1, 1.45], steady: [0.3, -0.02, 1.45], legs: [0.12, -0.12, 1.05] }, REST = [-0.12, 0.07, 1];
+// the point on the gun a slot's line goes to when there's no part to point at
+const POINT = { muzzle: 'muzzle', barrel: 'barrel', optic: 'optic', laser: 'laser', grip: 'fore', mag: 'mag', stock: 'stock', ammo: 'ammo' }, UNDER = ['grip', 'mag', 'ammo'], isPerk = id => /^p\d$/.test(id);
+const G = () => prog.loadout[slot] ?? prog.loadout[0], inSlot = s => attOf(G()).find(a => ATT[a].slot === s), partOf = id => (isPerk(id) ? prog.perks[+id[1]] : inSlot(id));
+const open_ = o => (PERK[o] ? P.perkUnlocked(prog, PERK[o].slot, o) : P.attachUnlocked(prog, o, G()));
+const plates = () => [...(WEAPONS[G()].noAtt ? [] : SLOTS.filter(([s]) => attachFor(G(), s).length)), ...(G() === 5 ? [] : prog.perks.map((p, i) => ['p' + i, `Perk ${i + 1}`]))];
+// a gun that carries all it can takes a part only in place of the one in the same slot
+const full = s => !isPerk(s) && !inSlot(s) && attOf(G()).length >= P.carryMax(prog, G());
+function fullText() { const g = G(), n = P.carryMax(prog, g), next = P.carryNext(prog, g); return `Your ${WEAPONS[g].name} carries ${n} parts and has ${n} on. Take one off first${next ? `, or get ${next[1]} kills with it to carry ${next[0]}` : ''}.`; }
+function carryText() { const g = G(), n = attOf(g).length, max = P.carryMax(prog, g), next = P.carryNext(prog, g); return `<span>${n} of ${max} parts</span>${pips(g)}${next ? `<span class="nx">Carry ${next[0]} at ${next[1]} kills<u><i style="width:${100 * prog.wk[g] / next[1]}%"></i></u>${prog.wk[g]}/${next[1]}</span>` : ''}`; }
 const camos = () => [...P.CAMOS.map(c => c[0]), ...(shop.on ? P.premiumOf('camo') : P.premiumOf('camo').filter(id => prog.owned.includes(id)))];
 // a shop look you don't own yet: its price, or that only the spin gives it
 const price = id => (P.PREMIUM[id] && !prog.owned.includes(id) ? P.PREMIUM[id].price : null), priceText = n => (n ? `${n.toLocaleString()} coins` : 'Daily spin only');
 let spot = null; // the part a callout line points at
 V.smith = {
   html() {
-    const g = G(), n = prog.att[g].length, w = WEAPONS[g];
+    const g = G(), w = WEAPONS[g];
+    const plate = ([id, nm]) => { const o = partOf(id), any = o || attachFor(g, id).some(open_); return `<button type="button" class="plate ${o ? 'f' : ''} ${isPerk(id) ? 'pk' : ''}" data-f="${id}">${ic(o || (any ? attachFor(g, id)[0] : 'lock'))}<span class="k">${nm}</span><span class="nm">${o ? (PERK[o] || ATT[o]).name : any ? 'Empty' : 'Locked'}</span>${o ? dot : ''}</button>`; };
     const body = camoTab ? `<div class="camos">${camos().map(c => { const ok = P.camoUnlocked(prog, g, c), pr = price(c); return `<button type="button" class="sq ${ok ? '' : 'off'}" data-f="c_${c}" data-key="${c}">${chip(c)}<span>${P.LOOKS[c].name}</span>${prog.camo[g] === c ? dot : ok ? '' : ic('lock')}</button>`; }).join('')}</div><div class="camoNote" id="cn"></div>`
-      : `<div id="pls" class="${sub ? 'open' : ''}">${plates().map(([id, nm]) => { const o = partOf(id), f = fitted(o); return `<button type="button" class="plate ${f ? 'f' : ''} ${sub === id ? 'cur' : ''}" data-f="${id}">${ic(open_(o) ? o : 'lock')}<span class="k">${nm}</span><span class="nm">${f ? (PERK[o] || ATT[o]).name : open_(o) ? 'Empty' : `Level ${lvOf(o)}`}</span>${f ? dot : ''}</button>`; }).join('')}</div>${sub ? this.pop() : ''}<svg id="ln"></svg>`;
-    return head(w.name + ' Gunsmith', g === 5 ? [['c1', 'Camo']] : [['c0', 'Attachments'], ['c1', 'Camo']], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : `Equipped ${n}/${P.MAX_ATTACH}:${[0, 1].map(i => `<i class="dot ${i < n ? '' : 'no'}"></i>`).join('')}`}</div><div class="sb" id="sb"></div>`
+      : `<svg id="ln"></svg><div id="pls" class="${sub ? 'open' : ''}">${plates().map(plate).join('')}</div>${sub ? this.pop() : ''}`;
+    return head(w.name + ' Gunsmith', g === 5 ? [['c1', 'Camo']] : [['c0', 'Attachments'], ['c1', 'Camo']], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : carryText()}</div><div class="sb" id="sb"></div>`
       + (sub === 'buy' ? buyBox(pick) : '') + foot([BACK, ['Enter', 'Select', 'Enter'], ...(camoTab ? [] : [['X', 'Remove', 'x'], ['R', 'Remove all', 'r']]), ['Drag', 'Turn the gun'], ['Wheel', 'Zoom']], later() || (camoTab ? 'Each gun keeps its own camo' : 'Perks work on every gun you carry'));
   },
-  pop() {
-    const two = prog.att[G()], list = /^p\d$/.test(sub) ? PERKS[+sub[1]].map(p => p[0]) : ['none', sub];
-    return `<div class="pop"><h4>${PLATES.find(p => p[0] === sub)[1]}</h4>${list.map(k => { const D = PERK[k] || ATT[k] || { name: 'None', desc: 'Leave this part bare' }, f = k === 'none' ? !fitted(sub) : fitted(k), ok = k === 'none' || open_(k); return row('o_' + k, `${ic(ok ? k : 'lock')}${D.name}`, f ? dot : ok ? '' : val(`Level ${lvOf(k)}`), `${D.desc}.${ok && !f && ATT[k] && two.length >= P.MAX_ATTACH ? `<br><em>Two are fitted. This takes off ${ATT[two[0]].name}.</em>` : ''}`, ok ? '' : 'off'); }).join('')}</div>`;
+  pop() { // everything that goes in one place, with what each does and what a locked one asks for
+    const g = G(), on = partOf(sub), pk = isPerk(sub), list = pk ? PERKS[+sub[1]].map(p => p[0]) : ['none', ...attachFor(g, sub)];
+    return `<div class="pop opts"><h4>${plates().find(p => p[0] === sub)[1]}</h4>${full(sub) ? `<p class="full" id="full">${fullText()}</p>` : ''}${list.map(k => {
+      if (k === 'none') return row('o_none', `${ic('none')}None`, on ? '' : dot, 'The gun as it came.');
+      const D = PERK[k] || ATT[k], ok = open_(k), need = ok || pk ? null : P.attachNeed(prog, k, g);
+      return row('o_' + k, `${ic(ok ? k : 'lock')}${D.name}`, k === on ? dot : ok ? '' : pk ? val(`Level ${D.lv}`) : '', `${D.desc}.`, ok ? '' : 'off', need ? `<span class="need">${need.text}<span><u><i style="width:${100 * need.done}%"></i></u><b>${need.short}</b></span></span>` : '');
+    }).join('')}</div>`;
   },
   get first() { return camoTab ? 'c_' + prog.camo[G()] : plates()[0]?.[0]; },
   drawn() { place(); this.nums(); },
-  nums(att = attOf(G()), perks = perksOn(G())) { const g = G(); $('sb').innerHTML = bars(nums(g, att, perks), nums(g)); qs('.eq').style.bottom = innerHeight - $('sb').getBoundingClientRect().top + 8 + 'px'; },
+  // the gun as it is against a bare one, or a part you're looking at against the gun as it is
+  nums(att, perks) { const g = G(), now = nums(g, attOf(g), perksOn(g)); $('sb').innerHTML = `<p>${att ? 'Against your gun as it is' : 'Against the bare gun'}</p>${att ? bars(nums(g, att, perks), now, SMITH) : bars(now, nums(g), SMITH)}`; },
   focus(id) {
     if (id.startsWith('b_')) return;
     if (id.startsWith('c_')) { const c = id.slice(2), g = G(), ok = P.camoUnlocked(prog, g, c), pr = price(c); stage({ camo: c }); $('cn').textContent = `${P.LOOKS[c].name}: ${prog.camo[g] === c ? 'on your gun' : ok ? 'ready to use' : pr !== null ? `${priceText(pr)}, fits every gun` : `needs ${P.camoNeed(prog, g, c)}`}`; return; }
-    if (id.startsWith('o_')) { const k = id.slice(2), a = attOf(G()); point(k === 'none' ? sub : k, true); if (PERK[k]) this.nums(a, prog.perks.map((p, i) => (i === PERK[k].slot ? k : p))); else this.nums(k === 'none' ? a.filter(x => x !== sub) : fit(a, k)); return; }
-    point(partOf(id)); this.nums();
+    if (id.startsWith('o_')) { const k = id.slice(2), a = attOf(G()); point(k === 'none' ? sub : k, true, k === 'none' ? null : k); if (PERK[k]) this.nums(a, prog.perks.map((p, i) => (i === PERK[k].slot ? k : p))); else this.nums(k === 'none' ? a.filter(x => ATT[x].slot !== sub) : withPart(a, k), perksOn(G())); return; }
+    const o = partOf(id); point(o || id, false, o || (id === 'laser' ? null : id)); this.nums(); // (there's a part called laser too)
   },
   enter(id) {
     const g = G(), k = id.slice(2);
     if (id.startsWith('b_')) return buyEnter(id, k2 => { prog.camo[g] = k2; }, 'c_');
     if (id.startsWith('c_')) { if (P.camoUnlocked(prog, g, k)) { prog.camo[g] = k; changed(); return draw(id); } if (price(k)) { pick = k; return open('buy', 'b_yes'); } return; }
-    if (id.startsWith('o_')) { if (k !== 'none' && !open_(k)) return; const s = sub; if (PERK[k]) prog.perks[PERK[k].slot] = k; else prog.att[g] = k === 'none' ? prog.att[g].filter(x => x !== s) : fit(prog.att[g], k); changed(); sub = null; stage({}); return draw(s); }
-    open(id, 'o_' + partOf(id));
+    if (id.startsWith('o_')) { if (k !== 'none' && !open_(k)) return; const s = sub, a = attOf(g); if (PERK[k]) prog.perks[PERK[k].slot] = k; else if (k === 'none') prog.att[g] = a.filter(x => ATT[x].slot !== s); else if (full(s)) { $('full').animate([{ opacity: 0.2 }, { opacity: 1 }], 300); $('full').scrollIntoView({ block: 'nearest' }); return; } else prog.att[g] = withPart(a, k); changed(); sub = null; stage({}); return draw(s); }
+    open(id, 'o_' + (partOf(id) || 'none'));
   },
-  key(k) { const g = G(), t = sub || foc; if (camoTab || WEAPONS[g].noAtt) return; if (k === 'x' && ATT[t]) prog.att[g] = prog.att[g].filter(x => x !== t); else if (k === 'r') prog.att[g] = []; else return; sub = null; changed(); stage({}); draw(ATT[t] ? t : 'sup'); },
+  key(k) { const g = G(), t = sub || foc; if (camoTab || WEAPONS[g].noAtt) return; if (k === 'x' && !isPerk(t)) prog.att[g] = attOf(g).filter(x => ATT[x].slot !== t); else if (k === 'r') prog.att[g] = []; else return; sub = null; changed(); stage({}); draw(t); },
 };
 function smith(id) { if (prog.loadout[slot] === undefined) slot = 0; if (id && G() === 5) slot = Math.max(0, prog.loadout.findIndex(g => g !== 5)); camoTab = G() === 5; go('smith', G() === 5 ? undefined : id); }
 // buying a shop look: say what it costs, then ask
@@ -301,26 +319,32 @@ function stage(o) {
   const g = o.gun ?? G(), full = { gun: g, nade: o.nade || null, camo: o.camo || prog.camo[g], att: attOf(g), perks: [...perksOn(g)] };
   if (!view) { view = gunView($('stage'), { ...full, yaw: REST[0], pitch: REST[1], accent: 0x1b5480, rim: 0x6f93ab }); view.onDraw(callout); } else view.set(full);
 }
-function point(p, near) { spot = p; if (!view) return; view.highlight(p); const t = p && TURN[p]; if (t) view.turnTo(t[0], t[1], 1 + (t[2] - 1) * (near ? 0.5 : 0.25)); else view.turnTo(...REST); callout(); }
-let spots = {}; const rowOf = p => (p[0] === 'p0' && prog.perks[0] === 'quick' ? 1 : p[2]);
-function place() { // plates sit above and below the part they belong to
-  if (!$('pls') || !view) return; const st = view.state, k = [st.yaw, st.pitch, st.zoom]; [st.yaw, st.pitch, st.zoom] = REST; view.render();
-  const sr = $('stage').getBoundingClientRect(), W = innerWidth, H = innerHeight, m = parseFloat(getComputedStyle($('sb')).left), p0 = qs('.plate'); if (!p0) return; const w = p0.offsetWidth, h = p0.offsetHeight, gap = w * 0.09, at = {}, phone = H < 480, under = qs('#hd').offsetHeight + 12;
-  for (const [id] of plates()) at[id] = (view.at(partOf(id))?.x ?? sr.width / 2) + sr.left; [st.yaw, st.pitch, st.zoom] = k; view.render();
-  for (const r of [0, 1]) {
-    const L = plates().filter(p => rowOf(p) === r).map(p => ({ id: p[0], x: at[p[0]] - w / 2 })).sort((a, b) => a.x - b.x), lo = r || phone ? m + $('sb').offsetWidth + gap * (r ? 1.5 : 0.6) : m, hi = W - m - w; if (!L.length) continue;
-    L.forEach((p, i) => { p.x = Math.max(p.x, i ? L[i - 1].x + w + gap : lo); }); for (let i = L.length - 1, lim = hi; i >= 0; i--) { L[i].x = Math.min(L[i].x, lim); lim = L[i].x - w - gap; }
-    if (L[0].x < lo) { const s = Math.min(w + gap, (hi - lo) / Math.max(1, L.length - 1)); L.forEach((p, i) => { p.x = lo + i * s; }); }
-    L.forEach((p, i) => { const e = qs(`.plate[data-f=${p.id}]`), top = r ? H - (phone ? 74 : H * 0.2) + (i % 2 ? 0 : -h * 0.35) : (phone ? 70 : Math.max(H * 0.165, under)) + (i % 2 ? 0 : h * 0.45); e.style.left = p.x + 'px'; e.style.top = top + 'px'; spots[p.id] = [p.x, top, w, h, r]; });
-  }
-  const pop = qs('.pop'), s = spots[sub]; if (pop && phone) { pop.style.left = m + 'px'; pop.style.top = '70px'; } else if (pop && s) { pop.style.left = (s[4] ? clamp(s[0], m, W - m - pop.offsetWidth) : m) + 'px'; if (s[4]) pop.style.bottom = Math.max(H - s[1] - s[3], H * 0.08) + 'px'; else pop.style.top = Math.max(H * 0.15, under) + 'px'; }
+// p: a part, a perk or an empty slot; glow: what lights up
+function point(p, near, glow = p) { spot = p; if (!view) return; view.highlight(glow); const t = p && TURN[ATT[p]?.slot || p]; if (t) view.turnTo(t[0], t[1], 1 + (t[2] - 1) * (near ? 0.5 : 0.25)); else view.turnTo(...REST); callout(); }
+const spotAt = p => (!POINT[p] && view.at(p)) || view.at(POINT[ATT[p]?.slot || p]) || view.at('mag') || view.at('grip');
+let spots = {}; // where each plate is: [x, y, w, h, under the gun]
+// Parts sit in two rows, over and under the gun, in the order they come along it; perks stack at the right; the open list
+// takes the right side, and the gun moves over for it (.opt)
+function place() {
+  root.classList.toggle('opt', !!qs('.opts')); if (!$('pls') || !view) return; if (sub) { spots = {}; return callout(); }
+  const st = view.state, k = [st.yaw, st.pitch, st.zoom], p0 = qs('.plate'); if (!p0) return; [st.yaw, st.pitch, st.zoom] = REST; view.render();
+  const sr = $('stage').getBoundingClientRect(), W = innerWidth, H = innerHeight, phone = H < 480, B = $('sb').getBoundingClientRect(), m = B.left, w = p0.offsetWidth, h = p0.offsetHeight, gap = phone ? 6 : Math.max(12, w * 0.09), top = qs('#hd').offsetHeight + (phone ? 6 : 16), low = H - qs('#ft').offsetHeight - (phone ? 6 : 18) - h, at = {};
+  for (const [id] of plates()) at[id] = spotAt(partOf(id) || id).x + sr.left; [st.yaw, st.pitch, st.zoom] = k; view.render();
+  const put = (id, x, y, u) => { const e = qs(`.plate[data-f=${id}]`); e.style.left = x + 'px'; e.style.top = y + 'px'; spots[id] = [x, y, w, h, u]; }, ids = plates().map(p => p[0]), pk = ids.filter(isPerk);
+  const line = (ids, y, lo, hi, u) => { // each as near its part as the others let it
+    const L = ids.map(id => ({ id, x: at[id] - w / 2 })).sort((a, b) => a.x - b.x), step = Math.min(w + gap, (hi - lo) / Math.max(1, L.length - 1));
+    L.forEach((p, i) => { p.x = Math.max(p.x, i ? L[i - 1].x + step : lo); }); for (let i = L.length - 1, lim = hi; i >= 0; i--) { L[i].x = Math.min(L[i].x, lim); lim = L[i].x - step; } for (const p of L) put(p.id, p.x, y, u);
+  };
+  line(ids.filter(i => !isPerk(i) && !UNDER.includes(i)), top, m, W - m - w, false);
+  line(ids.filter(i => UNDER.includes(i)), low, phone ? m : B.right + gap, W - m - w - (phone ? 0 : w + gap), true);
+  const all = pk.length * (h + 6) - 6, y0 = phone ? (top + h + low - all) / 2 : low + h - all; pk.forEach((id, i) => put(id, W - m - w, y0 + i * (h + 6), 'side'));
   callout();
 }
-function callout() {
-  const L = $('ln'); if (!L) return; const s = spots[sub || foc]; if (scr !== 'smith' || camoTab || !s || !spot) { L.innerHTML = ''; return; }
-  const p = view.at(spot); if (!p) return; const r = $('stage').getBoundingClientRect(), X = p.x + r.left, Y = p.y + r.top, pop = qs('.pop'); let x = clamp(X, s[0] + 14, s[0] + s[2] - 14), y = s[4] ? s[1] - 3 : s[1] + s[3] + 3;
-  if (pop) { const q = pop.getBoundingClientRect(); x = clamp(X, q.left + 14, q.right - 14); y = Y < q.top ? q.top : q.bottom; if (Y > q.top && Y < q.bottom) { y = Y; x = X > q.right ? q.right : q.left; } }
-  L.innerHTML = `<path d="M${x} ${y}L${X} ${Y}" stroke="#bfe3fb" stroke-opacity=".75" fill="none"/><circle cx="${X}" cy="${Y}" r="4.5" fill="none" stroke="#d9f0ff" stroke-width="1.4"/><circle cx="${X}" cy="${Y}" r="1.5" fill="#fff"/>`;
+function callout() { // a thin line from every slot to its place on the gun, a bright one for the slot you're on
+  const L = $('ln'); if (!L) return; if (scr !== 'smith' || camoTab || !view) { L.innerHTML = ''; return; }
+  const r = $('stage').getBoundingClientRect(), on = (p, x0, y0, hot) => { const X = p.x + r.left, Y = p.y + r.top; return `<path d="M${x0(X)} ${y0(Y)}L${X} ${Y}" stroke="#bfe3fb" stroke-opacity="${hot ? 0.75 : 0.2}" fill="none"/>${hot ? `<circle cx="${X}" cy="${Y}" r="4.5" fill="none" stroke="#d9f0ff" stroke-width="1.4"/><circle cx="${X}" cy="${Y}" r="1.5" fill="#fff"/>` : `<circle cx="${X}" cy="${Y}" r="1.8" fill="#bfe3fb" fill-opacity=".45"/>`}`; };
+  const pop = qs('.opts'); if (pop) { const p = spot && spotAt(spot), q = pop.getBoundingClientRect(), e = qs('.row.on', pop)?.getBoundingClientRect() || q; L.innerHTML = p ? on(p, () => q.left, () => clamp(e.top + e.height / 2, q.top, q.bottom), true) : ''; return; }
+  L.innerHTML = Object.entries(spots).filter(([id]) => id === foc || !isPerk(id)).sort(([a]) => (a === foc ? 1 : -1)).map(([id, [x, y, w, h, u]]) => { const p = spotAt(partOf(id) || id); return p ? on(p, X => (u === 'side' ? x : clamp(X, x + 14, x + w - 14)), () => (u === 'side' ? y + h / 2 : u ? y : y + h), id === foc) : ''; }).join('');
 }
 
 // ---------- Operator: your uniform ----------

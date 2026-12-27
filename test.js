@@ -11,6 +11,8 @@ import * as P from './public/progress.js';
 import * as E from './public/economy.js';
 import { buildNav, navToward } from './public/nav.js';
 import { WEAPONS, WNAMES } from './public/config.js';
+import { ATTACH, SLOTS, attachFits, withPart } from './public/attachments.js';
+import { check as balance } from './tools/balance.mjs';
 
 // ---------- progression ----------
 {
@@ -78,20 +80,36 @@ import { WEAPONS, WNAMES } from './public/config.js';
   assert.deepEqual(lo.loadout, [3, 5, 0], 'RPG locked at level 1, dupes and junk dropped, max 3'); assert.equal(lo.nade, 'frag', 'flashbang locked at level 1');
   assert.deepEqual(P.loadProgress('{"loadout":[]}').loadout, [0, 1, 2], 'empty loadout falls back');
   const hi = P.loadProgress(JSON.stringify({ xp: xpFor(16), att: [['sup', 'sup', 'ext', 'laser', 'zzz'], 'ext', ['toString']] }));
-  assert.deepEqual(hi.att.slice(0, 3), [['sup', 'ext'], [], []], 'deduped, unknown dropped, max 2');
+  assert.deepEqual(hi.att.slice(0, 3), [['sup', 'ext'], [], []], 'deduped, unknown dropped, max 2 without kills');
   const knifeAtt = P.loadProgress(JSON.stringify({ xp: xpFor(16), att: [[], [], [], [], ['ext'], ['sup']] }));
   assert.deepEqual(knifeAtt.att[4], []); assert.deepEqual(knifeAtt.att[5], [], 'RPG and knife take no attachments');
 
   // attachment mods: applied to a copy, never to WEAPONS
   const m = P.newProgress(); m.xp = xpFor(16);
-  m.att = [['ext', 'fast'], ['laser', 'sup'], [], [], [], []];
+  m.att = [['ext', 'fast'], ['laser', 'sup'], [], [], [], []]; // an older save: ext and fast now share the magazine slot
   const g = P.loadoutWeapons(m);
-  assert.equal(g[0].mag, 45); assert.ok(Math.abs(g[0].reload - 1.6 * 1.15 * 0.7) < 1e-9);
-  assert.equal(g[1].hipK, 0.65); assert.equal(g[1].sup, true); assert.ok(Math.abs(g[1].range - 30 * 0.85) < 1e-9);
-  assert.deepEqual(g[2], WEAPONS[2]); assert.notEqual(g[2], WEAPONS[2]);
+  assert.equal(g[0].mag, 45); assert.ok(Math.abs(g[0].reload - 1.6 * 1.15) < 1e-9); assert.deepEqual(g[0].att, ['ext'], 'the first of the two stays');
+  assert.deepEqual(P.loadProgress(JSON.stringify(m)).att[0], ['ext'], 'and the save loads that way');
+  assert.equal(g[1].hipK, 0.7); assert.equal(g[1].sup, true); assert.ok(Math.abs(g[1].range - 30 * 0.8) < 1e-9);
+  assert.deepEqual(g[2], { ...WEAPONS[2], att: [] }, 'a gun without parts is the plain gun'); assert.notEqual(g[2], WEAPONS[2]);
   assert.equal(WEAPONS[0].mag, 30); assert.equal(WEAPONS[1].sup, undefined, 'WEAPONS untouched');
   const k = P.newProgress(); k.loadout = [5, 3]; assert.deepEqual(P.loadoutWeapons(k).map(w => w.name), ['Knife', 'AR'], 'loadout order');
   m.xp = 0; assert.equal(P.loadoutWeapons(m)[0].mag, 30, 'locked attachments do nothing');
+
+  // parts are earned on each gun by itself, and so is how many it carries
+  const e = P.newProgress(); e.wk[3] = 354; e.wh[3] = 50;
+  assert.ok(!P.attachUnlocked(e, 'brake', 3)); assert.deepEqual(P.attachNeed(e, 'brake', 3), { text: 'Get 355 kills and 50 headshots with the AR', short: '354/355 kills, 50/50 headshots', done: 404 / 405 });
+  assert.equal(P.attachNeed(e, 'sup', 3).text, 'Reach level 12');
+  assert.deepEqual(P.award(e, 0, { kill: { w: 3 } }).unlocks, ['Muzzle brake \u00b7 AR']);
+  assert.ok(P.attachUnlocked(e, 'brake', 3)); assert.ok(!P.attachUnlocked(e, 'brake', 0), 'only on that gun'); assert.ok(!P.attachUnlocked(e, 'choke', 3), 'a shotgun part');
+  assert.equal(P.carryMax(e, 3), 4); assert.equal(P.carryMax(e, 0), 2); assert.deepEqual(P.carryNext(e, 3), [5, 500]); e.wk[3] = 499;
+  assert.ok(P.award(e, 0, { kill: { w: 3 } }).unlocks.includes('AR carries 5 parts')); assert.equal(P.carryNext(e, 3), undefined);
+  e.att[3] = ['brake', 'comp', 'long', 'holo', 'tac', 'vert', 'light']; assert.deepEqual(P.armedWeapon(e, 3).att, ['brake', 'long', 'holo', 'tac', 'vert'], 'one per slot, five at most');
+  assert.deepEqual(withPart(['brake', 'long'], 'comp'), ['long', 'comp'], 'a part takes the place of the one in its slot');
+  // the table: every part has a slot and a rule, the ladder has no long gaps, and the numbers are fair
+  for (const [id, a] of Object.entries(ATTACH)) assert.ok(SLOTS.some(([s]) => s === a.slot) && (a.unlock.level || a.unlock.kills) && a.desc, id);
+  for (let i = 0; i < 4; i++) { const at = Object.keys(ATTACH).filter(a => attachFits(a, i) && ATTACH[a].unlock.kills).map(a => ATTACH[a].unlock.kills).sort((x, y) => x - y); assert.ok(at.length >= 10 && at.every((k, j) => k - (at[j - 1] || 0) <= 130 && k !== at[j - 1]), `${WEAPONS[i].name}: ${at}`); }
+  assert.deepEqual(balance().bad, [], 'attachment balance (node tools/balance.mjs for the full list)');
 
   // premium looks: never by level or kills, only when the server says you own them
   const rich = P.newProgress(); rich.xp = 1e9; rich.wk.fill(1e6); rich.wh.fill(1e6);

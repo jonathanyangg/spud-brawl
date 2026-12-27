@@ -2,6 +2,9 @@
 // Progress lives in this browser's localStorage, so it is per device and easy to edit; fine among friends.
 // Signed-in players also keep a cloud copy; coins and owned shop items live only on the server.
 import { PERKS, PERK_DEFAULT, WEAPONS, THROWABLES } from './config.js';
+import { ATTACH, CARRY, applyParts, attachFits } from './attachments.js';
+export { ATTACH };
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const N = WEAPONS.length;
 
 export const MAX_LEVEL = 55;
@@ -61,13 +64,6 @@ export const premiumOf = kind => Object.keys(PREMIUM).filter(id => PREMIUM[id].k
 export const UNIFORMS = [['olive', 1], ['woodland', 3], ['desert', 6], ['urban', 10], ['arctic', 14], ['night', 18], ['tiger', 24], ['blaze', 30], ['royal', 38], ['gold', 50]];
 // gun camos unlock per weapon: [look, kills, headshots]; nebula needs gold on any three weapons
 export const CAMOS = [['factory', 0, 0], ['woodland', 10, 0], ['desert', 25, 0], ['urban', 50, 0], ['tiger', 100, 0], ['crimson', 150, 25], ['gold', 250, 50], ['nebula', Infinity, Infinity]];
-export const MAX_ATTACH = 2;
-export const ATTACH = {
-  ext:   { name: 'Extended mag', level: 4,  desc: '+50% magazine, 15% slower reload', mod: w => { w.mag = Math.round(w.mag * 1.5); w.reload *= 1.15; } },
-  laser: { name: 'Laser sight',  level: 8,  desc: 'Tighter hip-fire spread',          mod: w => { w.hipK = 0.65; } },
-  sup:   { name: 'Suppressor',   level: 12, desc: 'Quiet shots, no flash, 15% less range', mod: w => { w.sup = true; w.range *= 0.85; } },
-  fast:  { name: 'Fast mag',     level: 16, desc: 'Reloads 30% faster',               mod: w => { w.reload *= 0.7; } },
-};
 
 const fill = v => Array.from({ length: N }, () => (typeof v === 'function' ? v() : v));
 export const newProgress = () => ({ xp: 0, wk: fill(0), wh: fill(0), uniform: 'olive', camo: fill('factory'), att: fill(() => []),
@@ -87,7 +83,7 @@ export function loadProgress(raw, owned) {
   for (let i = 0; i < N; i++) { p.wk[i] = n(o.wk?.[i]); p.wh[i] = n(o.wh?.[i]); }
   for (let i = 0; i < N; i++) { // after all kill counts: nebula depends on other weapons
     if (camoUnlocked(p, i, o.camo?.[i])) p.camo[i] = o.camo[i];
-    if (Array.isArray(o.att?.[i]) && !WEAPONS[i].noAtt) p.att[i] = [...new Set(o.att[i])].filter(a => attachUnlocked(p, a)).slice(0, MAX_ATTACH);
+    if (Array.isArray(o.att?.[i]) && !WEAPONS[i].noAtt) p.att[i] = cleanAtt(p, i, o.att[i]);
   }
   if (uniformUnlocked(p, o.uniform)) p.uniform = o.uniform;
   if (Array.isArray(o.loadout)) {
@@ -102,7 +98,22 @@ export function loadProgress(raw, owned) {
 export const level = p => levelInfo(p.xp).level;
 const owns = (p, id, kind) => Object.hasOwn(PREMIUM, id) && PREMIUM[id].kind === kind && (p.owned || []).includes(id);
 export const uniformUnlocked = (p, id) => UNIFORMS.some(([u, l]) => u === id && level(p) >= l) || owns(p, id, 'uniform') || ((p.ev || []).includes(id) && EVENT_LOOKS.some(([e]) => e === id));
-export const attachUnlocked = (p, id) => Object.hasOwn(ATTACH, id) && level(p) >= ATTACH[id].level;
+// an attachment is earned per gun (kills and headshots with it), or by player level for the first few
+export function attachUnlocked(p, id, wi) {
+  if (!attachFits(id, wi)) return false; const u = ATTACH[id].unlock;
+  return level(p) >= (u.level || 1) && p.wk[wi] >= (u.kills || 0) && p.wh[wi] >= (u.heads || 0);
+}
+// what a part asks for on this gun: text says it in full, short is how far you are, done goes from 0 to 1
+export function attachNeed(p, id, wi) {
+  const u = ATTACH[id].unlock; if (u.level) return { text: `Reach level ${u.level}`, short: `Level ${Math.min(level(p), u.level)}/${u.level}`, done: Math.min(1, level(p) / u.level) };
+  const k = Math.min(p.wk[wi], u.kills), h = Math.min(p.wh[wi], u.heads || 0);
+  return { text: `Get ${plural(u.kills, 'kill')}${u.heads ? ` and ${plural(u.heads, 'headshot')}` : ''} with the ${WEAPONS[wi].name}`, short: `${k}/${u.kills} kills${u.heads ? `, ${h}/${u.heads} headshots` : ''}`, done: (k + h) / (u.kills + (u.heads || 0)) };
+}
+// the next step in how many parts a gun carries: [parts, kills], or undefined when it carries the most
+export const carryNext = (p, wi) => CARRY.find(([, kills]) => p.wk[wi] < kills);
+export const carryMax = (p, wi) => CARRY.reduce((n, [parts, kills]) => (p.wk[wi] >= kills ? parts : n), 0);
+// only unlocked parts that fit, one per slot, no more than the gun can carry
+const cleanAtt = (p, wi, list) => { const slots = new Set(); return [...new Set(list)].filter(a => attachUnlocked(p, a, wi) && !slots.has(ATTACH[a].slot) && slots.add(ATTACH[a].slot)).slice(0, carryMax(p, wi)); };
 export const weaponUnlocked = (p, i) => Number.isInteger(i) && i >= 0 && i < N && level(p) >= WEAPONS[i].level;
 // perk id in slot i: one of that slot's perks, and you're high enough level for it
 export const perkUnlocked = (p, i, id) => (PERKS[i] || []).some(([k, , , l]) => k === id && level(p) >= l);
@@ -162,7 +173,8 @@ function unlockLabels(p) {
   const out = new Map();
   for (const [u] of [...UNIFORMS, ...EVENT_LOOKS]) if (uniformUnlocked(p, u)) out.set('u' + u, `${LOOKS[u].name} uniform`);
   for (let i = 0; i < N; i++) for (const [c] of CAMOS) if (camoUnlocked(p, i, c)) out.set(`c${i}${c}`, `${LOOKS[c].name} camo · ${WEAPONS[i].name}`);
-  for (const a in ATTACH) if (attachUnlocked(p, a)) out.set('a' + a, ATTACH[a].name);
+  for (const a in ATTACH) { const g = [0, 1, 2, 3].filter(i => attachUnlocked(p, a, i)); if (ATTACH[a].unlock.level) { if (g.length) out.set('a' + a, ATTACH[a].name); } else for (const i of g) out.set(`a${i}${a}`, `${ATTACH[a].name} · ${WEAPONS[i].name}`); }
+  for (let i = 0; i < N; i++) if (!WEAPONS[i].noAtt && carryMax(p, i) > CARRY[0][0]) out.set(`n${i}${carryMax(p, i)}`, `${WEAPONS[i].name} carries ${carryMax(p, i)} parts`);
   for (let i = 0; i < N; i++) if (weaponUnlocked(p, i)) out.set('w' + i, WEAPONS[i].name);
   for (const t in THROWABLES) if (throwableUnlocked(p, t)) out.set('t' + t, THROWABLES[t].name);
   return out;
@@ -183,9 +195,7 @@ export function award(p, xp, { kill, match, win, event } = {}) {
 
 // one weapon with your equipped attachments applied (a copy; WEAPONS is never changed)
 export function armedWeapon(p, i) {
-  const c = { ...WEAPONS[i] };
-  if (!c.noAtt) for (const a of p.att[i]) if (attachUnlocked(p, a)) ATTACH[a].mod(c);
-  return c;
+  return applyParts({ ...WEAPONS[i] }, WEAPONS[i].noAtt ? [] : cleanAtt(p, i, p.att[i]));
 }
 // the 3 (or fewer) weapons you carry
 export const loadoutWeapons = p => p.loadout.map(i => armedWeapon(p, i));

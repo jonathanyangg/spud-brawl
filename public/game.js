@@ -640,7 +640,7 @@ export function currentSpread(e) {
   let s = w.spread;
   if (e.isPlayer) {
     const moving = Math.hypot(e.vel.x, e.vel.z) > 1;
-    if (moving) s += 0.012; if (!e.onGround) s += 0.03; if (e.slide > 0) s += 0.015;
+    if (moving) s += 0.012 * (w.moveK || 1); if (!e.onGround) s += 0.03; if (e.slide > 0) s += 0.015;
     if (zoomed) s *= w.scope ? 0.5 : 0.4;
     else { if (w.scope) s += 0.05; if (w.hipK) s *= w.hipK; if (perk(e, 'steady')) s *= 0.75; } // laser sight and Steady Spud tighten hip fire
     s *= 1 - 0.25 * e.crouch * (1 - e.slideK);
@@ -658,7 +658,7 @@ export function tryFire(e) {
   if (!melee) e.ammo[e.weapon]--;
   e.nextShot = now + w.rate; if (!melee) e.sprintBlock = now + 0.35;
   e.shotAt = now;
-  if (!melee && !w.sup) e.firedAt = now; // a red dot on enemy minimaps for a moment
+  if (!melee && !w.sup && !w.hush) e.firedAt = now; // a red dot on enemy minimaps for a moment
   eyePos(e, _o); fwdVec(e.yaw, e.pitch, _f);
   const spread = melee ? 0 : currentSpread(e);
   if (w.kind === 'rpg') {
@@ -1008,7 +1008,7 @@ const curW = () => player.guns[player.weapon];
 export { vm, vmGun };
 export function refreshVM() { showGun(curW().id); }
 // dress the first-person guns and sleeves: camo, uniform, attachments
-export function dressVM() { dressGuns(prog.camo, prog.uniform, (i, k) => prog.att[i].includes(k) && P.attachUnlocked(prog, k)); }
+export function dressVM() { dressGuns(prog.camo, prog.uniform, (i, k) => prog.att[i].includes(k) && P.attachUnlocked(prog, k, i)); }
 function muzzlePos(e) {
   if (e.isPlayer) { camera.updateMatrixWorld(); return muzzleLocal(camera.fov, vmCam.fov).applyMatrix4(camera.matrixWorld); }
   return muzzleOf(e);
@@ -1813,13 +1813,13 @@ export function tick(t) {
   // camera fov for scope
   const baseFov = state === 'menu' ? 75 : settings.fov;
   const targetFov = state !== 'playing' ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
-  if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14); camera.updateProjectionMatrix(); }
+  if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14 * (zoomed ? curW().adsK || 1 : 1)); camera.updateProjectionMatrix(); }
 
   // view model
   const healing = state !== 'menu' && player.alive && !player.drop && !!player.useT;
-  const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !(zoomed && camera.fov < 40));
+  const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !(zoomed && curW().scope && camera.fov < 40)); // a 3x scope on another gun stays in view: only the sniper has the full-screen one
   if (showVM && healing) poseHeal(player.useT, now, dt);
-  else if (showVM) poseVM({ dt, now, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
+  else if (showVM) poseVM({ dt, now, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
   if (state !== 'menu' && state !== 'lobby') { updateHUD(dt); updateCodHud(); }
   updateSnow(dt);
