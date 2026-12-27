@@ -1,22 +1,29 @@
-// Accounts on the client: email magic-link sign-in (Supabase Auth over fetch), coin balance, the free daily spin,
+// Accounts on the client: Google, email password and email link sign-in (Supabase Auth over fetch), coin balance, the free daily spin,
 // coin packs (Stripe Checkout) and cloud save. All of it stays hidden unless GET /api/config says accounts are on.
 // The client only asks: the server decides rewards, prices and balances (api.js).
 import * as P from './progress.js';
 import { SPIN, SPIN_TOTAL, spinLabel } from './economy.js';
+import { finishRedirect, mountLogin, mountReset } from './signin.js';
 import { BOARDS } from './boards.js';
 
 const $ = id => document.getElementById(id);
 const AUTH_KEY = 'spudbrawl-auth';
+let recovering = false;
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let cfg = null, session = null, me = null, prog = null, hooks = {}, synced = false, pushT = 0, wheelRot = 0, spinning = false;
 // the Gunsmith and Operator screens read this to show prices and Buy buttons
-export const shop = { get on() { return !!me; }, get payments() { return !!me && cfg.payments; }, openCoins, get spin() { return !!me?.spinReady; }, get coins() { return me ? me.coins : 0; }, buy };
+export const shop = { get available() { return !!cfg?.accounts; }, get on() { return !!me; }, get payments() { return !!me && cfg.payments; }, openCoins, get spin() { return !!me?.spinReady; }, get coins() { return me ? me.coins : 0; }, buy };
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 const fmtCoins = n => `${Number(n).toLocaleString()} coins`;
 function say(t) { $('acctMsg').textContent = t || ''; }
 
 // ---------- session (Supabase Auth REST) ----------
+// Do not persist the full provider response, especially Google provider tokens.
+function useTokens(s) {
+  if (!s?.access_token || !s.refresh_token) throw new Error('Invalid sign-in response');
+  saveSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at || Date.now() / 1000 + (s.expires_in || 3600) });
+}
 function loadSession() { try { const s = JSON.parse(localStorage.getItem(AUTH_KEY)); if (s?.access_token && s.refresh_token) return s; } catch (e) {} return null; }
 function saveSession(s) { session = s; try { if (s) localStorage.setItem(AUTH_KEY, JSON.stringify(s)); else localStorage.removeItem(AUTH_KEY); } catch (e) {} }
 const authFetch = (path, init = {}) => fetch(cfg.supabaseUrl + path, { ...init, headers: { apikey: cfg.supabaseAnonKey, 'content-type': 'application/json', ...init.headers } });
@@ -27,7 +34,7 @@ async function doRefresh() {
   if (!session) return false;
   try {
     const r = await authFetch('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token }) });
-    if (r.ok) { const s = await r.json(); saveSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at || Date.now() / 1000 + (s.expires_in || 3600) }); return true; }
+    if (r.ok) { useTokens(await r.json()); return true; }
     if (r.status >= 400 && r.status < 500) signedOut('Your session ended. Sign in again.'); // refresh token revoked or used up
   } catch (e) {}
   return false;
@@ -51,9 +58,17 @@ function takeRedirect() {
   const h = new URLSearchParams(location.hash.slice(1));
   if (!h.has('access_token') && !h.has('error_description')) return false;
   history.replaceState(null, '', location.pathname + location.search); // keep tokens out of the address bar and history
-  if (h.get('access_token') && h.get('refresh_token')) {
+  // Resets always use a browser-bound authorization code, never a token
+  // pasted into a fragment by another browser.
+  if (h.get('type') === 'recovery') {
+    say('Request a new reset link in this browser.');
+    hooks.openProfile?.();
+  } else if (h.get('access_token') && h.get('refresh_token')) {
     saveSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_at: +h.get('expires_at') || Date.now() / 1000 + (+h.get('expires_in') || 3600) });
-  } else say(`Sign-in link failed: ${h.get('error_description')}. Send a new one.`);
+  } else {
+    say('Sign-in link expired or canceled. Request a new one.');
+    hooks.openProfile?.();
+  }
   return true;
 }
 function takeCheckout() {
@@ -64,19 +79,6 @@ function takeCheckout() {
 }
 
 // ---------- sign in / out ----------
-async function sendLink() {
-  const email = $('acctEmail').value.trim();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { say('Type your email address.'); $('acctEmail').focus(); return; }
-  $('acctSend').disabled = true; say('Sending…');
-  try {
-    const back = encodeURIComponent(location.origin + location.pathname);
-    const r = await authFetch(`/auth/v1/otp?redirect_to=${back}`, { method: 'POST', body: JSON.stringify({ email, create_user: true }) });
-    if (r.ok) say(`Check ${email} for a sign-in link. Open it in this browser.`);
-    else if (r.status === 429) say('Too many emails. Wait a minute, then try again.');
-    else say('Could not send the link. Check the address and try again.');
-  } catch (e) { say('Could not reach the sign-in server. Try again.'); }
-  $('acctSend').disabled = false;
-}
 async function signOut() {
   const t = session?.access_token;
   signedOut('Signed out. Your progress stays on this device.');
@@ -84,6 +86,8 @@ async function signOut() {
 }
 function signedOut(msg) {
   const had = !!me || !!session;
+  recovering = false;
+  clearTimeout(pushT); pushT = 0;
   saveSession(null); me = null; synced = false;
   if (prog.owned.length) { P.setOwned(prog, []); hooks.onProgress(); } // shop looks belong to the account
   if (had) { render(); if (msg) say(msg); }
@@ -150,7 +154,10 @@ addEventListener('pageshow', e => {
 
 // ---------- UI ----------
 function render() {
-  $('acctOut').hidden = !!me; $('acctIn').hidden = !me; hooks.changed?.();
+  $('acctOut').hidden = !!me || recovering;
+  $('acctReset').hidden = !recovering;
+  $('acctIn').hidden = !me || recovering;
+  hooks.changed?.();
   if (!me) return;
   $('acctName').textContent = hooks.name() || 'Soldier';
   $('acctEmailOut').textContent = me.email;
@@ -316,8 +323,11 @@ export async function initAccount(p, h) {
     return;
   }
   $('acct').hidden = false;
-  $('acctSend').addEventListener('click', sendLink);
-  $('acctEmail').addEventListener('keydown', e => { if (e.key === 'Enter') sendLink(); });
+  mountLogin(cfg.supabaseUrl, authFetch, async s => {
+    useTokens(s);
+    await loadMe();
+  }, say);
+  mountReset(authFetch, token, () => { recovering = false; render(); }, say);
   $('acctOutBtn').addEventListener('click', signOut);
   $('nameIn').addEventListener('input', render); // the panel shows your callsign
   $('spinBtn').addEventListener('click', openSpin);
@@ -335,12 +345,33 @@ export async function initAccount(p, h) {
   });
   addEventListener('pagehide', () => { if (pushT) push(true); }); // don't lose the last few seconds of XP
   // a magic link opened in this same tab only changes the hash
-  addEventListener('hashchange', () => { if (!me && takeRedirect() && session) loadMe().catch(e => say(`Could not load your account: ${e.message}`)); });
+  addEventListener('hashchange', () => {
+    if (me && new URLSearchParams(location.hash.slice(1)).get('type') !== 'recovery') return;
+    const prior = session;
+    if (takeRedirect() && session && prior !== session) {
+      clearTimeout(pushT); pushT = 0;
+      me = null; synced = false;
+      render();
+      loadMe().catch(() => say('Could not load your account. Try again.'));
+    }
+  });
   buildWheel();
   setInterval(tick, 1000);
-  takeRedirect();
+  const reset = new URLSearchParams(location.search).get('auth') === 'reset';
+  try {
+    const result = await finishRedirect(authFetch);
+    if (result) {
+      useTokens(result.tokens);
+      recovering = result.flow === 'reset';
+      if (recovering) hooks.openProfile?.();
+    } else takeRedirect();
+  } catch {
+    say(reset ? 'Reset link failed or expired. Request a new one in this browser.' : 'Google sign-in failed or expired. Try again in the same tab.');
+    hooks.openProfile?.();
+  }
   const paid = takeCheckout();
   session = session || loadSession();
+  if (recovering) render();
   if (!session) { if (prog.owned.length) { P.setOwned(prog, []); hooks.onProgress(); } render(); return; }
   try {
     await loadMe();

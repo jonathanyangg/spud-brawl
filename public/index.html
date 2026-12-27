@@ -95,12 +95,26 @@
       <!-- accounts: stays hidden unless the server has Supabase configured (see SETUP.md) -->
       <div class="account" id="acct" hidden>
         <div id="acctOut">
-          <label for="acctEmail">Sign in to save progress on any device and get a free daily spin</label>
-          <div class="acctrow">
-            <input type="email" id="acctEmail" autocomplete="email" placeholder="you@example.com" spellcheck="false">
-            <button class="btn" id="acctSend" type="button">Email me a link</button>
+          <p class="acctTitle" id="acctTitle">Sign in to sync progress, coins and skins.</p>
+          <button class="btn" id="acctGoogle" type="button" hidden>Continue with Google</button>
+          <form id="acctLogin" method="post">
+            <label>Email<input type="email" id="acctEmail" autocomplete="username" placeholder="you@example.com" spellcheck="false" required></label>
+            <label>Password<input type="password" id="acctPassword" autocomplete="current-password" required></label>
+            <div class="acctrow">
+              <button class="btn" id="acctSubmit" type="submit">Sign in</button>
+              <button id="acctSwitch" type="button">Create account</button>
+            </div>
+          </form>
+          <div class="acctrow acctLinks">
+            <button type="button" id="acctForgot">Forgot password?</button>
+            <button type="button" id="acctSend">Email me a link</button>
           </div>
         </div>
+        <form id="acctReset" method="post" hidden>
+          <label>New password<input type="password" id="acctNewPassword" autocomplete="new-password" required></label>
+          <button type="submit" class="btn">Save password</button>
+          <button type="button" id="acctCancelReset" class="btn">Cancel</button>
+        </form>
         <div id="acctIn" hidden>
           <div class="acctrow">
             <div class="who"><b id="acctName"></b><small id="acctEmailOut"></small></div>

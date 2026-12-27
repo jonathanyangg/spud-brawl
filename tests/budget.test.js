@@ -3,6 +3,15 @@ import assert from 'node:assert/strict';
 import { Q, setQuality, settleFrames, watchFrames } from '../public/quality.js';
 import { indexBoxes } from '../public/collision.js';
 
+test('Auto avoids loading high-cost effects on software WebGL and honours manual choices', () => {
+  setQuality('auto', true);
+  assert.deepEqual([Q.auto, Q.name, Q.maps, Q.shadow], [true, 'performance', false, 0]);
+  setQuality('high', true);
+  assert.deepEqual([Q.auto, Q.name, Q.maps, Q.shadow], [false, 'high', true, 2048]);
+  setQuality('auto', false);
+  assert.equal(Q.name, 'medium');
+});
+
 test('Auto preserves lighting for small overruns, recovers gradually and backs off after a failed increase', () => {
   const run = (fps, seconds) => { for (let i = 0; i < fps * seconds; i++) watchFrames(1 / fps); };
   setQuality('auto');

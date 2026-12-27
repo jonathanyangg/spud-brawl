@@ -1,6 +1,51 @@
 # Performance and shop decisions
 
-## What changed on the test machine
+## Alcatraz and account release
+
+### What was measured
+
+These tests used the same four-core cloud machine, Chromium with SwiftShader, a 960 × 540 viewport, DPR 1 and Auto. The island benchmark starts at the Cellhouse terrace, with bots distributed on foot. It alternates left and right inputs for 48 frames after 12 warm-up frames. Both versions of Alcatraz finished on Performance at 576 × 324. A keypress resulted in movement in all 48 frames of each run. The original `next` commit predates this island, so the comparison uses `5cc580e`, the earlier test deployment with the same map.
+
+| Alcatraz build | Bots | FPS | Median interval | 95th percentile | Key to next moving frame, median | Final draws | Final triangles |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Prior test, run 1 | 50 | 3.11 | 325.4 ms | 400.0 ms | 325.4 ms | 469 | 184,882 |
+| Updated, run 1 | 50 | 6.55 | 120.5 ms | 285.4 ms | 120.1 ms | 132 | 56,038 |
+| Prior test, repeated | 50 | 4.07 | 224.3 ms | 345.6 ms | 224.3 ms | 443 | 205,944 |
+| Updated, repeated | 50 | 7.68 | 114.8 ms | 188.2 ms | 114.7 ms | 111 | 47,475 |
+| Updated, recommended roster | 19 | 9.25 | 98.4 ms | 157.3 ms | 98.4 ms | 156 | 41,493 |
+
+The two 50-bot comparisons improved frame rate by **2.10× and 1.89×**. The repeated comparison cut median input-to-update time by 49%. These are short local samples. The seed is fixed but asynchronous assets, frame lengths, movement and bot fights change the exact view. Draw and triangle counts describe the final frame. The synthetic timing excludes the screen, mouse and network.
+
+On the smaller Depot map with five bots, a 24-frame Auto check recorded 17.64 FPS, 55.5 ms median and 65.8 ms p95, with 81 draw calls and 19,039 triangles on the final frame. The earlier original `next` run on Depot is recorded below. That large improvement includes dropping from High to Performance on SwiftShader and cannot be applied to Alcatraz or a hardware GPU.
+
+### What limits the frame rate
+
+A display refreshing at H Hz can present at most H different full frames per second. At a measured 60 Hz, tenfold visible improvement requires starting at 6 FPS or below. With this 4.07 FPS baseline, 10× is 40.7 FPS, or 24.6 ms per frame. Display refresh alone does **not** rule that out. Sustained 60 FPS takes 16.67 ms per frame.
+
+A separate 32-frame test froze all gameplay at the Cellhouse. The empty callback ran at 60.05 Hz. Drawing only the world took 96.26 ms on average. The world and first-person models together needed 103.14 ms (9.70 FPS) with culling and 175.28 ms (5.71 FPS) with culling off. Draws fell from 473 to 153, triangles from 166,163 to 42,184. At six camera angles the two paths produced identical RGB pixels after holding the wave animation at the same time. A separate depth pass increased frame time and was discarded. Cutting the 3D resolution to 316 × 178 still yielded only 21 FPS in an exploratory test and made distant targets harder to see.
+
+For a pipeline that must draw each frame, FPS is bounded by the smaller of display refresh and 1,000 divided by mean renderer service time in milliseconds. **Holding the measured 103.14 ms draw workload fixed**, eliminating the entire game update would still give only about 9.7 FPS in that view. Reaching 40.7 FPS at the same camera requires at least 4.2× more rendering throughput under those assumptions. This is a conditional estimate for one workload. It gives no universal ceiling for alternative renderers or an M5 Mac. A new fixed-step run with rendering off measured 2.3 ms median and 5.6 ms p95 for 50 bots, with 1 of 1,500 updates over 16.67 ms.
+
+### Recent design decisions
+
+| Decision | Reason | Alternatives considered |
+| --- | --- | --- |
+| Show islands in the regular map list and switch to Battle Royale on selection | Players can find Alcatraz when starting in Free for All. Room leaders change mode and map together. | Require a separate mode change or show an unavailable island. |
+| Let `?map=alcatraz` select a solo game and wait for Play | The click enables browser input and audio. The default is 19 bots, the solo cap is 50 and prior manual choices are remembered. | Immediately start a match or put every visitor into a public room. |
+| Start detected software renderers on Performance in Auto | Avoid compiling high-cost effects before dropping quality. Manual choices still work. | Force Performance for every machine or always wait for slow frames. |
+| Test coverage using visible opaque building faces | Preserve doors, windows, labels and off-camera shadow casters. Use tiles on GPUs and pixel samples on small software buffers. | Physics boxes can hide visible targets. A second depth pass ran slower in the experiment. |
+| Compact visible sectors inside existing geometry batches | Avoid drawing distant parts of a merged coast or prison. Restore full indices when switching to shadow maps. | Use one draw per sector or keep whole merged meshes. |
+| Use vertex lighting on simpler surfaces and preserve the baked shadows | Keep albedo textures and the sun and sky contribution while reducing per-pixel work. Preserve the studio lighting for the menu. | Flat untextured colours or running physical shading on all tiers. |
+| Adjust the close chest detail range to pixel height and add bounce to the first-person light | Save small screws and padding for close views. Keep gloves readable when Performance skips room reflections. | Reduce the loot distance, hide the weapon or shrink the whole 3D buffer further. |
+| Use a verified email and password, independent of the public callsign | Players can keep their display name and use email recovery. Existing email links still work. | Username-only registration, disabling confirmation, or requiring Google. |
+| Enforce ten characters on new passwords in the UI and test project | Reject short passwords at the server. Avoid truncation by limiting new passwords to 72 UTF-8 bytes in the form. | Keep the provider's six-character default or impose a composition rule. |
+| Use PKCE on Google and password reset | A one-use code requires the browser that originated the request. Google returns to the same tab. Recovery can open another tab in that browser. | Pass reset tokens through the URL fragment or proxy passwords through the game server. |
+| Show Google only when Supabase reports it enabled | A disabled provider would lead to a failed sign-in. Games still work without an account. | Always show a disabled button or force sign-in before Play. |
+| Use a shared scrolling profile column and a centered operator | Keep controls clear of the player card at short heights. A brighter center preserves the 3D portrait. | Overlay the player record or remove the portrait. |
+
+The [account checklist](../SETUP.md) covers custom SMTP, Google consent, the callback, test checkout and going live. The browser suite exercises the account flows against a simulated provider. The test project requires custom SMTP for addresses outside its project team and Google OAuth credentials to enable Google.
+
+## Earlier measurements on the test machine
 
 I compared the original `next` client at `cfb29f2` with the revised client on the same four-core Linux cloud computer using headless Chromium 156 and software WebGL. Both runs used Auto, a 960 × 540 viewport at device scale 1, five bots, Depot free-for-all, 12 warm-up frames and 24 measured frames. The test alternates strafe keys and records wall-clock intervals between browser animation callbacks. All 24 samples showed movement in each run.
 

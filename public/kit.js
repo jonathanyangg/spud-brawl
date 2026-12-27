@@ -1,6 +1,7 @@
 // The map-building kit: the loaded map's collision data, textures, materials and builders.
 // Every solid thing is an axis-aligned box; each map in ./maps/ builds itself from these pieces.
 import * as THREE from 'three';
+import { collectWalls, collectBatches } from './visibility.js';
 export const V3 = THREE.Vector3;
 export const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -249,6 +250,7 @@ function worldUV(o, P, N, U, a, count, tile) {
 }
 export function mergeWorld() {
   world.updateMatrixWorld(true);
+  collectWalls(world, boxGeo);
   const groups = new Map(), gone = [], c = new V3(), n3 = new THREE.Matrix3(), v = new V3();
   world.traverse(o => {
     if (!o.isMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.material.transparent) return;
@@ -282,6 +284,7 @@ export function mergeWorld() {
   }
   for (const o of gone) { o.removeFromParent(); if (o.geometry !== boxGeo) o.geometry.dispose(); }
   world.traverse(o => { o.updateMatrix(); o.matrixAutoUpdate = false; }); // and none of it needs its place worked out again
+  collectBatches(world);
 }
 export function clearMap(scene) {
   grow = 0;

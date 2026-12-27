@@ -4,6 +4,7 @@
 //   and takes on its textures when they arrive. tile: metres to one repeat (kit.js mergeWorld lays it out).
 import * as THREE from 'three';
 import { loadTexture } from './models.js';
+import { vertexLight } from './diffuse.js';
 
 const PLAIN = { plaster: 0xb7b5ae, tiles: 0x8d5537, slate: 0x716e68, planks: 0x604b39, wall: 0x8a7e66, blocks: 0x776a58, brick: 0xac7453, cobble: 0x928b80, path: 0x8d8163, grass: 0x978359, asphalt: 0x5a5a55, concrete: 0x7d7a74, cfloor: 0x786e5b, ribs: 0xcdcdcd, sheet: 0xcdcdcd, steel: 0xcdcdcd, gravel: 0xaaa69b, sand: 0x82725b, mud: 0x725a3c, sandblock: 0xaf9b84, rock: 0x836950, snow: 0xa5a5a7, logs: 0x4c3d32, thatch: 0x545049 }; // each scan's average colour
 const made = new Map(), scans = new Map(); // material -> its bump and gloss maps
@@ -65,7 +66,7 @@ export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain 
   m.onBeforeCompile = s => {
     s.uniforms.bakedLight = atlas; // retained across cached shader changes
     if (baked.has(m)) applyBake(s);
-    if (!detail) return; // skip the second colour sample and weathering on slow devices
+    if (!detail) { if (m.side === THREE.FrontSide) vertexLight(s); return; }
     s.vertexShader = 'varying vec3 vAt;\nvarying float vUp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAt = (modelMatrix * vec4(position, 1.0)).xyz; vUp = abs(normal.y);');
     // the same texture again, much larger, breaks up the repeat; damp and dirt climb the foot of walls
     s.fragmentShader = 'varying vec3 vAt;\nvarying float vUp;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>

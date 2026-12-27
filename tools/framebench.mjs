@@ -16,6 +16,7 @@ try {
   });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', msg => { if (/Shader Error|VALIDATE_STATUS|WebGLProgram:/.test(msg.text())) errors.push(msg.text().slice(0,1000)); });
   if (BASE_REF) await page.route('**/*.js', route => {
     const path = new URL(route.request().url()).pathname;
     if (path.startsWith('/vendor/')) return route.continue();

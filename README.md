@@ -80,6 +80,8 @@ pads (step on the glowing pad and it throws you up onto a ledge or roof).
 
 ### Bot recommendations
 
+Choose **Play → Map → Alcatraz** to switch to Battle Royale, or open `/?map=alcatraz` on the test host and press **Play** for a solo match. Both islands are available from the standard map picker. Event playlists with fixed maps keep their own rules.
+
 In the map picker the number beside a map is its suggested bot count. The **Bots** row shows the actual setting.
 Solo Alcatraz supports **50 bots** in addition to human players. The room still accepts at most 12 humans.
 The Play menu remembers manual bot picks per map. When a room leader changes maps, the new map starts at its
@@ -129,12 +131,16 @@ With the server running locally and Playwright Chromium available, run these sep
 BASE_REF=cfb29f2 FRAMES=24 node tools/framebench.mjs
 FRAMES=24 node tools/framebench.mjs
 MAP=rock BOTS=19 FRAMES=24 node tools/framebench.mjs
-MAP=rock BOTS=50 FRAMES=24 node tools/framebench.mjs
+BASE_REF=5cc580e MAP=rock BOTS=50 FRAMES=48 node tools/framebench.mjs
+MAP=rock BOTS=50 FRAMES=48 node tools/framebench.mjs
+FRAMES=32 node tools/renderbench.mjs  # fixed camera, no simulation, six image comparisons
 node tools/simbench.mjs   # fixed 60 Hz updates with rendering off, starts its own local server
 MAP=drydock FRAMES=24 node tools/framebench.mjs
 ```
 
-The benchmark runs a seeded 960×540 Depot match with five bots, warms up for 12 frames and then
+The render-only benchmark freezes the same match at the Cellhouse. It times an idle callback, the world, first-person arms and weapon, and both passes with and without visibility culling. It reads pixels outside the timed loop. This isolates rendering costs on the machine running the tool. It cannot establish an absolute FPS limit for another browser or GPU.
+
+The frame benchmark runs a seeded 960×540 Depot match with five bots, warms up for 12 frames and then
 alternates A and D. It measures browser frame intervals and time from a synthetic key event to
 the next animation callback with movement. That timing excludes physical input, display scanout and
 network delay. Set `DPR=2` for a Retina-sized buffer or `QUALITY=high` to pin a tier. For longer runs
@@ -217,7 +223,8 @@ Progress is saved in this browser's localStorage (key `spudbrawl-progress`). Wit
 
 Off by default; [SETUP.md](SETUP.md) lists the steps and env vars that switch them on. Once on:
 
-- **Sign in** from the menu with your email (a magic link, no password). Your progress syncs to the cloud: on sign-in the save with more XP wins on both sides.
+- **Sign in → Create account** uses your email and a password of at least 10 characters. Confirm the address in your inbox. Your callsign stays independent of your sign-in. The save with more XP wins when the game syncs.
+- **Forgot password?** sends a reset link. Open it in the same browser. **Email me a link** still works for passwordless access. **Continue with Google** appears when configured. Public email delivery needs a mail provider. See [account setup](SETUP.md#1-supabase).
 - **Coins** buy named, coin-only looks in Operator and Gunsmith. Uniforms include Rip Tide, Hazard and Toxic. Weapon camos include Solar Flare, Cherry, Carbon and Glacier (a bought camo fits every weapon). Friends see them online.
 - **Daily spin**: one free spin every 24 hours for coins or a spin-only look (Golden Spud uniform, Lucky camo). Spins are never sold, and the odds are shown on the wheel.
 - **Get coins**: three coin packs through Stripe Checkout.

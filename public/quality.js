@@ -16,9 +16,9 @@ export function pixelRatio(w, h, dpr) {
 let sum = 0, n = 0, settle = 0, stable = 0, cooldown = 0, recovery = 0;
 const scales = [0.8, 0.9, 1];
 export function settleFrames() { sum = n = stable = 0; settle = 0.6; }
-export function setQuality(want) {
+export function setQuality(want, software = false) {
   Q.auto = !Object.hasOwn(TIERS, want);
-  const name = Q.auto ? (isPhone() ? 'low' : 'medium') : want;
+  const name = Q.auto ? (software ? 'performance' : isPhone() ? 'low' : 'medium') : want;
   Object.assign(Q, TIERS[name], { name, scale: 1 });
   cooldown = recovery = 0;
   settleFrames();

@@ -157,6 +157,7 @@ test('a player can pick Alcatraz from the BR menu and start a real drop', { skip
   }
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', msg => { if (/Shader Error|VALIDATE_STATUS|WebGLProgram:/.test(msg.text())) errors.push(msg.text().slice(0,1000)); });
   await page.addInitScript(() => localStorage.setItem('spudbrawl', JSON.stringify({
     game: 'ffa', map: 'depot', mode: 'bots', quality: 'performance', bots: 3, sq: 1,
   })));
@@ -267,6 +268,7 @@ test('the shared Alcatraz link prepares a playable solo match even after an onli
     return t.skip('WebGL 2 unavailable in this browser');
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  page.on('console', msg => { if (/Shader Error|VALIDATE_STATUS|WebGLProgram:/.test(msg.text())) errors.push(msg.text().slice(0,1000)); });
   await page.addInitScript(() => localStorage.setItem('spudbrawl', JSON.stringify({
     mode: 'online', game: 'tdm', map: 'yard', bots: 0, sq: 4, quality: 'performance', music: false,
   })));

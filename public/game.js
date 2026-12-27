@@ -4,6 +4,7 @@ import { updateContacts } from './contact.js';
 // Spud Brawl: an arena shooter. The game itself: rendering, physics, combat, loot, matches and the main loop.
 import { chestLight, chestParts, chestSpent } from './chest.js';
 import * as THREE from 'three';
+import { prepareVisibility, cullMatch, cullWorld, resetBatches, restoreMatch } from './visibility.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
 import {
@@ -135,9 +136,25 @@ scene.add(sun); scene.add(sun.target);
 const vmScene = new THREE.Scene();
 const vmCam = new THREE.PerspectiveCamera(60, 1, 0.01, 10);
 const VM_FILL = 0.75, VM_KEY = 2.5;
-vmScene.add(new THREE.HemisphereLight(0xfff4dc, 0x6b5a40, VM_FILL));
+const vmFill = new THREE.HemisphereLight(0xfff4dc, 0x6b5a40, VM_FILL);
+vmScene.add(vmFill);
 const vmLight = new THREE.DirectionalLight(0xffffff, VM_KEY); vmLight.position.set(1, 2, 1); vmScene.add(vmLight);
-{ const pm = new THREE.PMREMGenerator(renderer); vmScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; vmScene.environmentIntensity = 0.3; pm.dispose(); } // something for the metal to reflect
+// Only build the room reflection if this tier samples it.
+let vmEnv;
+function setReflections() {
+  const on = Q.name !== 'performance';
+  if (on && !vmEnv) {
+    const pm = new THREE.PMREMGenerator(renderer), room = new RoomEnvironment();
+    vmEnv = pm.fromScene(room, 0.04).texture;
+    room.dispose();
+    pm.dispose();
+  }
+  // Replace the lost room bounce on gloves and dark grips.
+  vmFill.intensity = on ? VM_FILL : 1.45;
+  vmFill.groundColor.setHex(on ? 0x6b5a40 : 0xbcb4a2);
+  vmScene.environment = on ? vmEnv : null;
+  vmScene.environmentIntensity = 0.3;
+}
 initVM(vmScene);
 
 let sizeKey = '', frameNo = 0;
@@ -154,7 +171,10 @@ addEventListener('resize', resize);
 document.addEventListener('visibilitychange', settleFrames);
 // quality.js says how much to draw; this puts it into effect (step: Auto has stepped down, so keep its choice)
 export function applyQuality(step = false) {
-  if (!step) setQuality(settings.quality);
+  graphicsLabel ??= graphicsPath();
+  if (!step) setQuality(settings.quality, graphicsLabel === 'Software WebGL');
+  setReflections();
+  resetBatches();
   settleFrames(); sizeKey = ''; resize();
   renderer.shadowMap.enabled = Q.shadow > 0;
   if (Q.shadow && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
@@ -1648,7 +1668,10 @@ function updateLoot(dt) {
   if (!CH.list.length && !CH.items.length) return;
   chestLight.emissiveIntensity = 1.4 + 0.7 * Math.sin(now * 3);
   const scale = 75 / camera.fov;
-  const chestRange = Math.max(12, Q.far) * scale;
+  const lootRange = Math.max(12, Q.far) * scale;
+  // On small drawing buffers a detailed latch and individual screws
+  // become subpixel long before the pickup or its light disappears.
+  const chestRange = Q.maps ? lootRange : Math.min(lootRange, Math.max(4, canvas.height / 75) * scale);
   for (const c of CH.list) {
     // Hysteresis keeps the detail stable while strafing on the threshold.
     const near = camera.position.distanceToSquared(c.mesh.position) < (chestRange * (c.base.visible ? 1.1 : 1)) ** 2;
@@ -1659,7 +1682,7 @@ function updateLoot(dt) {
   for (const it of CH.items) {
     const k = clamp((now - it.born) / 0.4, 0, 1);
     // Keep rarity beacons and glows at range. Reinstate the detailed pickup when aiming.
-    it.spin.visible = camera.position.distanceToSquared(it.mesh.position) < (chestRange * 1.5) ** 2;
+    it.spin.visible = camera.position.distanceToSquared(it.mesh.position) < (lootRange * 1.5) ** 2;
     if (it.set) continue; // lying where it landed
     it.mesh.position.set(it.fx + (it.x - it.fx) * k, it.y + Math.sin(k * Math.PI) * 0.8, it.fz + (it.z - it.fz) * k); it.spin.rotation.y = it.ph + (1 - k) * 5; it.set = k === 1;
   }
@@ -2007,8 +2030,24 @@ export function tick(t, draw = true) {
   renderer.info.reset(); renderer.clear();
   if (state === 'menu' && !camHold) menuWarm(t);
   if (front) drawFront(renderer, menuDt); // the menus have their own 3D scene (stage.js)
-  else { updateContacts(scene, ents, player); renderer.render(scene, camera); }
+  else drawWorld();
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
+}
+
+function drawWorld() {
+  updateContacts(scene, ents, player);
+  // Keep offscreen shadow casters on the frames when the sun map changes.
+  const cull = !Q.shadow || (!renderer.shadowMap.autoUpdate && !renderer.shadowMap.needsUpdate);
+  if (cull) {
+    // On hardware use compact tiles. Pixel depth tests only pay off on
+    // the software renderer, and require a single sample per pixel.
+    const exact = !fullDetail && graphicsLabel === 'Software WebGL';
+    prepareVisibility(camera, exact ? canvas.width : 0, canvas.height);
+    if (!Q.shadow) cullWorld();
+    cullMatch(ents, CH);
+  }
+  try { renderer.render(scene, camera); }
+  finally { if (cull) restoreMatch(); }
 }
 
 if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: (n, draw = true, ms = 50) => { for (let i = 0; i < n; i++) tick(last + ms, draw && i === n - 1); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
@@ -2025,5 +2064,5 @@ setupBots(5, 'normal');
 setState('menu');
 applyInvite();
 // accounts are off unless the server is configured; then the menu grows a sign-in panel
-initAccount(prog, { onProgress: loadoutChanged, changed: profileChanged, name: () => cleanName($('nameIn').value) || settings.name });
+initAccount(prog, { openProfile: () => { if (state === 'menu') $('me')?.click(); }, onProgress: loadoutChanged, changed: profileChanged, name: () => cleanName($('nameIn').value) || settings.name });
 requestAnimationFrame(frame);

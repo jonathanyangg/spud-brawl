@@ -33,7 +33,7 @@ const TABS = [['play', 'Play'], ['guns', 'Guns'], ['op', 'Operator'], ['pass', '
 function head(title, list = tabs(), on = scr) {
   const li = P.levelInfo(prog.xp);
   return `<div id="hd"><h1>${title}</h1><div id="tabs">${key('Q')}${list.map(([k, n]) => `<button type="button" id="tab-${k}" data-t="${k}" class="${k === on ? 'on' : ''}">${n}${k === 'guns' && prog.fresh ? `<b class="new">${prog.fresh} new</b>` : ''}${k === 'pass' && toClaim() ? `<b class="new" aria-label="${toClaim()} to claim">${toClaim()}</b>` : ''}</button>`).join('')}<span class="key r">E</span></div>
-    ${shop.on ? `<button type="button" id="purse" data-t="me">${shop.coins.toLocaleString()} coins${shop.spin ? '<b class="new">Free spin</b>' : ''}</button>` : ''}<button type="button" id="me" data-t="me" aria-label="Your profile, level ${li.level}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 12l9-7 9 7M3 19l9-7 9 7"/></svg><b>${li.level}</b><span><i>${esc(settings.name)}</i><u><em style="width:${li.need ? 100 * li.into / li.need : 100}%"></em></u></span></button></div>`;
+    ${shop.on ? `<button type="button" id="purse" data-t="me">${shop.coins.toLocaleString()} coins${shop.spin ? '<b class="new">Free spin</b>' : ''}</button>` : shop.available && on !== 'me' ? '<button type="button" id="purse" data-t="me">Sign in</button>' : ''}<button type="button" id="me" data-t="me" aria-label="Your profile, level ${li.level}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><path d="M3 12l9-7 9 7M3 19l9-7 9 7"/></svg><b>${li.level}</b><span><i>${esc(settings.name)}</i><u><em style="width:${li.need ? 100 * li.into / li.need : 100}%"></em></u></span></button></div>`;
 }
 const foot = (keys, tip = '') => `<div id="ft">${keys.map(([a, b, c]) => `<button type="button" data-k="${c || ''}" tabindex="-1">${key(a)}${b}</button>`).join('')}${tip ? `<span class="tip">${tip}</span>` : ''}</div>`;
 const BACK = ['Esc', 'Back', 'Escape'];
@@ -467,7 +467,7 @@ function finishRebind(c) {
 
 // ---------- your profile: callsign, account, record ----------
 V.me = {
-  html() { const best = prog.wk.indexOf(Math.max(...prog.wk)), n = prog.wk.reduce((a, b) => a + b, 0), li = P.levelInfo(prog.xp); return head('Profile') + `${wornRows(row, cyc)}<div class="opi rec"><h2>Level ${li.level}</h2>${kv([['Next level', li.need ? `${li.into} / ${li.need} XP` : 'Top level'], ['Matches', prog.matches], ['Won', prog.wins], ['Kills', n], ['Headshots', prog.wh.reduce((a, b) => a + b, 0)], ['Best gun', n ? WEAPONS[best].name : 'None yet']])}</div>` + foot([BACK]); },
+  html() { const best = prog.wk.indexOf(Math.max(...prog.wk)), n = prog.wk.reduce((a, b) => a + b, 0), li = P.levelInfo(prog.xp); return head('Profile') + `<div class="profileList">${wornRows(row, cyc)}</div><div class="opi rec"><h2>Level ${li.level}</h2>${kv([['Next level', li.need ? `${li.into} / ${li.need} XP` : 'Top level'], ['Matches', prog.matches], ['Won', prog.wins], ['Kills', n], ['Headshots', prog.wh.reduce((a, b) => a + b, 0)], ['Best gun', n ? WEAPONS[best].name : 'None yet']])}</div>` + foot([BACK]); },
   first: null, enter(id) { this.turn(id, 1); }, turn(id, d) { if (!turnWorn(id, d)) return false; changed(); draw(id); return true; },
 };
 
@@ -484,7 +484,18 @@ function hint(e) {
 function draw(id) {
   if (!up) return; const cols = qa('.col').map(c => c.scrollTop), s0 = root.dataset.s, joining = $('joinIn')?.value;
   root.dataset.s = scr; root.classList.toggle('sub', !!sub); root.classList.toggle('thr', scr === 'guns' && sub === 'thr'); $('profile').hidden = scr !== 'me'; $('nameIn').disabled = state !== 'menu';
-  ui.innerHTML = V[scr].html(); spots = {}; if (s0 === scr) qa('.col').forEach((c, i) => { c.scrollTop = cols[i] || 0; }); if (joining && $('joinIn')) $('joinIn').value = joining;
+  if (scr !== 'me') $('acctPassword').value = $('acctNewPassword').value = '';
+  // Keep the account form and its listeners across menu redraws. Let the
+  // form, player card and wardrobe share a single scrolling column.
+  const profile = $('profile'), offset = qs('.profileList')?.scrollTop || 0;
+  ui.innerHTML = V[scr].html();
+  if (scr === 'me') {
+    const list = qs('.profileList');
+    list.prepend(profile);
+    if (matchMedia('(max-aspect-ratio:1/1)').matches) list.append(qs('.opi.rec'));
+    list.scrollTop = offset;
+  } else if (!profile.isConnected) root.append(profile);
+  spots = {}; if (s0 === scr) qa('.col').forEach((c, i) => { c.scrollTop = cols[i] || 0; }); if (joining && $('joinIn')) $('joinIn').value = joining;
   const want = id || V[scr].first; foc = null; V[scr].drawn?.(); if (foc !== want && !focus(want)) focus(V[scr].first); shots(); if (scr === 'smith') place();
 }
 function open(s, id) { sub = s; buyMsg = ''; draw(id); if (s === 'find') roomList.now?.(); }
@@ -514,6 +525,7 @@ const covered = () => ['spinOv', 'coinOv', 'lbOv'].some(id => !$(id).hidden);
 function onKey(e) {
   if (!up || covered() || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key, l = k.toLowerCase(), typing = e.target.tagName === 'INPUT';
   if (typing) {
+    if (e.target.closest('#acct') && k !== 'Escape') return;
     if (k === 'Enter') { e.preventDefault(); if (e.target.id === 'joinIn') joinCode(e.target.value); else if (e.target.id === 'roomIn') V.create.enter('make'); else if (e.target.id === 'nameIn') { e.target.blur(); back(); } }
     if (k === 'Escape') { e.preventDefault(); e.target.blur(); back(); } return;
   }
@@ -546,7 +558,8 @@ function shots(snap) {
   const wide = innerWidth / innerHeight;
   if (scr === 'pass') { const u = V.pass.uniform; setMen(u ? [{ ...own, own: true, uniform: u, turn: 0.4 }] : []); return shot({ fov: 29.5, pos: [0, 1.05, 6.7], at: [0, 0.94, 0], ox: 0, oy: -0.1 }, snap); }
   setMen([{ ...own, turn: scr === 'op' ? 0.4 : 0.5 }]);
-  if (scr === 'op') shot({ fov: 29.5, pos: [0, 1.05, 5.2], at: [0, 0.94, 0], ox: 0.02 * wide, oy: -0.04 }, snap);
+  if (scr === 'me') shot({ fov: 27, pos: [0, 1.14, 5.1], at: [0, 1, 0], ox: 0.057 * wide, oy: 0.035 }, snap);
+  else if (scr === 'op') shot({ fov: 29.5, pos: [0, 1.05, 5.2], at: [0, 0.94, 0], ox: 0.02 * wide, oy: -0.04 }, snap);
   else shot({ fov: 25.5, pos: [0, 1.5, 2.5], at: [0, 1.4, 0], ox: scr === 'play' && !sub ? 0.16 : scr === 'play' || scr === 'create' ? 0.36 : 0.5, oy: 0.02 }, snap);
 }
 export const frontUp = () => up;

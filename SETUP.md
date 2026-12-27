@@ -31,8 +31,7 @@ Stripe vars and a valid `SITE_URL` are set. Verify webhook delivery before makin
    profile and write nothing), and the spin, buy, credit and leaderboard functions that only the server can call. Running
    it twice is safe, so after an update that changes it (the leaderboards added `scores` and `submit_score`), run the
    whole file again.
-3. **Authentication → Sign In / Providers**: make sure **Email** is enabled. Magic links need no passwords; leave
-   "Confirm email" on.
+3. Under **Authentication → Sign In / Providers**, enable **Email**, allow new users, leave **Confirm email** on and set the minimum password length to 10. The client also enforces a maximum of 72 UTF-8 bytes for new passwords.
 4. **Authentication → URL Configuration**:
    - Site URL: `https://spud-brawl.onrender.com`
    - Redirect URLs: add `https://spud-brawl.onrender.com/**` (and `http://localhost:3000/**` if you want to test
@@ -41,7 +40,9 @@ Stripe vars and a valid `SITE_URL` are set. Verify webhook delivery before makin
    `anon` and `service_role` keys work too). Never put the secret key anywhere but Render's environment.
 6. Email: Supabase's built-in mailer only sends a few emails an hour, and only to addresses on your Supabase team,
    which is fine for testing with your own email. Before strangers can sign in, set up custom SMTP under
-   **Authentication → Emails → SMTP Settings** (Resend, Postmark, SES, ...).
+   **Authentication → Emails → SMTP Settings** with a verified sender address, host, port, username and password. Check the [Supabase mail limits](https://supabase.com/docs/guides/auth/auth-smtp) and set the sending rate appropriate for your provider. Disable link tracking that rewrites confirmation links. Test delivery, reset and sign-in with a non-team mailbox before launch.
+7. For **Continue with Google**, create a [Web application OAuth client](https://supabase.com/docs/guides/auth/social-login/auth-google) in Google Cloud. Add the game origin under authorized JavaScript origins. The authorized redirect URI is `https://<ref>.supabase.co/auth/v1/callback`. Put the client ID and secret in **Supabase → Authentication → Sign In / Providers → Google** and enable the provider. For a Google consent screen in Testing, include your testers. The game checks the public Supabase provider settings and hides the button while Google is disabled.
+8. The Google and recovery callbacks use `/?auth=google` and `/?auth=reset` on the game origin. Ensure the redirect list allows these URLs. Restrict the production list to your actual sign-in destinations. The Google client secret and SMTP password belong in Supabase, never in the game bundle.
 
 ## 2. Stripe (test mode)
 
@@ -65,8 +66,7 @@ Stripe vars and a valid `SITE_URL` are set. Verify webhook delivery before makin
 
 ## 4. Try it
 
-1. Open the site and click your profile in the top right. Type your email, press **Email me a link**, open the
-   link from the email in the same browser. The panel now shows your callsign, email, coin balance (0) and Sign out.
+1. Open **Sign in → Create account**. Enter an email and password and confirm via the email. Sign out, then use **Sign in** with the same credentials. Check **Forgot password?** by opening the most recent reset link in the browser that requested it. Test **Email me a link** as well. If enabled, **Continue with Google** returns in the same tab. The profile shows the callsign, account email, coin balance and **Sign out**.
 2. **Free spin**: spin the wheel; the server picks the prize and credits it. The button then counts down 24 hours.
 3. **Get coins** → pick a pack → Stripe Checkout → card `4242 4242 4242 4242`, any future date, any CVC, any postcode.
    You come back to the game and the coins land a few seconds later (the webhook credits them). In Stripe, the webhook's

@@ -14,6 +14,7 @@ import { diveOf } from './config.js';
 import { gunModel } from './guns.js';
 import { loadModel, modelReady } from './models.js';
 import { Q } from './quality.js';
+import { vertexLight } from './diffuse.js';
 
 export const SOLDIER_URL = '/models/soldier.v1.glb';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k;
@@ -96,9 +97,11 @@ function skinMaterial(src, u) {
     vec3 cloth = texture2D(uUni, vMapUv * 5.0).rgb * uUniC * (0.35 + l * 1.75);
     cloth = mix(vec3(dot(cloth, vec3(.3, .59, .11))), cloth, 0.62) * 0.8; // field-worn, not freshly painted
     vec3 kit = mix(b * 1.5, mix(vec3(dot(uTeam, vec3(.3, .59, .11))), uTeam, 0.8) * (0.1 + l * 2.0), 0.6);
-    b = mix(b, cloth, vMask.g); b = mix(b, kit, vMask.r); diffuseColor.rgb = min(vec3(0.9), mix(b, b * uSkin, vMask.b) * 1.45); }${ROT}` /* a little brighter than life, so nobody vanishes into a shadow */);
+    b = mix(b, cloth, vMask.g); b = mix(b, kit, vMask.r); diffuseColor.rgb = min(vec3(0.9), mix(b, b * uSkin, vMask.b) * 1.45); }${u.rot ? ROT : ''}` /* a little brighter than life, so nobody vanishes into a shadow */);
+    // The menu portrait uses a three-light studio even on Performance.
+    if (!Q.maps && !u.hi && !u.rot && !s.envMap) vertexLight(s);
   };
-  m.customProgramCacheKey = () => 'soldier'; // every soldier shares the compiled shader
+  m.customProgramCacheKey = () => u.rot ? 'zombie' : Q.maps || u.hi ? 'soldier' : 'soldier-fast';
   return m;
 }
 const darkM = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.55, roughness: 0.5 });
@@ -120,7 +123,7 @@ function attach(g) {
   if (u.canopy) u.canopy.traverse(o => keep.add(o));
   g.traverse(o => { if (o.isMesh && !keep.has(o)) o.layers.set(HIDDEN); });
   const root = SkeletonUtils.clone(R.gltf.scene), bones = {}, lods = [[], [], []];
-  const look = { team: new THREE.Color(u.teamHex), skinTone: u.skinM.color.clone().multiplyScalar(1.25), rot: u.zombie ? 0.001 + (u.zombie % 97) : 0 }; // the texture is a mid tone
+  const look = { hi: u.hi, team: new THREE.Color(u.teamHex), skinTone: u.skinM.color.clone().multiplyScalar(1.25), rot: u.zombie ? 0.001 + (u.zombie % 97) : 0 }; // the texture is a mid tone
   const mats = {}; let skel = null;
   root.traverse(o => {
     if (o.isBone) bones[boneName(o.name)] = o;
