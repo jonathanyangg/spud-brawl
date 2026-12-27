@@ -1,10 +1,11 @@
 // A gun (or a throwable) you can turn: the Guns and Gunsmith screens. It draws the game's own models with its own small
 // renderer. Every attachment and perk is something you can see on the gun, and highlight() lights one up.
 import * as THREE from 'three';
-import { gunModel } from './guns.js';
+import { ATTACH, attachFits, withPart } from './attachments.js';
+import { gunPiece, gunPlan } from './guns.js';
 import { applyLook } from './skins.js';
 import { nadeProp } from './loot.js';
-const PARTS = ['ext', 'sup', 'laser', 'fast'], EXTRAS = ['quick', 'thick', 'ghost', 'rush', 'steady', 'legs'];
+const EXTRAS = ['quick', 'thick', 'ghost', 'rush', 'steady', 'legs'];
 
 function envMap(r) { // a soft studio: bright ceiling, darker floor, two strip lights
   const s = new THREE.Scene(), box = new THREE.Mesh(new THREE.BoxGeometry(10, 10, 10), new THREE.MeshBasicMaterial({ color: 0x23262a, side: THREE.BackSide })); s.add(box);
@@ -26,7 +27,9 @@ export function gunView(el, opts = {}) {
   const lit = m => { const c = m.clone(); c.emissive = new THREE.Color(S.accent); c.emissiveIntensity = 0.55; return c; }; // the highlighted copy of a material
   const ghostM = new THREE.MeshBasicMaterial({ color: S.accent, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
   const plain = (color, rough = 0.85, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
-  let g = null, groups = {}, points = {}, size = 1, span = 1, hot = null, listeners = [];
+  let g = null, groups = {}, points = {}, size = 1, span = 1, hot = null, listeners = [], nodes = new Map(), plan = null, worn = '', far = {};
+  // the gun is drawn piece by piece, so a part can light up alone and take the place of what it replaces
+  const KIND = { camo: camoM, dark: darkM, glass: glassM, mag: darkM, pump: darkM }, slotOf = n => (n[0] === '_' ? n.slice(1) : ATTACH[n].slot), fits = l => l.filter(a => attachFits(a, S.gun));
 
   const mesh = (geo, mat, to) => { const m = new THREE.Mesh(geo, mat); m.userData.mat = mat; to.add(m); return m; };
   const boxOf = o => new THREE.Box3().setFromObject(o);
@@ -36,31 +39,32 @@ export function gunView(el, opts = {}) {
       g = new THREE.Group(); groups = {}; points = {}; const o = nadeProp(S.nade).clone(); g.add(o); const b = boxOf(o), d = b.getSize(new THREE.Vector3()), k = 0.4 / Math.max(d.x, d.y, d.z);
       o.position.sub(b.getCenter(new THREE.Vector3())); g.scale.setScalar(k); pivot.add(g); size = span = 0.4; render(); return;
     }
-    const G = gunModel(S.gun, 1); g = new THREE.Group(); groups = {}; points = {}; pivot.add(g);
-    const body = groups.body = new THREE.Group(); g.add(body); const cam0 = mesh(G.camo, camoM, body), dk = mesh(G.dark, darkM, body); if (G.glass) mesh(G.glass, glassM, body);
-    const mag = groups.mag = new THREE.Group(); g.add(mag); if (G.mag) mesh(G.mag, darkM, mag); if (G.pump) mesh(G.pump, darkM, body);
-    for (const k of PARTS) { const P = G.parts[k]; if (!P) continue; const h = groups[k] = new THREE.Group(); g.add(h);
-      if (P.isBufferGeometry) mesh(P, darkM, h); else { if (P.camo) mesh(P.camo, camoM, h); if (P.dark) mesh(P.dark, darkM, h); if (P.glass) mesh(P.glass, glassM, h); } }
-    g.updateMatrixWorld(true);
-    const B = boxOf(body), mb = G.mag ? boxOf(mag) : B, F = B.clone().union(mb); if (groups.sup) F.union(boxOf(groups.sup)); size = B.max.z - B.min.z; span = F.max.z - F.min.z;
-    g.position.set(0, 0, 0); const c = F.getCenter(new THREE.Vector3()); g.position.copy(c).negate();
-    // rays against the bare gun find where things can sit
-    const ray = new THREE.Raycaster(), solid = [cam0, dk], hit = (o, d) => { ray.set(new THREE.Vector3(...o), new THREE.Vector3(...d)); g.position.set(0, 0, 0); g.updateMatrixWorld(true); const saved = pivot.rotation.clone(); pivot.rotation.set(0, 0, 0); pivot.updateMatrixWorld(true); const h = ray.intersectObjects(solid)[0]; pivot.rotation.copy(saved); g.position.copy(c).negate(); return h?.point; };
-    const mz = G.muzzle, at = v => v.clone(), mid = b => b.getCenter(new THREE.Vector3());
-    points = { muzzle: at(mz), optic: at(G.sight), grip: at(G.right).add(new THREE.Vector3(0, -0.02, 0)), stock: at(G.stock), mag: G.mag ? mid(mb) : at(G.right), barrel: new THREE.Vector3(mz.x, mz.y, mz.z + size * 0.12) };
-    if (G.left) points.fore = at(G.left);
-    for (const k of PARTS) if (groups[k]) points[k] = mid(boxOf(groups[k]));
-    if (S.gun !== 5) extras(G, B, mb, hit);
-    g.position.copy(c).negate(); pivot.updateMatrixWorld(true);
-    for (const k of EXTRAS) if (groups[k]) points[k] = mid(boxOf(groups[k]).translate(c));
-    applyLook(camoM, S.camo); dress(); render();
+    g = new THREE.Group(); groups = {}; points = {}; nodes = new Map(); plan = null; worn = '-'; pivot.add(g); applyLook(camoM, S.camo); dress(); render();
+  }
+  const node = e => { const key = `${e.name} ${e.kind}`; let h = nodes.get(key); if (!h) { nodes.set(key, h = new THREE.Group()); g.add(h); for (const k in KIND) if (e.p[k]) mesh(e.p[k], KIND[k], h).userData.kind = k; } h.position.z = e.dz; return h; };
+  const boxIn = list => { const b = new THREE.Box3(), q = new THREE.Box3(); for (const [e, kinds] of list) for (const k of kinds) if (e.p[k]) b.union(q.copy(e.p[k].boundingBox || (e.p[k].computeBoundingBox(), e.p[k].boundingBox)).translate(new THREE.Vector3(0, 0, e.dz))); return b; };
+  const ALL = Object.keys(KIND), SOLID = ['camo', 'dark', 'pump'], mid = b => b.getCenter(new THREE.Vector3());
+  // measures the gun you've built: where its parts are, and where perks can sit on it
+  function measure(att) {
+    const P = gunPlan(S.gun, 1, att), G = P.info, bare = gunPlan(S.gun, 1).list, B = boxIn(bare.map(e => [e, SOLID])), mags = P.list.filter(e => e.p.mag), mb = mags.length ? boxIn(mags.map(e => [e, ['mag']])) : B;
+    const F = boxIn([...bare, ...P.list, ...(S.gun < 4 ? [{ p: gunPiece(S.gun, 1, 'sup'), dz: 0 }] : [])].map(e => [e, ALL])); size = B.max.z - B.min.z; span = F.max.z - F.min.z;
+    const c = mid(F), at = v => v.clone(), mz = G.muzzle; far = {};
+    // rays against the gun find where things can sit
+    const solid = P.list.flatMap(e => node(e).children.filter(m => m.userData.kind === 'camo' || m.userData.kind === 'dark')), ray = new THREE.Raycaster(), saved = pivot.rotation.clone(); g.position.set(0, 0, 0); pivot.rotation.set(0, 0, 0); pivot.updateMatrixWorld(true);
+    const hit = (o, d) => { ray.set(new THREE.Vector3(...o), new THREE.Vector3(...d)); return ray.intersectObjects(solid, false)[0]?.point; };
+    points = { muzzle: at(mz), optic: at(G.sight), grip: G.left ? at(G.left) : at(G.right).add(new THREE.Vector3(0, -0.02, 0)), stock: at(G.stock), mag: mags.length ? mid(mb) : at(G.right), barrel: new THREE.Vector3(mz.x, mz.y, mz.z + size * 0.12) };
+    points.ammo = S.gun === 1 && !mags.length ? new THREE.Vector3(-0.031, 0.066, -0.076) : points.mag; if (G.left) points.fore = at(G.left);
+    for (const k of EXTRAS) if (groups[k]) { g.remove(groups[k]); groups[k].traverse(m => { if (m.isMesh) { m.geometry.dispose(); m.userData.mat.dispose(); m.userData.lit?.dispose(); } }); delete groups[k]; }
+    if (S.gun !== 5) extras(G, B, mb, hit, mags.length > 0);
+    for (const k of EXTRAS) if (groups[k]) points[k] = mid(boxOf(groups[k]));
+    pivot.rotation.copy(saved); g.position.copy(c).negate(); pivot.updateMatrixWorld(true);
   }
   // each perk is a thing you can see on the gun
-  function extras(G, B, mb, hit) {
+  function extras(G, B, mb, hit, hasMag) {
     const add = k => { const h = groups[k] = new THREE.Group(); g.add(h); return h; }, put = (m, x, y, z) => { m.position.set(x, y, z); return m; };
     const mz = G.muzzle, L = size;
     { // Quick Peel: a cord pull loop on the magazine
-      const h = add('quick'), x = (mb.min.x + mb.max.x) / 2, z = mb.max.z - (mb.max.z - mb.min.z) * 0.35, low = hit([x, mb.min.y - 0.2, z], [0, 1, 0])?.y; const y = G.mag && S.gun !== 4 ? mb.min.y : (low ?? mb.min.y);
+      const h = add('quick'), x = (mb.min.x + mb.max.x) / 2, z = mb.max.z - (mb.max.z - mb.min.z) * 0.35, low = hit([x, mb.min.y - 0.2, z], [0, 1, 0])?.y; const y = hasMag && S.gun !== 4 ? mb.min.y : (low ?? mb.min.y);
       const c = new THREE.CatmullRomCurve3([[0, 0.014, -0.01], [0, -0.012, -0.014], [0, -0.034, 0], [0, -0.012, 0.014], [0, 0.014, 0.01]].map(p => new THREE.Vector3(...p)));
       put(mesh(new THREE.TubeGeometry(c, 24, 0.0032, 8), plain(0x7a6a45), h), x, y, z); put(mesh(new THREE.BoxGeometry(0.02, 0.01, 0.032), plain(0x23251f), h), x, y + 0.004, z);
     }
@@ -76,7 +80,7 @@ export function gunView(el, opts = {}) {
       const tail = new THREE.CatmullRomCurve3([[0, 0, 0], [0.01, -0.02, 0.006], [0.004, -0.042, 0.002], [0.012, -0.06, 0.012]].map(p => new THREE.Vector3(...p))); for (const d of [0, 0.02]) { const m = put(mesh(new THREE.TubeGeometry(tail, 14, 0.006, 5), M, h), mz.x, mz.y - last, z0 + 0.03 + d); m.scale.x = 0.45; }
     }
     { // Starch Rush: steel identity tags on a chain
-      const h = add('rush'), z = G.right.z - L * 0.2, y = hit([0, -0.4, z], [0, 1, 0])?.y ?? 0, x = 0.012, br = plain(0xc79a3c, 0.3, 0.9);
+      const h = add('rush'), drum = hasMag && mb.max.x > 0.05, z = drum ? Math.min(G.right.z - L * 0.2, mb.min.z - 0.014) : G.right.z - L * 0.2, /* clear of a drum */ y = hit([0, -0.4, z], [0, 1, 0])?.y ?? 0, x = 0.012, br = plain(0xc79a3c, 0.3, 0.9);
       for (let i = 0; i < 5; i++) { const t = put(mesh(new THREE.TorusGeometry(0.0042, 0.0012, 6, 12), plain(0x9a9c98, 0.35, 0.9), h), x, y - 0.004 - i * 0.0068, z); t.rotation.y = i % 2 ? Math.PI / 2 : 0; }
       const st = plain(0xaeb2b0, 0.32, 0.9); for (const [dx, dz, t] of [[0, 0, 0.1], [0.003, 0.004, -0.22]]) { const p = put(mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.0012, 20), st, h), x + dx, y - 0.056, z + dz); p.scale.set(1, 1, 1.75); p.rotation.set(Math.PI / 2, 0, Math.PI / 2 + t, 'ZYX'); p.rotation.set(0, 0, 0); p.rotateX(t); p.rotateZ(Math.PI / 2); p.rotateY(Math.PI / 2); }
     }
@@ -87,18 +91,23 @@ export function gunView(el, opts = {}) {
         if (far.length < 2) continue; const a = Math.min(...far), b = Math.max(...far), cx = (a + b) / 2, t = put(mesh(new THREE.TorusGeometry(1, 0.22, 8, 26), i % 2 ? M : M2, h), 0, y, cx); t.rotation.set(Math.PI / 2 + 0.28 + (i % 2 ? 0.08 : -0.05), 0, 0); t.scale.set(Math.max(...probe) * 0.98, (b - a) / 2 + 0.008, 0.03); }
     }
     { // Long Legs: a sling from the stock to the fore-end
-      const h = add('legs'), a = G.stock.clone(), b = (G.left || G.muzzle).clone(); a.z -= L * 0.05; b.z -= L * 0.06; a.y = (hit([0, -0.5, a.z], [0, 1, 0])?.y ?? a.y - 0.04); b.y = (hit([0, -0.5, b.z], [0, 1, 0])?.y ?? b.y - 0.03);
-      const m = a.clone().lerp(b, 0.5); m.y = Math.min(a.y, b.y) - L * 0.2; m.x = 0.05; const c = new THREE.CatmullRomCurve3([a, a.clone().lerp(m, 0.45).add(new THREE.Vector3(0.012, -L * 0.07, 0)), m, b.clone().lerp(m, 0.45).add(new THREE.Vector3(0.012, -L * 0.07, 0)), b]), n = 60, w = 0.013, pos = [], idx = [];
+      const h = add('legs'), a = G.stock.clone(), b = (G.left || G.muzzle).clone(); const bare = a.z < 0.1; if (!bare) a.z -= L * 0.05; b.z -= L * 0.06; // with no stock it hangs from the loop on the end plate a.y = bare ? a.y - 0.022 : (hit([0, -0.5, a.z], [0, 1, 0])?.y ?? a.y - 0.04); b.y = (hit([0, -0.5, b.z], [0, 1, 0])?.y ?? b.y - 0.03);
+      const m = a.clone().lerp(b, 0.5); m.y = Math.min(a.y, b.y) - L * 0.2; m.x = hasMag ? Math.max(0.05, mb.max.x + 0.02) : 0.05; if (bare) m.y -= L * 0.1; const c = new THREE.CatmullRomCurve3([a, a.clone().lerp(m, 0.45).add(new THREE.Vector3(0.012, -L * 0.07, 0)), m, b.clone().lerp(m, 0.45).add(new THREE.Vector3(0.012, -L * 0.07, 0)), b]), n = 60, w = 0.013, pos = [], idx = [];
       for (let i = 0; i <= n; i++) { const p = c.getPoint(i / n), tw = 0.55 + 0.35 * Math.sin(i / n * Math.PI); pos.push(p.x - w * Math.cos(tw), p.y - w * Math.sin(tw), p.z, p.x + w * Math.cos(tw), p.y + w * Math.sin(tw), p.z); if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); } }
       const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals(); const M = plain(0x6a7050, 1); M.side = THREE.DoubleSide; mesh(geo, M, h);
       for (const q of [a, b]) mesh(new THREE.TorusGeometry(0.012, 0.002, 6, 16), plain(0x8b8d88, 0.4, 0.8), h).position.copy(q);
     }
   }
-  const worn = k => k === 'body' || k === 'mag' || (PARTS.includes(k) ? S.att.includes(k) : S.perks.includes(k));
+  // what's shown: your gun, with the part you're looking at in its place even when you haven't got it
   function dress() {
-    for (const k in groups) { const on = worn(k), h = groups[k], hl = hot === k; h.visible = !!(on || hl);
-      h.traverse(m => { if (m.isMesh) m.material = !hl ? m.userData.mat : on ? (m.userData.lit ||= lit(m.userData.mat)) : ghostM; }); }
+    if (S.nade) return; const att = fits(S.att), id = ATTACH[hot] && attachFits(hot, S.gun) ? hot : null, all = id && !att.includes(id) ? withPart(att, id) : att, key = all.join(); if (key !== worn) { worn = key; measure(all); }
+    plan = gunPlan(S.gun, 1, all); for (const h of nodes.values()) h.visible = false;
+    const paint = (h, hl, on) => h.traverse(m => { if (m.isMesh) m.material = !hl ? m.userData.mat : on ? (m.userData.lit ||= lit(m.userData.mat)) : ghostM; });
+    for (const e of plan.list) { const h = node(e); h.visible = true; paint(h, id ? e.name === id : hot && slotOf(e.name) === hot, !id || att.includes(id)); }
+    for (const k of EXTRAS) if (groups[k]) { const on = S.perks.includes(k); groups[k].visible = on || hot === k; paint(groups[k], hot === k, on); }
   }
+  // where a part sits, fitted or not, in the gun's space
+  function spotOf(id) { const l = fits(S.att), e = gunPlan(S.gun, 1, l.includes(id) ? l : withPart(l, id)).list.find(q => q.name === id); return mid(boxIn([[e, ALL]])); }
   const v3 = new THREE.Vector3();
   function render() {
     const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
@@ -107,7 +116,7 @@ export function gunView(el, opts = {}) {
     pivot.rotation.set(S.pitch, S.yaw + Math.PI / 2 * -1, 0, 'XYZ'); r.render(scene, cam); for (const f of listeners) f(api);
   }
   // the picture position of a named point: { x, y } in CSS pixels inside el, back: true when it's on the far side
-  function at(name) { const p = points[name]; if (!p || !g) return null; v3.copy(p).add(g.position); pivot.updateMatrixWorld(true); v3.applyMatrix4(pivot.matrixWorld); const back = v3.z < -0.02; v3.project(cam); return { x: (v3.x + 1) / 2 * el.clientWidth, y: (1 - v3.y) / 2 * el.clientHeight, back }; }
+  function at(name) { const p = points[name] || (g && !S.nade && ATTACH[name] && attachFits(name, S.gun) ? (far[name] ||= spotOf(name)) : null); if (!p || !g) return null; v3.copy(p).add(g.position); pivot.updateMatrixWorld(true); v3.applyMatrix4(pivot.matrixWorld); const back = v3.z < -0.02; v3.project(cam); return { x: (v3.x + 1) / 2 * el.clientWidth, y: (1 - v3.y) / 2 * el.clientHeight, back }; }
   let goal = null, drag = null, vx = 0, last = performance.now();
   cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY]; goal = null; vx = 0; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; });
   cv.addEventListener('pointermove', e => { if (!drag) return; const dx = e.clientX - drag[0], dy = e.clientY - drag[1]; drag = [e.clientX, e.clientY]; S.yaw += dx * 0.009; vx = dx * 0.009; S.pitch = Math.max(-1.1, Math.min(1.1, S.pitch + dy * 0.007)); render(); });
@@ -119,9 +128,9 @@ export function gunView(el, opts = {}) {
     if (ch) render(); }
   new ResizeObserver(render).observe(el);
   const api = {
-    state: S, el, canvas: cv, render, at, points: () => Object.keys(points),
+    state: S, el, canvas: cv, render, at, points: () => [...Object.keys(points), ...Object.keys(ATTACH).filter(k => attachFits(k, S.gun))],
     set(o) { const re = ('gun' in o && o.gun !== S.gun) || ('nade' in o && o.nade !== S.nade); Object.assign(S, o); if (re) { hot = null; build(); } else { applyLook(camoM, S.camo); dress(); render(); } return api; },
-    highlight(name) { hot = groups[name] ? name : null; dress(); render(); return api; }, // glows red when fitted, a red ghost when it isn't
+    highlight(name) { hot = groups[name] || attachFits(name, S.gun) || plan?.list.some(e => slotOf(e.name) === name) ? name : null; dress(); render(); return api; }, // glows red when fitted, a red ghost when it isn't
     turnTo(yaw, pitch = 0, zoom) { goal = [yaw, pitch, zoom]; return api; },
     onDraw(f) { listeners.push(f); render(); return api; },
     push(d) { goal = null; vx = Math.max(-0.12, Math.min(0.12, vx + d * 0.035)); },

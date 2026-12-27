@@ -1,12 +1,13 @@
 // Works out how the first-person hands hold each gun, and prints public/grips.js. Run the server (PORT=4100 npm start),
 // then: node tools/fitgrips.mjs [port] > public/grips.js   (needs Playwright; only when a gun's shape or the arms change)
+// FORE is the left hand on each foregrip (gunparts.js), fitted the same way.
 // Each palm is laid on the gun's real surface, then every finger closes until it touches, without passing through.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const port = process.argv[2] || 4100, b = await chromium.launch(), pg = await b.newPage(); pg.on('pageerror', e => console.error(e.message)); pg.on('console', m => m.text().startsWith('fit') && console.error(m.text()));
 await pg.goto(`http://localhost:${port}/`); await pg.waitForFunction(() => window.__spud?.MODELS.files.get('/models/soldier.v1.glb')?.state === 'ready', null, { timeout: 60000 });
 const out = await pg.evaluate(async () => {
-  window.requestAnimationFrame = () => 0; const T = await import('three'), { gunModel } = await import('/guns.js'), V = (x, y, z) => new T.Vector3(x, y, z), Qt = () => new T.Quaternion();
+  window.requestAnimationFrame = () => 0; const T = await import('three'), { gunModel, gunBuild } = await import('/guns.js'), V = (x, y, z) => new T.Vector3(x, y, z), Qt = () => new T.Quaternion();
   // ---- the hands at rest: joint positions relative to the wrist
   const root = (await (await import('/models.js')).loadModel('/models/soldier.v1.glb')).scene, at = {}; root.updateMatrixWorld(true); root.traverse(o => { if (o.isBone) at[o.name.replace(/^mixamorig:?/, '')] ||= o.getWorldPosition(V()); });
   const F5 = ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb'], frame = (f, n) => { const x = f.clone().normalize(), y = n.clone().addScaledVector(x, -n.dot(x)).normalize(); return Qt().setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, x.clone().cross(y))); };
@@ -28,12 +29,14 @@ const out = await pg.evaluate(async () => {
       if (o.tip) c += p[3].distanceTo(o.tip) * 1000 * 6; if (o.dir) c -= p[3].clone().sub(p[1]).normalize().dot(o.dir) * 45; c += (a1 * a1 + a2 * a2) * 1.2 + Math.abs(sw) * 2; if (!best || c < best.c) best = { c, a, sw, p }; }
     return best; };
   const R = rest('Right'), Lh = rest('Left'), res = [], r3 = v => +v.toFixed(3), P = { 4: { L: { f: [0.12, 0.12, -1], n: [1, 0, -0.1], p: [0.004, 0.02, 0], thumb: [0.55, -0.1, -0.8], wrap: 1 } } }; // the launcher has an upright foregrip: held like the right hand holds its own
-  for (let id = 0; id < 5; id++) { const G = gunModel(id, 1), rec = {}; for (const [k, H] of [['R', R], ['L', Lh]]) {
-      const right = k === 'R', plan = (P[id] || {})[k] || {}, p = right ? V(0.02, 0.006, 0.014) : G.left.clone().add(V(-0.024, -0.02, 0.012)), Ft = V(...(plan.f || (right ? [-0.12, 0.12, -1] : [0.74, 0.02, -0.67]))), Nt = V(...(plan.n || (right ? [-1, 0, -0.1] : [0.42, 0.9, 0.02]))); if (plan.p) p.add(V(...plan.p));
+  const peg = y => ({ f: [0.12, 0.1, -1], n: [1, 0, -0.1], p: [0.002, y, 0], thumb: [0.55, -0.1, -0.8], wrap: 1 }), F = { vert: peg(0.02), stubby: { ...peg(-0.009), pinky: [1.25, 1.1, 0.715] } /* it goes under the foot, holding nothing */, angled: { p: [0.004, 0.004, 0] } }, fore = {};
+  const fit = (id, G, k, H, plan) => {
+      const right = k === 'R', p = right ? V(0.02, 0.006, 0.014) : G.left.clone().add(V(-0.024, -0.02, 0.012)), Ft = V(...(plan.f || (right ? [-0.12, 0.12, -1] : [0.74, 0.02, -0.67]))), Nt = V(...(plan.n || (right ? [-1, 0, -0.1] : [0.42, 0.9, 0.02]))); if (plan.p) p.add(V(...plan.p));
       const sd = field([G.camo, G.dark, ...(right || id === 1 || id === 4 ? [G.pump] : [])], p, 0.13), L = lay(H, Ft.normalize(), Nt.normalize(), p, sd, right ? 0.013 : 0.0145), ang = [], cost = [];
-      for (const f of F5) { const o = f === 'Thumb' ? { a: [[-0.3, 1.1], [-0.1, 1]], sw: [-0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9], dir: V(...(plan.thumb || (right ? [-0.55, -0.1, -0.8] : [0.08, 0.16, -1]))).normalize() } : f === 'Index' && right ? { a: [[-0.4, 0.6], [0, 0.6]], dir: V(-0.12, -0.1, -1).normalize() } : { a: right || plan.wrap ? [[0.45, 1.6], [0.2, 1.7]] : [[-0.4, 1.5], [0.15, 1.6]] }; const c = close(H, L, f, sd, o); ang.push(...c.a.map(r3)); if (f === 'Thumb') ang.push(r3(c.sw)); cost.push(f + ' ' + c.c.toFixed(0) + (o.tip ? ' tip off ' + (c.p[3].distanceTo(o.tip) * 1000).toFixed(0) + 'mm base ' + c.p[0].toArray().map(v => (v * 1000).toFixed(0)) : '')); }
-      const f = V(H.s, 0, 0).applyQuaternion(L.Q), n = V(0, -1, 0).applyQuaternion(L.Q), q = L.w.clone().addScaledVector(f, 0.082).addScaledVector(n, 0.028); rec[k] = { p: q.toArray().map(r3), f: f.toArray().map(r3), n: n.toArray().map(r3), a: ang }; console.log('fit', id, k, cost.join(' ')); }
-    res.push(rec); }
-  return res; });
+      for (const f of F5) { const o = f === 'Thumb' ? { a: [[-0.3, 1.1], [-0.1, 1]], sw: [-0.9, -0.6, -0.3, 0, 0.3, 0.6, 0.9], dir: V(...(plan.thumb || (right ? [-0.55, -0.1, -0.8] : [0.08, 0.16, -1]))).normalize() } : f === 'Index' && right ? { a: [[-0.4, 0.6], [0, 0.6]], dir: V(-0.12, -0.1, -1).normalize() } : { a: right || plan.wrap ? [[0.45, 1.6], [0.2, 1.7]] : [[-0.4, 1.5], [0.15, 1.6]] }; const c = close(H, L, f, sd, o); if (f === 'Pinky' && plan.pinky) c.a = plan.pinky; ang.push(...c.a.map(r3)); if (f === 'Thumb') ang.push(r3(c.sw)); cost.push(f + ' ' + c.c.toFixed(0) + (o.tip ? ' tip off ' + (c.p[3].distanceTo(o.tip) * 1000).toFixed(0) + 'mm base ' + c.p[0].toArray().map(v => (v * 1000).toFixed(0)) : '')); }
+      const f = V(H.s, 0, 0).applyQuaternion(L.Q), n = V(0, -1, 0).applyQuaternion(L.Q), q = L.w.clone().addScaledVector(f, 0.082).addScaledVector(n, 0.028); console.log('fit', id, k, cost.join(' ')); return { p: q.toArray().map(r3), f: f.toArray().map(r3), n: n.toArray().map(r3), a: ang }; };
+  for (let id = 0; id < 5; id++) { const G = gunModel(id, 1), at = k => (P[id] || {})[k] || {}; res.push({ R: fit(id, G, 'R', R, at('R')), L: fit(id, G, 'L', Lh, at('L')) }); }
+  for (const a in F) fore[a] = [0, 1, 2, 3].map(id => (id === 2 ? null : fit(id, gunBuild(id, 1, [a]), 'L', Lh, F[a])));
+  return { res, fore }; });
 await b.close();
-console.log(`// How each hand holds each gun: made by tools/fitgrips.mjs, so change that rather than this.\n// By weapon id: R and L hands; p the palm, f the fingers' direction, n the way the palm faces (gun space), a the joints'\n// curls (index, middle, ring, little finger, thumb: three each), then the thumb's swing\nexport const GRIPS = [\n${out.map(g => '  ' + JSON.stringify(g)).join(',\n')},\n];`);
+console.log(`// How each hand holds each gun: made by tools/fitgrips.mjs, so change that rather than this.\n// By weapon id: R and L hands; p the palm, f the fingers' direction, n the way the palm faces (gun space), a the joints'\n// curls (index, middle, ring, little finger, thumb: three each), then the thumb's swing\nexport const GRIPS = [\n${out.res.map(g => '  ' + JSON.stringify(g)).join(',\n')},\n];\n// the left hand on a foregrip, by attachment and then weapon id (the sniper takes none)\nexport const FORE = {\n${Object.entries(out.fore).map(([k, v]) => `  ${k}: ` + JSON.stringify(v)).join(',\n')},\n};`);
