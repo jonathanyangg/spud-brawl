@@ -380,7 +380,7 @@ function finishRebind(c) {
 
 // ---------- your profile: callsign, account, record ----------
 V.me = {
-  html() { const best = prog.wk.indexOf(Math.max(...prog.wk)), n = prog.wk.reduce((a, b) => a + b, 0), li = P.levelInfo(prog.xp); return head('Profile') + `<div class="opi rec">${wornRows(row, cyc)}<h2>Level ${li.level}</h2>${kv([['Next level', li.need ? `${li.into} / ${li.need} XP` : 'Top level'], ['Matches', prog.matches], ['Won', prog.wins], ['Kills', n], ['Headshots', prog.wh.reduce((a, b) => a + b, 0)], ['Best gun', n ? WEAPONS[best].name : 'None yet']])}</div>` + foot([BACK]); },
+  html() { const best = prog.wk.indexOf(Math.max(...prog.wk)), n = prog.wk.reduce((a, b) => a + b, 0), li = P.levelInfo(prog.xp); return head('Profile') + `${wornRows(row, cyc)}<div class="opi rec"><h2>Level ${li.level}</h2>${kv([['Next level', li.need ? `${li.into} / ${li.need} XP` : 'Top level'], ['Matches', prog.matches], ['Won', prog.wins], ['Kills', n], ['Headshots', prog.wh.reduce((a, b) => a + b, 0)], ['Best gun', n ? WEAPONS[best].name : 'None yet']])}</div>` + foot([BACK]); },
   first: null, enter(id) { this.turn(id, 1); }, turn(id, d) { if (!turnWorn(id, d)) return false; changed(); draw(id); return true; },
 };
 
