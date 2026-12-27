@@ -1008,7 +1008,7 @@ const curW = () => player.guns[player.weapon];
 export { vm, vmGun };
 export function refreshVM() { showGun(curW().id); }
 // dress the first-person guns and sleeves: camo, uniform, attachments
-export function dressVM() { dressGuns(prog.camo, prog.uniform, (i, k) => prog.att[i].includes(k) && P.attachUnlocked(prog, k)); }
+export function dressVM() { dressGuns(prog.camo, prog.uniform, (i, k) => prog.att[i].includes(k) && P.attachUnlocked(prog, k, i)); }
 function muzzlePos(e) {
   if (e.isPlayer) { camera.updateMatrixWorld(); return muzzleLocal(camera.fov, vmCam.fov).applyMatrix4(camera.matrixWorld); }
   return muzzleOf(e);
