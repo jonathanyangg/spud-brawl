@@ -40,7 +40,7 @@ export const ATTACH = {
   light:  { slot: 'stock',  name: 'Light stock',       unlock: { kills: 155 }, desc: '3% faster on foot, 13% faster while aiming. 18% more recoil', mod: w => { x(w, 'speed', 1.03); x(w, 'adsMove', 1.1); w.kick *= 1.18; } },
   padded: { slot: 'stock',  name: 'Padded stock',      unlock: { kills: 265, heads: 30 }, desc: '16% less recoil. 2% slower on foot', mod: w => { w.kick *= 0.84; x(w, 'speed', 0.98); } },
   nostock: { slot: 'stock', name: 'No stock',          unlock: { kills: 830, heads: 150 }, guns: [0, 1, 3], desc: 'Aims 20% faster, 4% faster on foot. 30% more recoil, 10% less accurate', mod: w => { x(w, 'adsK', 1.2); x(w, 'speed', 1.04); w.kick *= 1.3; w.spread *= 1.1; } },
-  hv:     { slot: 'ammo',   name: 'High-velocity rounds', unlock: { kills: 510, heads: 80 }, desc: '8% more range, 6% more accurate. 15% more recoil', mod: w => { w.range *= 1.08; w.spread *= 0.94; w.kick *= 1.15; } },
+  hv:     { slot: 'ammo',   name: 'High velocity', unlock: { kills: 510, heads: 80 }, desc: '8% more range, 6% more accurate. 15% more recoil', mod: w => { w.range *= 1.08; w.spread *= 0.94; w.kick *= 1.15; } },
   subs:   { slot: 'ammo',   name: 'Subsonic rounds',   unlock: { kills: 630, heads: 110 }, guns: [0, 2, 3], desc: 'No red dot when you fire, 7% less recoil. 20% less range', mod: w => { w.hush = true; w.kick *= 0.93; w.range *= 0.8; } },
 };
 export const attachFits = (id, wi) => Object.hasOwn(ATTACH, id) && wi >= 0 && wi <= 3 && (!ATTACH[id].guns || ATTACH[id].guns.includes(wi));
