@@ -36,14 +36,15 @@ export const KNOCK = { hp: 100, bleed: 3.4, revive: 5, reach: 2.2, back: 30, spe
 export const HEALS = { bandage: { name: 'Bandage', hp: 25, time: 2.2, max: 10, cap: 75 }, medkit: { name: 'Medkit', hp: 100, time: 5, max: 3 } };
 // chest guns by weight (weapon index, weight), and the color of each gun's loot beam (how good it is)
 export const CHEST_GUNS = [[0, 26], [1, 22], [2, 14], [3, 26], [4, 5]];
-// battle royale gun rarity: every gun from a chest rolls one. Rarer ones hit harder and reload faster.
+// battle royale gun rarity: every gun from a chest rolls one. A rarer one carries more parts (brguns.js), so its damage
+// and reload bonus stay small: an AR takes five body shots and a sniper two at every rarity.
 // w: chance weight; dmg and reload: multipliers on the gun's own numbers
 export const RARITY = [
   { name: 'Common', color: 0xb9b9b9, w: 44, dmg: 1, reload: 1 },
-  { name: 'Uncommon', color: 0x5fbf3a, w: 30, dmg: 1.08, reload: 0.95 },
-  { name: 'Rare', color: 0x2f8fe0, w: 16, dmg: 1.16, reload: 0.9 },
-  { name: 'Epic', color: 0xb45be0, w: 8, dmg: 1.25, reload: 0.85 },
-  { name: 'Legendary', color: 0xffc83d, w: 2, dmg: 1.35, reload: 0.8 },
+  { name: 'Uncommon', color: 0x5fbf3a, w: 30, dmg: 1.03, reload: 0.97 },
+  { name: 'Rare', color: 0x2f8fe0, w: 16, dmg: 1.06, reload: 0.94 },
+  { name: 'Epic', color: 0xb45be0, w: 8, dmg: 1.09, reload: 0.91 },
+  { name: 'Legendary', color: 0xffc83d, w: 2, dmg: 1.12, reload: 0.88 },
 ];
 export const MAX_SLOTS = 4; // the knife plus three guns
 // game types. Aim trainer is solo only.

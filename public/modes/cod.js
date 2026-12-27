@@ -16,8 +16,9 @@ import {
 } from '../game.js';
 
 // ---------- perks ----------
-// mine from the Loadout; other players only tell us the one that matters on our screen (Root Ghost); bots have none
-export const perk = (e, id) => (e.isPlayer ? (prog.perks || []).includes(id) : e.remote && !e.netbot ? id === 'ghost' && !!e.gh : false);
+// mine from the Loadout; other players only tell us the one that matters on our screen (Root Ghost); bots have none.
+// In battle royale nobody has any: everyone starts equal
+export const perk = (e, id) => (oneLife() ? false : e.isPlayer ? (prog.perks || []).includes(id) : e.remote && !e.netbot ? id === 'ghost' && !!e.gh : false);
 
 // ---------- killstreaks ----------
 // ready: rewards earned and not used yet (oldest first); scanUntil: my minimap shows every enemy until then

@@ -8,11 +8,13 @@ import {
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
 } from './config.js';
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
-import { ammoProp, bandageProp, gunProp, heldProps, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
+import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
 import { initAudio, setVolume, sfx, sfxReload, sfxShot, toggleMute } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
+import { brGun, gunTitle, nextPart, packGun, partNames, rollBuild, styleName, unpackGun } from './brguns.js';
+import { ATTACH } from './attachments.js';
 import { applyLook } from './skins.js';
 import { drawFront, frontState, frontUp, profileChanged } from './front.js';
 import { boards, initAccount, postScore, progressSaved, startRun } from './account.js';
@@ -72,8 +74,8 @@ const PROGRESS_KEY = 'spudbrawl-progress';
 let progRaw = null; try { progRaw = localStorage.getItem(PROGRESS_KEY); } catch (e) {}
 export const prog = P.loadProgress(progRaw);
 export function saveProgress() { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(prog)); } catch (e) {} progressSaved(); } // progressSaved: cloud copy, if signed in
-// this callsign hits 1.5x as hard (guns and frags)
-const isMuted = name => String(name || '').trim().toLowerCase() === 'amimutted';
+// this callsign hits 1.5x as hard (guns and frags), but not in battle royale, where everyone starts equal
+const isMuted = name => !oneLife() && String(name || '').trim().toLowerCase() === 'amimutted';
 export const binds = { ...DEFAULT_BINDS };
 if (settings.binds && typeof settings.binds === 'object') {
   const sb = settings.binds;
@@ -499,7 +501,7 @@ ents.push(player);
 
 
 // guns: the weapons this entity carries (weapon = slot in guns; guns[slot].id = index in WEAPONS). Set by gunsFor()
-// on respawn; the player's carry their attachments. Remotes keep all of WEAPONS and weapon is the id they hold.
+// on respawn; the player's carry their attachments (battle royale: the gun's own). Remotes keep all of WEAPONS and weapon is the id they hold.
 export function newEntity(name, color, isPlayer, guns = WEAPONS) {
   return { name, color, isPlayer, guns, pos: new V3(), vel: new V3(), yaw: 0, pitch: 0, onGround: false, hp: 100, alive: false,
     kills: 0, deaths: 0, lastHurt: -99, respawnAt: Infinity, weapon: 0, prevWeapon: 1, ammo: guns.map(w => w.mag), streak: 0,
@@ -538,13 +540,13 @@ export function respawn(e) {
 
 // ---------- game types ----------
 // What each entity carries: gun game walks a ladder, the minigames hand out one weapon, otherwise your loadout
-// (bots get three random guns).
+// (bots get three random guns). Battle royale never looks at what you've unlocked (brguns.js).
 export function gunsFor(e) {
   const arm = i => (e.isPlayer ? P.armedWeapon(prog, i) : WEAPONS[i]);
   if (game === 'gungame') return [arm(GUNGAME[Math.min(GUNGAME.length - 1, Math.floor(e.kills / 2))])];
   if (game === 'moon') return [arm(KNIFE)];
   if (game === 'snipe') return [{ ...arm(SNIPER), dmg: 100 }]; // one body shot
-  if (game === 'br') return [arm(KNIFE)]; // the rest is in the chests
+  if (game === 'br') return [brGun(KNIFE)]; // the rest is in the chests, the same for everyone
   if (e.isPlayer) return P.loadoutWeapons(prog);
   return [0, 1, 2, 3].sort(() => Math.random() - 0.5).slice(0, 3).map(i => WEAPONS[i]);
 }
@@ -658,7 +660,7 @@ export function tryFire(e) {
   if (!melee) e.ammo[e.weapon]--;
   e.nextShot = now + w.rate; if (!melee) e.sprintBlock = now + 0.35;
   e.shotAt = now;
-  if (!melee && !w.sup) e.firedAt = now; // a red dot on enemy minimaps for a moment
+  if (!melee && !w.sup && !w.hush) e.firedAt = now; // a red dot on enemy minimaps for a moment
   eyePos(e, _o); fwdVec(e.yaw, e.pitch, _f);
   const spread = melee ? 0 : currentSpread(e);
   if (w.kind === 'rpg') {
@@ -684,7 +686,7 @@ export function tryFire(e) {
     sfxShot(w.id, w.sup ? 0.35 : 1);
     e.pitch = clamp(e.pitch + w.kick * rand(0.7, 1.1), -1.45, 1.45); e.yaw += w.kick * rand(-0.35, 0.35);
     vm.kick = Math.min(1, vm.kick + (w.id === 0 || w.id === 3 ? 0.35 : 1)); if (!w.sup && !melee) vm.flashUntil = now + 0.045;
-  } else sfxShot(w.id, distVol(e.pos));
+  } else sfxShot(w.id, distVol(e.pos) * (w.sup ? 0.35 : 1));
   if (!melee && e.ammo[e.weapon] <= 0) startReload(e);
   return true;
 }
@@ -1006,9 +1008,11 @@ function flashBlast(pos, owner) {
 // ---------- first-person view model (viewmodel.js) ----------
 const curW = () => player.guns[player.weapon];
 export { vm, vmGun };
-export function refreshVM() { showGun(curW().id); }
-// dress the first-person guns and sleeves: camo, uniform, attachments
-export function dressVM() { dressGuns(prog.camo, prog.uniform, (i, k) => prog.att[i].includes(k) && P.attachUnlocked(prog, k, i)); }
+let dressed = null; // the gun last dressed in your hands
+export function refreshVM() { if (curW() !== dressed) dressVM(); showGun(curW().id); }
+// dress the first-person guns and sleeves: camo, uniform, and the parts on the guns you actually carry (two of a kind
+// can differ in battle royale: the one in your hands counts)
+export function dressVM() { const h = dressed = curW(), on = i => (h.id === i ? h : player.guns.find(g => g.id === i))?.att || []; dressGuns(prog.camo, prog.uniform, (i, k) => on(i).includes(k)); }
 function muzzlePos(e) {
   if (e.isPlayer) { camera.updateMatrixWorld(); return muzzleLocal(camera.fov, vmCam.fov).applyMatrix4(camera.matrixWorld); }
   return muzzleOf(e);
@@ -1137,8 +1141,8 @@ const gunStats = g => {
   const R = RARITY[g.rar | 0], at = AMMO_OF[g.id];
   return [['Damage', `${Math.round(g.dmg)}${g.pellets > 1 ? ' \u00d7 ' + g.pellets : ''}`], ['Headshot', '\u00d7' + g.head],
     ['Fire rate', `${(1 / g.rate).toFixed(1)}/s`], ['Magazine', g.kind === 'melee' ? '\u2013' : String(g.mag)],
-    ['Reload', g.kind === 'melee' ? '\u2013' : g.reload.toFixed(1) + 's'], ['Range', g.range + ' m'],
-    ['Ammo', at ? AMMO[at].name : 'none'], ['Rarity', g.kind === 'melee' ? '\u2013' : R.name], ...(g.speed && g.speed !== 1 ? [['Move speed', `+${Math.round((g.speed - 1) * 100)}%`]] : [])];
+    ['Reload', g.kind === 'melee' ? '\u2013' : g.reload.toFixed(1) + 's'], ['Range', +g.range.toFixed(1) + ' m'],
+    ['Ammo', at ? AMMO[at].name : 'none'], ['Rarity', g.kind === 'melee' ? '\u2013' : R.name], ...(g.speed && g.speed !== 1 ? [['Move speed', `${g.speed > 1 ? '+' : ''}${Math.round((g.speed - 1) * 100)}%`]] : [])];
 };
 {
   const dz = $('invDrop'), inv = $('inv');
@@ -1150,7 +1154,7 @@ const gunStats = g => {
   inv.addEventListener('dragover', ev => { if (invDrag >= 0 && ev.target === inv) ev.preventDefault(); });
   inv.addEventListener('drop', ev => { if (ev.target === inv) take(ev); });
 }
-const invSig = () => { const p = player; return [p.weapon, ...p.guns.map((g, i) => g.name + (g.rar | 0) + ':' + p.ammo[i] + '@' + g.slot), JSON.stringify(p.res), JSON.stringify(p.heals), p.frags, binds.w1, binds.w2, binds.w3, binds.w4].join('|'); };
+const invSig = () => { const p = player; return [p.weapon, ...p.guns.map((g, i) => g.name + (g.rar | 0) + (g.build | 0) + ':' + p.ammo[i] + '@' + g.slot), JSON.stringify(p.res), JSON.stringify(p.heals), p.frags, binds.w1, binds.w2, binds.w3, binds.w4].join('|'); };
 function renderInv() {
   fixSlots(player);
   const p = player, slots = $('invGuns');
@@ -1168,8 +1172,9 @@ function renderInv() {
     el.className = 'invGun' + (i === p.weapon ? ' on' : ''); el.draggable = true; el.dataset.i = i;
     if (g.kind !== 'melee') el.style.setProperty('--rar', rarCss(g.rar));
     const at = AMMO_OF[g.id];
-    line('k', keyName(binds['w' + (s + 1)] || '')); line('n', g.name);
+    line('k', keyName(binds['w' + (s + 1)] || '')); line('n', styleName(g));
     line('r', g.kind === 'melee' ? 'Melee' : RARITY[g.rar | 0].name);
+    if (g.att?.length) line('p', partNames(g).join(', '));
     if (at) line('a', `${p.ammo[i]} / ${g.mag} \u00b7 ${p.res[at] | 0} spare`);
     el.addEventListener('mouseenter', ev => showTip(g, ev)); el.addEventListener('mousemove', ev => moveTip(ev));
     el.addEventListener('mouseleave', () => { $('invTip').hidden = true; });
@@ -1202,11 +1207,12 @@ function renderInv() {
 function showTip(g, ev) {
   const tip = $('invTip'); tip.textContent = '';
   tip.style.setProperty('--rar', g.kind === 'melee' ? '#bbb' : rarCss(g.rar));
-  const h = document.createElement('b'); h.textContent = (g.kind === 'melee' ? '' : RARITY[g.rar | 0].name + ' ') + g.name; tip.append(h);
+  const h = document.createElement('b'); h.textContent = gunTitle(g); tip.append(h);
   for (const [k, v] of gunStats(g)) { const r = document.createElement('div'), a = document.createElement('span'), b = document.createElement('b'); a.textContent = k; b.textContent = v; r.append(a, b); tip.append(r); }
+  for (const id of g.att || []) { const s = document.createElement('p'); s.innerHTML = `<b>${ATTACH[id].name}</b>${ATTACH[id].desc}`; tip.append(s); }
   tip.hidden = false; moveTip(ev);
 }
-function moveTip(ev) { const t = $('invTip'); t.style.left = Math.min(innerWidth - 200, ev.clientX + 14) + 'px'; t.style.top = Math.min(innerHeight - 200, ev.clientY + 14) + 'px'; }
+function moveTip(ev) { const t = $('invTip'); t.style.left = Math.min(innerWidth - t.offsetWidth - 8, ev.clientX + 14) + 'px'; t.style.top = Math.max(4, Math.min(innerHeight - t.offsetHeight - 8, ev.clientY + 14)) + 'px'; }
 function updateInv() {
   if (!invOpen) return;
   if (state !== 'playing' || !player.alive || !oneLife()) { closeInv(false); return; }
@@ -1253,7 +1259,9 @@ function resetLoot() {
     const c = { i, x, y, z, rot: r() * Math.PI * 2, open: false, claim: null }; chestMesh(c); CH.list.push(c);
   });
 }
-// what chest i holds this match: a gun by weight, a pack of its ammo, maybe more ammo, maybe a heal
+const KIT_CHANCE = 0.3; // chests that also hold a parts kit: it takes the gun in your hands up a rarity, with its next part
+// what chest i holds this match: a gun by weight with the parts its rarity brings, a pack of its ammo, maybe more ammo,
+// a heal, frags or a parts kit. Seeded, and nothing about whoever opens it counts
 export const rarCss = r => '#' + RARITY[r | 0].color.toString(16).padStart(6, '0');
 function rollRarity(r) {
   let x = r() * RARITY.reduce((a, t) => a + t.w, 0);
@@ -1265,22 +1273,25 @@ function chestLoot(i) {
   const r = rng(hashStr(brKey() + ':c' + i)), out = [];
   let x = r() * CHEST_GUNS.reduce((a, g) => a + g[1], 0), gid = CHEST_GUNS[0][0];
   for (const [id, w] of CHEST_GUNS) if ((x -= w) < 0) { gid = id; break; }
-  out.push({ kind: 'gun', w: gid, qty: WEAPONS[gid].mag, r: rollRarity(r) });
+  const rar = rollRarity(r), b = rollBuild(gid, r);
+  out.push({ kind: 'gun', w: gid, qty: brGun(gid, rar, b).mag, r: rar, b });
   out.push({ kind: 'ammo', type: AMMO_OF[gid], qty: AMMO[AMMO_OF[gid]].pack });
   if (r() < 0.5) { const t = ['light', 'shells', 'heavy', 'light'][(r() * 4) | 0]; out.push({ kind: 'ammo', type: t, qty: AMMO[t].pack }); }
   const h = r();
   if (h < 0.55) out.push({ kind: 'heal', type: 'bandage', qty: r() < 0.4 ? 2 : 1 });
   else if (h < 0.77) out.push({ kind: 'heal', type: 'medkit', qty: 1 });
   if (r() < 0.4) out.push({ kind: 'frag', qty: r() < 0.35 ? 2 : 1 });
+  if (r() < KIT_CHANCE) out.push({ kind: 'kit', qty: 1 });
   return out;
 }
 function itemMesh(it) {
   const g = new THREE.Group(), spin = new THREE.Group(); g.add(spin);
-  if (it.kind === 'gun') { const r = RARITY[it.r | 0], k = it.r | 0; spin.add(gunProp(it.w)); g.add(lootGlow(r.color), lootBeam(r.color, 1.8 + k * 0.5, 0.09 + k * 0.02)); }
+  if (it.kind === 'gun') { const r = RARITY[it.r | 0], k = it.r | 0; spin.add(gunProp(it.w, brGun(it.w, it.r | 0, it.b | 0).att)); g.add(lootGlow(r.color), lootBeam(r.color, 1.8 + k * 0.5, 0.09 + k * 0.02)); }
   else if (it.kind === 'ammo') spin.add(ammoProp(it.type));
+  else if (it.kind === 'kit') spin.add(kitProp());
   else if (it.kind === 'frag') { const f = nadeProp('frag'); f.scale.setScalar(1.15); f.rotation.z = 1.35; f.position.y = 0.11; spin.add(f); }
   else spin.add(it.type === 'medkit' ? medkitProp() : bandageProp());
-  if (it.kind !== 'gun') g.add(lootGlow(it.kind === 'heal' ? 0x6fdc8a : it.kind === 'frag' ? 0xff8a4a : AMMO[it.type].color));
+  if (it.kind !== 'gun') g.add(lootGlow(it.kind === 'heal' ? 0x6fdc8a : it.kind === 'frag' ? 0xff8a4a : it.kind === 'kit' ? 0x4fd0e8 : AMMO[it.type].color));
   scene.add(g);
   return { mesh: g, spin };
 }
@@ -1315,15 +1326,16 @@ export function openChest(i, by, fromNet) {
   if (!fromNet && mode === 'online') netEvent('c', i);
 }
 // someone I run went down (or swapped a gun): their things fall where they stand, on every screen
-const encItems = list => list.flatMap(it => [it.kind === 'gun' ? 0 : it.kind === 'ammo' ? 1 : it.kind === 'frag' ? 3 : 2, it.kind === 'gun' ? it.w + 10 * (it.r | 0) : it.kind === 'ammo' ? AMMO_KEYS.indexOf(it.type) : it.kind === 'frag' ? 0 : HEAL_KEYS.indexOf(it.type), it.qty]);
+const encItems = list => list.flatMap(it => [it.kind === 'gun' ? 0 : it.kind === 'ammo' ? 1 : it.kind === 'frag' ? 3 : it.kind === 'kit' ? 4 : 2, it.kind === 'gun' ? packGun(it.w, it.r, it.b) : it.kind === 'ammo' ? AMMO_KEYS.indexOf(it.type) : it.kind === 'frag' || it.kind === 'kit' ? 0 : HEAL_KEYS.indexOf(it.type), it.qty]);
 export function decItems(flat) {
   const out = [];
   for (let i = 0; i + 2 < flat.length && out.length < 12; i += 3) {
     const k = flat[i] | 0, t = flat[i + 1] | 0, q = clamp(flat[i + 2] | 0, 1, 999);
-    if (k === 0 && WEAPONS[t % 10]) out.push({ kind: 'gun', w: t % 10, qty: q, r: clamp((t / 10) | 0, 0, RARITY.length - 1) }); // gun id + 10 x rarity
+    if (k === 0) { const g = unpackGun(flat[i + 1]); if (g) out.push({ kind: 'gun', ...g, qty: Math.min(q, brGun(g.w, g.r, g.b).mag) }); } // weapon + 10 x rarity + 100 x build; no such gun: nothing
     else if (k === 1 && AMMO_KEYS[t]) out.push({ kind: 'ammo', type: AMMO_KEYS[t], qty: q });
     else if (k === 2 && HEAL_KEYS[t]) out.push({ kind: 'heal', type: HEAL_KEYS[t], qty: q });
     else if (k === 3) out.push({ kind: 'frag', qty: Math.min(q, FRAGS.max) });
+    else if (k === 4) out.push({ kind: 'kit', qty: 1 });
   }
   return out;
 }
@@ -1347,12 +1359,14 @@ function dropStuff(e, kind, type) {
   dropItems(e, [kind === 'frag' ? { kind, qty } : { kind, type, qty }]);
   if (e.isPlayer) sfx.pick();
 }
+// a gun you carry, as something on the ground: it keeps its rarity and parts
+const gunItem = (g, ammo) => ({ kind: 'gun', w: g.id, qty: Math.max(1, ammo), r: g.rar | 0, b: g.build | 0 });
 // battle royale: put a gun down at your feet (never the knife). The gun in your hands goes back to the knife.
 export function dropGun(e, i) {
   if (!oneLife() || !e.alive || e.drop) return;
   const g = e.guns[i];
   if (!g || g.kind === 'melee') { if (e.isPlayer && g) toast("You can't drop the knife"); return; }
-  dropItems(e, [{ kind: 'gun', w: g.id, qty: Math.max(1, e.ammo[i]), r: g.rar | 0 }]);
+  dropItems(e, [gunItem(g, e.ammo[i])]);
   if (e.reloading && e.reloadWeapon === i) e.reloading = false;
   e.guns.splice(i, 1); e.ammo.splice(i, 1);
   const fix = k => (k > i ? k - 1 : k === i ? -1 : k);
@@ -1363,34 +1377,43 @@ export function dropGun(e, i) {
     e.useT = null; e.nextShot = Math.max(e.nextShot, now + 0.3); if (e.isPlayer) vm.switchT = 0.3;
   } else e.weapon = fix(e.weapon);
   e.prevWeapon = prev < 0 ? e.weapon : prev;
-  if (e.isPlayer) { dressVM(); refreshVM(); sfx.pick(); toast('Dropped <em></em>', `${RARITY[g.rar | 0].name} ${g.name}`, false); }
+  if (e.isPlayer) { dressVM(); refreshVM(); sfx.pick(); toast('Dropped <em></em>', gunTitle(g), false); }
 }
 function dropAll(e) {
   const list = [];
-  e.guns.forEach((g, i) => { if (g.kind !== 'melee') list.push({ kind: 'gun', w: g.id, qty: Math.max(1, e.ammo[i]), r: g.rar | 0 }); });
+  e.guns.forEach((g, i) => { if (g.kind !== 'melee') list.push(gunItem(g, e.ammo[i])); });
   for (const k of AMMO_KEYS) if (e.res[k] > 0) list.push({ kind: 'ammo', type: k, qty: e.res[k] });
   for (const k of HEAL_KEYS) if (e.heals[k] > 0) list.push({ kind: 'heal', type: k, qty: e.heals[k] });
   if (e.frags > 0) list.push({ kind: 'frag', qty: e.frags });
   dropItems(e, list.slice(0, 12));
 }
-function giveGun(e, w, ammo, slot = e.guns.length, rar = 0) {
-  const g = { ...(e.isPlayer ? P.armedWeapon(prog, w) : WEAPONS[w]) }, R = RARITY[rar | 0];
-  if (g.kind !== 'melee') { g.rar = rar | 0; g.dmg *= R.dmg; g.reload *= R.reload; }
-  e.guns[slot] = g; e.ammo[slot] = Math.min(g.mag, ammo);
+// battle royale only: a gun off the ground, with the parts it was found with. The same for you, everyone else and bots
+function giveGun(e, it, slot = e.guns.length) {
+  const g = brGun(it.w, it.r | 0, it.b | 0);
+  e.guns[slot] = g; e.ammo[slot] = Math.min(g.mag, it.qty);
   if (e.isPlayer) dressVM();
   if (slot === e.weapon) { e.reloading = false; if (e.isPlayer) { vm.switchT = 0.3; refreshVM(); } }
   else if (e.guns[e.weapon].kind === 'melee') switchWeapon(e, slot);
 }
-export const lootName = it => (it.kind === 'frag' ? `${it.qty} Frag${it.qty > 1 ? 's' : ''}` : it.kind === 'gun' ? `${RARITY[it.r | 0].name} ${WEAPONS[it.w].name}` : it.kind === 'ammo' ? `${it.qty} ${AMMO[it.type].name}` : `${it.qty} ${HEALS[it.type].name}${it.qty > 1 ? 's' : ''}`);
+// a parts kit on gun i: up one rarity, with the next part of its build. Ammo, slot and all else stay
+export function fitKit(e, i, it) {
+  const old = e.guns[i], part = old && nextPart(old); if (!part) return false;
+  e.guns[i] = Object.assign(brGun(old.id, old.rar + 1, old.build), { slot: old.slot, mine: old.mine }); takeItem(it);
+  if (e.reloading && e.reloadWeapon === i) e.reloading = false; // you were working on it
+  if (e.isPlayer) { dressVM(); refreshVM(); sfx.pick(); toast(part === 'tune' ? 'Now <em></em>' : `${ATTACH[part].name} fitted: <em></em>`, gunTitle(e.guns[i]), false); }
+  return true;
+}
+export const lootName = it => (it.kind === 'kit' ? 'Parts kit' : it.kind === 'frag' ? `${it.qty} Frag${it.qty > 1 ? 's' : ''}` : it.kind === 'gun' ? gunTitle(brGun(it.w, it.r | 0, it.b | 0)) : it.kind === 'ammo' ? `${it.qty} ${AMMO[it.type].name}` : `${it.qty} ${HEALS[it.type].name}${it.qty > 1 ? 's' : ''}`);
 // walking over something takes it if there's room: guns into a free slot, ammo and heals up to what you can carry
 function autoPickup(e) {
   for (let i = CH.items.length - 1; i >= 0; i--) {
     const it = CH.items[i];
     if (now - it.born < 0.45 || Math.abs(it.y - e.pos.y) > 1.6 || Math.hypot(it.x - e.pos.x, it.z - e.pos.z) > (e.isPlayer ? 1.3 : 2)) continue;
     let took = null;
-    if (e.isPlayer && it.kind === 'gun') continue; // you pick guns up yourself (E)
+    if (e.isPlayer && (it.kind === 'gun' || it.kind === 'kit')) continue; // you pick guns up, and choose which gets a kit, yourself (E)
+    if (it.kind === 'kit') { const k = kitGun(e); if (k >= 0) fitKit(e, k, it); continue; }
     if (it.kind === 'gun') {
-      if (e.guns.length < MAX_SLOTS && !e.guns.some(g => g.id === it.w)) { giveGun(e, it.w, it.qty, undefined, it.r); took = it.qty; }
+      if (e.guns.length < MAX_SLOTS && !e.guns.some(g => g.id === it.w)) { giveGun(e, it); took = it.qty; }
     } else if (it.kind === 'ammo') {
       const n = Math.min(AMMO[it.type].max - (e.res[it.type] || 0), it.qty);
       if (n > 0) { e.res[it.type] = (e.res[it.type] || 0) + n; it.qty -= n; took = n; }
@@ -1412,13 +1435,17 @@ export function nearChest(e, reach = 2.2) {
   for (const c of CH.list) if (!c.open && !c.falling && nearTo(e, c.x, c.y, c.z, reach)) { const d = Math.hypot(c.x - e.pos.x, c.z - e.pos.z); if (d < bd) { bd = d; best = c; } }
   return best;
 }
+// the gun or parts kit at your feet
 export function nearGun(e) {
   let best = null, bd = Infinity;
-  for (const it of CH.items) if (it.kind === 'gun' && nearTo(e, it.x, it.y, it.z, 1.9)) { const d = Math.hypot(it.x - e.pos.x, it.z - e.pos.z); if (d < bd) { bd = d; best = it; } }
+  const kitOk = nextPart(e.guns[e.weapon]); // a kit the gun in your hands can't take never hides a gun beside it
+  for (const it of CH.items) if ((it.kind === 'gun' || it.kind === 'kit') && nearTo(e, it.x, it.y, it.z, 1.9)) { const d = Math.hypot(it.x - e.pos.x, it.z - e.pos.z) + (it.kind === 'kit' && !kitOk ? 9 : 0); if (d < bd) { bd = d; best = it; } }
   return best;
 }
 // with every slot full you swap the gun in your hands, so holding the knife picks nothing up
 export const knifeFull = p => p.guns.length >= MAX_SLOTS && p.guns[p.weapon].kind === 'melee';
+// why the gun in your hands can't take a parts kit
+export const kitNo = p => (p.guns[p.weapon].kind === 'melee' ? 'Parts kit: hold the gun you want it on' : 'Parts kit: this gun is already Legendary');
 // E: open the chest in front of you, or trade the gun in your hands for the one at your feet
 export function useKey(p) {
   if (p.vehicle) return exitVehicle(p);
@@ -1427,18 +1454,22 @@ export function useKey(p) {
   if (!oneLife()) return;
   const c = nearChest(p); if (c) return openChest(c.i, p);
   const it = nearGun(p); if (!it) return;
+  if (it.kind === 'kit') { if (!fitKit(p, p.weapon, it)) toast(kitNo(p)); return; }
   if (knifeFull(p)) { toast('Slots full: hold the gun you want to swap'); return; }
   // any three guns, doubles included: a free slot takes it, otherwise it swaps for the gun in your hands
-  if (p.guns.length < MAX_SLOTS) { giveGun(p, it.w, it.qty, undefined, it.r); takeItem(it); sfx.pick(); return; }
+  if (p.guns.length < MAX_SLOTS) { giveGun(p, it); takeItem(it); sfx.pick(); return; }
   const slot = p.weapon, old = p.guns[slot];
-  dropItems(p, [{ kind: 'gun', w: old.id, qty: Math.max(1, p.ammo[slot]), r: old.rar | 0 }]);
-  takeItem(it); giveGun(p, it.w, it.qty, slot, it.r); p.guns[slot].slot = old.slot; switchWeapon(p, slot); sfx.pick();
+  dropItems(p, [gunItem(old, p.ammo[slot])]);
+  takeItem(it); giveGun(p, it, slot); p.guns[slot].slot = old.slot; switchWeapon(p, slot); sfx.pick();
   toast('Swapped for <em></em>', lootName(it), false);
 }
+// the gun a bot puts a kit on: its best one that can still take a part, or -1
+const kitGun = b => b.guns.reduce((k, g, i) => (nextPart(g) && (k < 0 || g.rar > b.guns[k].rar) ? i : k), -1);
 // bots: open a chest when they reach it, go for one (or a gun on the floor) while they're short of guns, and pick up
 // the ammo, heals and frags they're low on
 function botWants(b, it) {
   if (it.kind === 'gun') return b.guns.length < MAX_SLOTS && !b.guns.some(g => g.id === it.w);
+  if (it.kind === 'kit') return kitGun(b) >= 0;
   if (it.kind === 'ammo') return b.guns.some(g => AMMO_OF[g.id] === it.type) && (b.res[it.type] || 0) < AMMO[it.type].max * 0.6;
   if (it.kind === 'frag') return (b.frags || 0) < FRAGS.max;
   return (b.heals[it.type] || 0) < HEALS[it.type].max;
@@ -1826,7 +1857,9 @@ if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info:
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
-  kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow() };
+  kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow(),
+  boom: (t, n) => damage(t, n, null, 'Frag', false), throws: e => { e.frags = 1; e.nadeReady = 0; throwNade(e); return nades.at(-1)?.type; },
+  newBrSeed, chestLoot, addItem, decItems, encItems, dropGun, currentSpread, startReload, openChest };
 applyQuality();
 dressVM(); updateProfile();
 setMap(menuMap());

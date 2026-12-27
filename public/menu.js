@@ -17,7 +17,7 @@ export const GAME_HELP = {
   ffa: 'Everyone for themselves. First to 20 eliminations.',
   tdm: 'Blue against Red. Every elimination scores for your team.',
   dom: 'Hold flags A, B and C. Each one scores every 2 seconds. First to 150.',
-  br: 'One life. Jump from the blimp, open chests and stay ahead of the storm.',
+  br: 'One life. Everyone starts equal: your attachments and perks stay out, and guns get their parts from chests.',
   zombies: 'Hold out together against wave after wave. The downed return next wave.',
   gungame: 'Every two kills hands you the next weapon. One knife kill wins.',
   moon: 'Knives only, in low gravity. First to 20.',
