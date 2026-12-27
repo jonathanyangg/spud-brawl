@@ -18,7 +18,7 @@ import { brGun, gunTitle, nextPart, packGun, partNames, rollBuild, styleName, un
 import { ATTACH } from './attachments.js';
 import { applyLook } from './skins.js';
 import { killerPlate, passEvent, passOver } from './passview.js';
-import { drawFront, frontState, frontUp, profileChanged } from './front.js';
+import { drawFront, frontState, frontUp, menuFrame, profileChanged } from './front.js';
 import { boards, initAccount, postScore, progressSaved, startRun } from './account.js';
 import { $, V3, clamp, rand } from './util.js';
 import { byId, navPoint, setupBots, stairWaypoint, updateBot, updateRoster } from './bots.js';
@@ -52,7 +52,7 @@ import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { ic } from './icons.js';
 import { gunPicture } from './gun3d.js';
-import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
+import { Q, pixelRatio, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
 import { detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
@@ -97,10 +97,11 @@ export function actionFor(code) { for (const k in binds) if (binds[k] === code) 
 
 // ---------- renderer / scene ----------
 export const host = $('game');
-// logarithmic depth: surfaces a centimetre apart (markings on the ground, trim on a wall) stay apart even far off,
-// where the plain depth buffer ran out of precision and they flickered through each other
-const renderer = new THREE.WebGLRenderer({ antialias: true, logarithmicDepthBuffer: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+// Context options are fixed at startup. High keeps MSAA and logarithmic depth for
+// distant decals. Elsewhere keep early depth rejection and move the near plane out slightly.
+const fullDetail = Q.name === 'high';
+const renderer = new THREE.WebGLRenderer({ antialias: fullDetail, logarithmicDepthBuffer: fullDetail, powerPreference: 'high-performance' });
+
 // filmic tone mapping: the realistic look's contrast and soft highlight roll-off (ACES as r128 applied it: see look.js)
 renderer.toneMapping = R128_TONE; renderer.toneMappingExposure = 1.1; // (r128: 1.15)
 renderer.shadowMap.enabled = true;
@@ -112,7 +113,7 @@ host.appendChild(renderer.domElement);
 export const canvas = renderer.domElement;
 
 export const scene = new THREE.Scene(); // sky and fog come from the map
-export const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 300);
+export const camera = new THREE.PerspectiveCamera(75, 1, fullDetail ? 0.05 : 0.12, 300);
 camera.rotation.order = 'YXZ';
 scene.add(camera);
 
@@ -137,19 +138,22 @@ initVM(vmScene);
 
 let sizeKey = '', frameNo = 0;
 function resize() {
-  const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, Q.px);
+  const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = pixelRatio(w, h, devicePixelRatio || 1);
   const key = w + 'x' + h + '@' + dpr; if (key === sizeKey) return; sizeKey = key;
-  renderer.setPixelRatio(dpr);
-  renderer.setSize(w, h, false);
+  renderer.setDrawingBufferSize(w, h, dpr);
   camera.aspect = vmCam.aspect = w / h;
   camera.updateProjectionMatrix(); vmCam.updateProjectionMatrix();
 }
+let lastDpr = devicePixelRatio;
+new ResizeObserver(resize).observe(host);
 addEventListener('resize', resize);
+document.addEventListener('visibilitychange', settleFrames);
 // quality.js says how much to draw; this puts it into effect (step: Auto has stepped down, so keep its choice)
 export function applyQuality(step = false) {
   if (!step) setQuality(settings.quality);
   settleFrames(); sizeKey = ''; resize();
-  if (sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
+  renderer.shadowMap.enabled = Q.shadow > 0;
+  if (Q.shadow && sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   renderer.shadowMap.autoUpdate = Q.every === 1; renderer.shadowMap.needsUpdate = true;
   surfaceDetail(Q.maps); setLook(scene.userData.look || null);
 }
@@ -1694,15 +1698,19 @@ export function setLook(name) {
   scene.background = new THREE.Color(L.haze); scene.fog = new THREE.Fog(L.haze, ...L.fog);
   const use = s => {
     if (scene.userData.look !== name) return;
-    scene.background = s.bg; scene.environment = Q.maps ? s.env : null; scene.environmentIntensity = L.env; scene.backgroundIntensity = 0.92; if (!Q.maps) hemi.intensity = L.hemi * 2.3;
+    if (Q.maps && !s.rt) {
+      const pm = new THREE.PMREMGenerator(renderer);
+      s.rt = pm.fromEquirectangular(s.bg); pm.dispose();
+    }
+    scene.background = s.bg; scene.environment = Q.maps ? s.rt.texture : null; scene.environmentIntensity = L.env; scene.backgroundIntensity = 0.92; if (!Q.maps) hemi.intensity = L.hemi * 2.3;
     scene.backgroundRotation.y = scene.environmentRotation.y = (L.at - 0.5) * Math.PI * 2 - L.light[0]; // the sky's sun where the light comes from
   };
   if (skies.has(L.sky)) return use(skies.get(L.sky));
   new THREE.TextureLoader().load(`/textures/${L.sky}.v1.webp`, t => {
     if (skies.has(L.sky)) return use(skies.get(L.sky));
-    for (const [k, o] of skies) { o.bg.dispose(); o.rt.dispose(); skies.delete(k); } // one sky at a time: they're big
+    for (const [k, o] of skies) { o.bg.dispose(); o.rt?.dispose(); skies.delete(k); } // one sky at a time: they're big
     t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
-    const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t), s = { bg: t, rt, env: rt.texture }; pm.dispose(); skies.set(L.sky, s); use(s);
+    const s = { bg: t }; skies.set(L.sky, s); use(s);
   });
 }
 export function setMap(name) {
@@ -1852,26 +1860,32 @@ function updateDebug() {
   if (!debugOn || performance.now() < debugAt) return; debugAt = performance.now() + 150;
   const p = player, c = camera.position, f = v => v.toFixed(2);
   const inCam = boxes.filter(b => c.x > b.min.x && c.x < b.max.x && c.y > b.min.y && c.y < b.max.y && c.z > b.min.z && c.z < b.max.z).length;
-  $('dbg').textContent = `${currentMap} ${state}${p.alive ? '' : ' dead'}${spec.who ? ' spectating ' + spec.who.name : ''}\n` +
+  $('dbg').textContent = `${fps} FPS · ${Q.name} · ${canvas.width}×${canvas.height}\n` +
+    `${currentMap} ${state}${p.alive ? '' : ' dead'}${spec.who ? ' spectating ' + spec.who.name : ''}\n` +
     `you  ${f(p.pos.x)} ${f(p.pos.y)} ${f(p.pos.z)}${p.onGround ? ' ground' : ' air'}\n` +
     `cam  ${f(c.x)} ${f(c.y)} ${f(c.z)}  yaw ${f(p.yaw)} pitch ${f(p.pitch)}\n` +
     `cam inside ${inCam} box${inCam === 1 ? '' : 'es'}`;
 }
 // ---------- main loop ----------
-let last = performance.now();
+let last = performance.now(), sampleStart = last, frames = 0, fps = 0;
 function frame(t) {
   requestAnimationFrame(frame);
+  if (t - sampleStart >= 500) {
+    fps = Math.round(frames * 1000 / (t - sampleStart));
+    frames = 0; sampleStart = t;
+  }
+  frames++;
   tick(t);
 }
 // the menu keeps the map you'd play loaded and drawn once out of sight, so a match starts without a hitch
 const menuMap = () => (settings.game === EVENT.game ? EVENT.map : mapFor(settings.game, settings.map));
-let warm = 3, mapSince = 0;
+let warm = 1, mapSince = 0;
 function menuWarm(t) {
-  const m = menuMap(); if (m === currentMap) mapSince = 0; else if (!mapSince) mapSince = t; else if (t - mapSince > 600) { setMap(m); setupBots(5, 'normal'); warm = 3; mapSince = 0; }
-  if (warm > 0) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
+  const m = menuMap(); if (m === currentMap) mapSince = 0; else if (!mapSince) mapSince = t; else if (t - mapSince > 600) { setMap(m); setupBots(5, 'normal'); warm = 1; mapSince = 0; }
+  if (warm > 0 && Q.shadow) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
 }
-export function tick(t) {
-  resize();
+export function tick(t, draw = true) {
+  if (devicePixelRatio !== lastDpr) { lastDpr = devicePixelRatio; resize(); }
   if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
   const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
@@ -1912,18 +1926,22 @@ export function tick(t) {
   updateInv(); updateTouch(); updateDebug(); updateHitDebug();
   if (mode === 'online') netSend(false);
 
+  if (!draw) return; // manual simulation steps only present their final frame
+  const front = frontUp() && !camHold;
+  const menuDt = front && state === 'menu' ? menuFrame(t) : dt;
+  if (front && state === 'menu' && !menuDt) return;
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)
   if (LIMIT > 40) { const sx = Math.round(camera.position.x / 4) * 4, sz = Math.round(camera.position.z / 4) * 4; sun.position.copy(SUN_AT); sun.position.x += sx; sun.position.z += sz; sun.target.position.set(sx, 0, sz); }
   else { sun.position.copy(SUN_AT); sun.target.position.set(0, 0, 0); }
   if (Q.every > 1 && frameNo++ % Q.every === 0) renderer.shadowMap.needsUpdate = true;
   renderer.info.reset(); renderer.clear();
   if (state === 'menu' && !camHold) menuWarm(t);
-  if (frontUp() && !camHold) drawFront(renderer, dt); // the menus have their own 3D scene (stage.js)
+  if (front) drawFront(renderer, menuDt); // the menus have their own 3D scene (stage.js)
   else renderer.render(scene, camera);
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }
 
-if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
+if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50, i === n - 1); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },

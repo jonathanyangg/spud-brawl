@@ -4,7 +4,10 @@ Accounts (email sign-in), coins, the free daily spin, the coin shop and cloud sa
 server has the env vars below. With none of them set, `/api/config` answers `{"accounts":false}`, every other `/api`
 route answers 503, the menu shows no sign-in panel and the game plays exactly as it did before.
 
-You need about 20 minutes. Do it all in **test mode** first; no real money moves until you swap in live Stripe keys.
+Start with a **test** Stripe account and a separate Supabase test project. Use a dedicated live database for real purchases so test coins cannot carry over.
+Deploy the Node service first to get a public HTTPS origin. On Render create a Web Service from the repository,
+use Node 24, build with `npm ci --omit=dev` and start with `npm start`. Use one instance because rooms live in memory.
+Replace every example origin below with the actual service origin. Enter secret values only in the host's environment settings.
 
 | Env var | Where it comes from | Secret? |
 | --- | --- | --- |
@@ -13,11 +16,11 @@ You need about 20 minutes. Do it all in **test mode** first; no real money moves
 | `SUPABASE_SERVICE_ROLE_KEY` | Supabase: the secret key (`sb_secret_...`) or the legacy `service_role` key | **yes**, server only |
 | `STRIPE_SECRET_KEY` | Stripe: test secret key `sk_test_...` | **yes** |
 | `STRIPE_WEBHOOK_SECRET` | Stripe: the webhook's signing secret `whsec_...` | **yes** |
-| `SITE_URL` | `https://spud-brawl.onrender.com`; pins Stripe's return links. Without it they use each request's `Host` header, and the server warns at startup | no |
+| `SITE_URL` | Required HTTPS origin for Stripe returns, e.g. `https://spud-brawl.onrender.com`. HTTP localhost works with test keys | no |
 | `MAX_ROOMS`, `MAX_PER_IP` (optional) | flood limits: rooms on the server (default 300) and sockets from one address (default 16) | no |
 
 Accounts switch on when all three `SUPABASE_*` vars are set. Coin packs show only when accounts are on **and** both
-Stripe vars are set, so nobody can pay without the webhook that credits them.
+Stripe vars and a valid `SITE_URL` are set. Verify webhook delivery before making the store public.
 
 ## 1. Supabase
 
@@ -62,24 +65,28 @@ Stripe vars are set, so nobody can pay without the webhook that credits them.
 
 ## 4. Try it
 
-1. Open the site. The menu shows a sign-in panel under your level. Type your email, press **Email me a link**, open the
+1. Open the site and click your profile in the top right. Type your email, press **Email me a link**, open the
    link from the email in the same browser. The panel now shows your callsign, email, coin balance (0) and Sign out.
 2. **Free spin**: spin the wheel; the server picks the prize and credits it. The button then counts down 24 hours.
 3. **Get coins** → pick a pack → Stripe Checkout → card `4242 4242 4242 4242`, any future date, any CVC, any postcode.
    You come back to the game and the coins land a few seconds later (the webhook credits them). In Stripe, the webhook's
-   page should show a `200` delivery.
-4. **Armory → Soldier** (or a weapon tab): shop looks show a price. Click one, then **Buy**. It is equipped and saved.
+   page should show a `200` delivery. The game confirms the exact purchase against your account.
+   Resend the event and verify the balance stays the same. Cancel a second checkout and verify no credit.
+   If payment remains unconfirmed, compare the Stripe session ID with `purchases.id` before retrying.
+4. **Operator** or **Gunsmith → Camo** shows each price. Click one, then **Buy**. It is equipped and saved.
    Friends in your room see it.
 5. Cloud save: play a match, then sign in from another browser. The save with more XP wins on both sides.
 
 If something fails, Render's **Logs** show `api ...` and `webhook ...` lines; Stripe's webhook page shows each
 delivery and lets you resend it (crediting is idempotent, so resending never pays twice).
 
-## Going live (later, not tonight)
+## Going live
 
 - **Keys**: in Stripe, leave test mode, finish account activation, create a **live** webhook endpoint (same URL and
   events; it has its own `whsec_`), then put the live `sk_live_...` and the live `whsec_...` into Render. Set real pack
-  prices in `public/economy.js`.
+  prices in `public/economy.js` before launch. The webhook validates the exact USD amount, mode, account and pack.
+  Keep USD pricing fixed and disable Adaptive Pricing for this checkout. Drain outstanding sessions before changing
+  prices. Review refunds and disputes in Stripe and reconcile coins manually. Refunds do not revoke skins automatically.
 - **Tax**: digital goods are taxable in many places (EU/UK VAT, many US states). Turn on Stripe Tax or check with an
   accountant before selling.
 - **Terms**: publish terms of service, a privacy policy (you store emails), and a refund policy. Say clearly that coins

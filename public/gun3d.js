@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { ATTACH, attachFits, withPart } from './attachments.js';
 import { gunPiece, gunPlan } from './guns.js';
+import { pixelRatio } from './quality.js';
 import { applyLook } from './skins.js';
 import { nadeProp } from './loot.js';
 const EXTRAS = ['quick', 'thick', 'ghost', 'rush', 'steady', 'legs'];
@@ -18,7 +19,7 @@ function envMap(r) { // a soft studio: bright ceiling, darker floor, two strip l
 export function gunView(el, opts = {}) {
   const S = { gun: 3, camo: 'factory', att: [], perks: [], nade: null, yaw: 0, pitch: 0, zoom: 1, accent: 0xd0281e, ...opts };
   const r = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
+  r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1.15;
   const cv = r.domElement; cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab'; el.appendChild(cv);
   const scene = new THREE.Scene(); scene.environment = envMap(r); const key = new THREE.DirectionalLight(0xffffff, 2.2); key.position.set(1.5, 3, 2.5); scene.add(key); const rim = new THREE.DirectionalLight(S.rim ?? 0xffa060, 2.4); rim.position.set(3, 1, -2.5); scene.add(rim);
   const cam = new THREE.PerspectiveCamera(20, 1, 0.05, 20), pivot = new THREE.Group(); scene.add(pivot);
@@ -111,7 +112,7 @@ export function gunView(el, opts = {}) {
   const v3 = new THREE.Vector3();
   function render() {
     const w = el.clientWidth, h = el.clientHeight; if (!w || !h) return;
-    const pr = r.getPixelRatio(); if (cv.width !== Math.floor(w * pr) || cv.height !== Math.floor(h * pr)) r.setSize(w, h, false);
+    const pr = pixelRatio(w, h, devicePixelRatio); if (cv.width !== Math.floor(w * pr) || cv.height !== Math.floor(h * pr)) r.setDrawingBufferSize(w, h, pr);
     cam.aspect = w / h; const t = Math.tan(cam.fov * Math.PI / 360), fit = Math.max(span * 0.55 / (t * cam.aspect), 0.24 / t); cam.position.set(0, 0, fit / S.zoom); cam.updateProjectionMatrix();
     pivot.rotation.set(S.pitch, S.yaw + Math.PI / 2 * -1, 0, 'XYZ'); r.render(scene, cam); for (const f of listeners) f(api);
   }

@@ -261,11 +261,14 @@ function remoteDied(r, k, wname, head) {
   if (k && k !== r) noteKill();
   scoresChanged(); updateScoreTop(); checkWinOnline();
 }
+// At 30 presence updates per second, follow a new target within roughly one packet
+// interval (half-life 32 ms). Keep the filter frame-rate independent and never extrapolate.
 export function updateRemotes(dt) {
+  const follow = 1 - Math.pow(0.5, dt / 0.032);
   for (const r of [...net.remotes.values(), ...net.bots.values()]) {
     if (!r.alive) continue;
     const px = r.pos.x, pz = r.pos.z;
-    if (r.pos.distanceTo(r.target) > 6) r.pos.copy(r.target); else r.pos.lerp(r.target, 1 - Math.pow(0.0001, dt));
+    if (r.pos.distanceToSquared(r.target) > 36) r.pos.copy(r.target); else r.pos.lerp(r.target, follow);
     r.yaw += angDiff(r.yaw, r.tyaw) * Math.min(1, dt * 16);
     r.vel.set((r.pos.x - px) / Math.max(dt, 1e-3), 0, (r.pos.z - pz) / Math.max(dt, 1e-3));
     poseSoldier(r, dt);

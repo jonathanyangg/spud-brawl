@@ -33,6 +33,8 @@ export const LOOKS = {
   gold:     { name: 'Gold',       pattern: 'metal',   colors: ['#f6d26b', '#b8860b'] },
   nebula:   { name: 'Nebula',     pattern: 'nebula',  colors: ['#1a0f2e', '#7b3fe4', '#e040fb', '#40c4ff'] },
   // premium: coin shop or daily spin only (see PREMIUM)
+  tide:     { name: 'Rip Tide',   pattern: 'digital', colors: ['#083853', '#0a938e', '#46d5c1', '#f5dfac'] },
+  flare:    { name: 'Solar Flare', pattern: 'nebula',  colors: ['#250c26', '#ad2356', '#ff682e', '#ffda63'] },
   hazard:   { name: 'Hazard',     pattern: 'tiger',   colors: ['#f2c230', '#141414'] },
   toxic:    { name: 'Toxic',      pattern: 'digital', colors: ['#1d2a12', '#7cff3a', '#3d6b1a', '#b6ff7a'] },
   cherry:   { name: 'Cherry',     pattern: 'blotch',  colors: ['#f6d4dc', '#e88aa6', '#c2456b', '#fff4f6'] },
@@ -73,6 +75,8 @@ export function joinEarned(p, other) {
 // Premium looks never unlock by level or kills: they are bought with coins (server-side) or won on the free daily spin.
 // price 0 = spin only, never for sale. Owned ids come from the server's profile.
 export const PREMIUM = {
+  tide:    { kind: 'uniform', price: 500 },
+  flare:   { kind: 'camo',    price: 500 },
   hazard:  { kind: 'uniform', price: 600 },
   toxic:   { kind: 'uniform', price: 900 },
   cherry:  { kind: 'camo',    price: 500 },

@@ -1,25 +1,36 @@
-// Graphics quality: low, medium or high, picked in Settings. Auto starts from the kind of device and steps down when the
-// frame rate stays low (it never steps back up by itself, so the picture doesn't keep changing).
-//   px: most pixels per screen pixel; shadow: shadow map size, every: frames between shadow updates;
-//   maps: bumps and gloss on photo surfaces, and light from the sky; near/far: metres to the simpler soldiers;
-//   slow: metres after which a soldier's pose is only worked out every other frame; bodies: how many stay on the ground
+// Pixel budgets apply to the 3D drawing buffer only. DOM text and aiming coordinates stay in CSS pixels.
 export const TIERS = {
-  low: { px: 1, shadow: 1024, every: 3, maps: false, near: 5, far: 15, slow: 12, bodies: 4 },
-  medium: { px: 1.5, shadow: 2048, every: 1, maps: true, near: 8, far: 22, slow: 20, bodies: 7 },
-  high: { px: 2, shadow: 2048, every: 1, maps: true, near: 12, far: 32, slow: 30, bodies: 10 },
+  performance: { px: 0.6, pixels: 480000, shadow: 0, every: 4, maps: false, near: 3, far: 10, slow: 8, bodies: 3 },
+  low: { px: 1, pixels: 1000000, shadow: 0, every: 3, maps: false, near: 5, far: 15, slow: 12, bodies: 4 },
+  medium: { px: 1.25, pixels: 1600000, shadow: 1024, every: 2, maps: true, near: 8, far: 22, slow: 20, bodies: 7 },
+  high: { px: 2, pixels: Infinity, shadow: 2048, every: 1, maps: true, near: 12, far: 32, slow: 30, bodies: 10 },
 };
-const ORDER = ['low', 'medium', 'high'];
+const ORDER = Object.keys(TIERS);
 export const Q = { name: 'high', ...TIERS.high, auto: true };
 export const isPhone = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
-export function setQuality(want) { Q.auto = !TIERS[want]; const n = Q.auto ? (isPhone() ? 'low' : 'high') : want; Object.assign(Q, TIERS[n], { name: n }); }
-// call once a frame with the real time it took; true when Auto has just stepped down
-let sum = 0, n = 0, settle = 0;
-export function watchFrames(sec) {
-  if (!Q.auto || Q.name === 'low') return false;
-  if (sec > 1) { sum = n = 0; settle = 2; return false; } // the tab was away, or something was loading
-  if (settle > 0) { settle -= sec; return false; }
-  sum += sec; if (++n < 30 || sum < 3) return false;
-  const fps = n / sum; sum = n = 0; if (fps >= 45) return false;
-  const next = ORDER[ORDER.indexOf(Q.name) - 1]; Object.assign(Q, TIERS[next], { name: next }); settle = 3; return true;
+export function pixelRatio(w, h, dpr) {
+  return Math.min(dpr, Q.px, Math.sqrt(Q.pixels / (w * h)));
 }
-export const settleFrames = () => { sum = n = 0; settle = 3; };
+let sum = 0, n = 0, settle = 0;
+export function settleFrames() { sum = n = 0; settle = 0.6; }
+export function setQuality(want) {
+  Q.auto = !Object.hasOwn(TIERS, want);
+  const name = Q.auto ? (isPhone() ? 'low' : 'medium') : want;
+  Object.assign(Q, TIERS[name], { name });
+  settleFrames();
+}
+// A slow GPU can spend more than a second per frame. Don't discard those samples.
+// Ignore isolated load stalls and let visibilitychange reset the window after a background tab.
+export function watchFrames(sec) {
+  if (!Q.auto || Q.name === 'performance' || sec <= 0) return false;
+  if (settle > 0) { settle -= sec; return false; }
+  sum += Math.min(sec, 0.15);
+  if (++n < 6 || sum < 0.75) return false;
+  const fps = n / sum;
+  sum = n = 0;
+  if (fps >= 50) return false;
+  const name = fps < 25 ? 'performance' : ORDER[ORDER.indexOf(Q.name) - 1];
+  Object.assign(Q, TIERS[name], { name });
+  settleFrames();
+  return true;
+}

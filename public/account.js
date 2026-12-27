@@ -10,7 +10,7 @@ const AUTH_KEY = 'spudbrawl-auth';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let cfg = null, session = null, me = null, prog = null, hooks = {}, synced = false, pushT = 0, wheelRot = 0, spinning = false;
 // the Gunsmith and Operator screens read this to show prices and Buy buttons
-export const shop = { get on() { return !!me; }, get spin() { return !!me?.spinReady; }, get coins() { return me ? me.coins : 0; }, buy };
+export const shop = { get on() { return !!me; }, get payments() { return !!me && cfg.payments; }, openCoins, get spin() { return !!me?.spinReady; }, get coins() { return me ? me.coins : 0; }, buy };
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 const fmtCoins = n => `${Number(n).toLocaleString()} coins`;
@@ -58,8 +58,9 @@ function takeRedirect() {
 }
 function takeCheckout() {
   const q = new URLSearchParams(location.search), c = q.get('checkout'); if (!c) return null;
-  q.delete('checkout'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
-  return c;
+  const id = q.get('session_id');
+  q.delete('checkout'); q.delete('session_id'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
+  return { status: c, id };
 }
 
 // ---------- sign in / out ----------
@@ -123,11 +124,29 @@ async function buy(item) {
     return { ok: true };
   } catch (e) { return { error: e.message }; }
 }
-async function checkout(pack, btn) {
-  btn.disabled = true; $('coinMsg').textContent = 'Opening checkout…';
-  try { const r = await api('/api/checkout', { pack }); location.assign(r.url); }
-  catch (e) { $('coinMsg').textContent = e.message; btn.disabled = false; }
+let opening = false, returnFocus = null;
+async function checkout(pack, attempt) {
+  if (opening) return;
+  const buttons = $('coinOv').querySelectorAll('button');
+  opening = true;
+  buttons.forEach(b => b.disabled = true);
+  $('coinMsg').textContent = 'Opening Stripe Checkout…';
+  try {
+    const r = await api('/api/checkout', { pack, attempt });
+    location.assign(r.url);
+  } catch (e) {
+    $('coinMsg').textContent = e.message;
+    buttons.forEach(b => b.disabled = false);
+    opening = false;
+  }
 }
+addEventListener('pageshow', e => {
+  if (e.persisted && opening) {
+    opening = false;
+    $('coinOv').querySelectorAll('button').forEach(b => b.disabled = false);
+    closeCoins();
+  }
+});
 
 // ---------- UI ----------
 function render() {
@@ -197,17 +216,26 @@ async function doSpin() {
   }, reduceMotion ? 50 : 4100);
 }
 function openCoins() {
+  if (!shop.payments || opening) return;
+  returnFocus = document.activeElement;
+  $('coinTitle').textContent = 'Get coins';
+  $('coinHelp').hidden = false;
   const list = $('coinPacks'); list.textContent = ''; $('coinMsg').textContent = '';
   for (const p of cfg.packs) {
     const b = el('button', 'btn ghost pack'); b.type = 'button';
-    b.append(el('b', null, fmtCoins(p.coins)), el('span', null, `$${(p.cents / 100).toFixed(2)}`));
-    b.addEventListener('click', () => checkout(p.id, b));
+    const attempt = crypto.randomUUID();
+    b.append(el('b', null, fmtCoins(p.coins)), el('span', null, `$${(p.cents / 100).toFixed(2)} USD`));
+    b.addEventListener('click', () => checkout(p.id, attempt));
     list.append(b);
   }
   $('coinTest').hidden = !cfg.testMode;
   $('coinOv').hidden = false; list.querySelector('button')?.focus();
 }
-function closeCoins() { $('coinOv').hidden = true; $('coinBtn').focus(); }
+function closeCoins() {
+  if (opening) return;
+  $('coinOv').hidden = true;
+  returnFocus?.focus();
+}
 
 // ---------- leaderboards ----------
 // anyone can look; signed in, your runs go up (your best stays) and your row is marked
@@ -248,13 +276,35 @@ async function showBoard(board) {
 function openBoards() { $('lbOv').hidden = false; showBoard(lbBoard); $('lbDone').focus(); }
 function closeBoards() { $('lbOv').hidden = true; $('lbBtn').focus(); }
 
-// After a paid checkout the webhook credits coins a moment later: poll a few times.
-async function awaitCoins(before) {
-  for (let i = 0; i < 8 && me; i++) {
-    await new Promise(r => setTimeout(r, 2000));
-    try { const m = await api('/api/me'); me.coins = m.coins; render(); if (m.coins > before) { say(`Payment received: you now have ${fmtCoins(m.coins)}.`); return; } } catch (e) {}
+// The redirect isn't proof of payment. Wait for this account's exact receipt, even if
+// the webhook arrived before the redirect or the player spent coins on another device.
+async function showReceipt({ status, id }) {
+  const owner = me;
+  returnFocus = document.activeElement;
+  $('coinTitle').textContent = 'Coin purchase';
+  $('coinPacks').replaceChildren();
+  $('coinHelp').hidden = $('coinTest').hidden = true;
+  $('coinOv').hidden = false;
+  $('coinDone').focus();
+  const message = text => {
+    if (!$('coinOv').hidden && $('coinHelp').hidden) $('coinMsg').textContent = text;
+    say(text);
+  };
+  if (status === 'cancel') return message('Checkout cancelled.');
+  if (status !== 'success' || !id) return message('Unable to verify this checkout. Check your balance before trying again.');
+  message('Checking your payment…');
+  for (let i = 0; i < 8 && me === owner; i++) {
+    if (i) await new Promise(r => setTimeout(r, 2000));
+    try {
+      const receipt = await api('/api/receipt', { session: id });
+      if (owner !== me) return;
+      if (receipt.credited) {
+        me.coins = receipt.coins; render();
+        return message(`Payment confirmed. Added ${fmtCoins(receipt.added)}. Balance ${fmtCoins(me.coins)}.`);
+      }
+    } catch {}
   }
-  say('Payment received. Your coins can take a minute to show up; reload the page if they have not.');
+  if (me === owner) message('Payment unconfirmed. Check your balance again later before paying again.');
 }
 
 // onProgress: prog changed under the game (cloud save, owned looks); name: the current callsign
@@ -294,7 +344,6 @@ export async function initAccount(p, h) {
   if (!session) { if (prog.owned.length) { P.setOwned(prog, []); hooks.onProgress(); } render(); return; }
   try {
     await loadMe();
-    if (paid === 'success') { say('Payment received. Adding your coins…'); awaitCoins(me.coins); }
-    else if (paid === 'cancel') say('Checkout cancelled. You were not charged.');
+    if (paid) showReceipt(paid);
   } catch (e) { if (session) say(`Could not load your account: ${e.message}`); render(); }
 }

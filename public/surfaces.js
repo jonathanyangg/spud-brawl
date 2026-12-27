@@ -10,8 +10,15 @@ const made = new Map(), scans = new Map(); // material -> its bump and gloss map
 const PAINT = new Set(['ribs', 'sheet', 'steel']);
 let detail = true;
 // low quality leaves out the bumps and gloss (about half the work per pixel)
-export function surfaceDetail(on) { if (on === detail) return; detail = on; for (const m of scans.keys()) dressSurface(m); }
-const scan = (set, k) => loadTexture(`/textures/${set}_${k}.v1.ktx2`).then(t => { if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 8; t.needsUpdate = true; } return t; });
+export function surfaceDetail(on) { if (on === detail) return; detail = on; for (const m of scans.keys()) {
+  if (m.map) filterScan(m.map);
+  dressSurface(m);
+} }
+function filterScan(t) {
+  const samples = detail ? 8 : 1;
+  if (t.anisotropy !== samples) { t.anisotropy = samples; t.needsUpdate = true; }
+}
+const scan = (set, k) => loadTexture(`/textures/${set}_${k}.v1.ktx2`).then(t => { if (t) { t.wrapS = t.wrapT = THREE.RepeatWrapping; filterScan(t); t.needsUpdate = true; } return t; });
 async function dressSurface(m) { // the bumps and gloss are only fetched if this device draws them
   const s = scans.get(m); if (detail && !s.n) [s.n, s.r] = await Promise.all([scan(s.set, 'n'), scan(s.set, 'r')]);
   m.normalMap = detail ? s.n : null; m.roughnessMap = m.aoMap = detail ? s.r : null; m.needsUpdate = true;
@@ -23,6 +30,7 @@ export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain 
   const m = new THREE.MeshStandardMaterial({ color: new THREE.Color(PLAIN[set]).multiply(tint), roughness: rough, metalness: metal });
   m.userData = { tile, grain, set }; m.normalScale.set(bump, -bump); // v runs downward here, so the normal map's green does too
   m.onBeforeCompile = s => {
+    if (!detail) return; // skip the second colour sample and weathering on slow devices
     s.vertexShader = 'varying vec3 vAt;\nvarying float vUp;\n' + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vAt = (modelMatrix * vec4(position, 1.0)).xyz; vUp = abs(normal.y);');
     // the same texture again, much larger, breaks up the repeat; damp and dirt climb the foot of walls
     s.fragmentShader = 'varying vec3 vAt;\nvarying float vUp;\n' + s.fragmentShader.replace('#include <map_fragment>', `#include <map_fragment>
@@ -45,7 +53,7 @@ export function surface(key, set, { tile = 2, tint = 0xffffff, rough = 1, grain 
 float vh(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vn(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(vh(i), vh(i + vec3(1,0,0)), f.x), mix(vh(i + vec3(0,1,0)), vh(i + vec3(1,1,0)), f.x), f.y), mix(mix(vh(i + vec3(0,0,1)), vh(i + vec3(1,0,1)), f.x), mix(vh(i + vec3(0,1,1)), vh(i + 1.0), f.x), f.y), f.z); }`);
   };
-  m.customProgramCacheKey = () => 'surface' + dirt.toFixed(2) + rust.toFixed(2);
+  m.customProgramCacheKey = () => detail ? 'surface' + dirt.toFixed(2) + rust.toFixed(2) : 'surface-simple';
   made.set(key, m);
   scans.set(m, { set, n: null, r: null }); dressSurface(m); scan(set, 'c').then(c => { if (c) { m.map = c; m.color.copy(tint); m.needsUpdate = true; } });
   return m;

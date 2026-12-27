@@ -94,6 +94,26 @@ node tools/mapcheck.mjs   # every map: spawns, stairs, jump pads, connected grou
 dependency (pinned in `package.json`): the server serves it from `node_modules` at `/vendor/three@<version>/` and fills
 that version into the import map in `index.html`, so no CDN is needed. Run `npm install` after changing its version.
 
+## Checking frame rate
+
+Use **Settings → Graphics → Auto** for adaptive detail or **Performance** for the lowest GPU load.
+The HUD stays at display resolution. High restores full detail. Reload after switching into or out of High
+to also change multisampling and depth-buffer mode, which WebGL fixes when it creates the canvas.
+Press **F3** (Fn + F3 on some Macs) during a match for FPS, active tier and internal resolution.
+
+With the server running locally and Playwright Chromium available, run these separately from the checkout root.
+
+```sh
+BASE_REF=cfb29f2 FRAMES=24 node tools/framebench.mjs
+FRAMES=24 node tools/framebench.mjs
+```
+
+The benchmark runs a seeded 960×540 Depot match with five bots, warms up for 12 frames and then
+alternates A and D. It measures browser frame intervals and time from a synthetic key event to
+the next animation callback with movement. That timing excludes physical input, display scanout and
+network delay. Set `DPR=2` for a Retina-sized buffer or `QUALITY=high` to pin a tier. For longer runs
+compare similar gameplay states. Combat, asset loading and browser scheduling can change results.
+
 ## Layout
 
 - `server.js`: serves `public/` and relays player state between everyone in a room over a WebSocket at `/ws`. No game logic lives on the server.
@@ -122,7 +142,7 @@ that version into the import map in `index.html`, so no CDN is needed. Run `npm 
 - `public/music.js`: generated soundtrack (Web Audio, no files). Only the menu theme plays; matches have no music
 - `public/progress.js`: XP, levels, unlock rules and attachment stats (pure logic, tested by `npm test`)
 - `public/skins.js`: camo patterns drawn on a canvas, used on soldiers, guns and Armory swatches
-- `public/armory.js`: the Armory screen (and the coin shop's looks when signed in)
+- `public/front.js`: the Operator and Gunsmith screens (and the coin shop's looks when signed in)
 - `public/armorypreview.js`: the Armory's 3D preview: the soldier, the gun, or the soldier holding it, depending on the tab
 - `public/economy.js`: spin table, cooldown, coin packs, buy rules (pure logic, shared by server and client, tested)
 - `public/boards.js`: the leaderboards and the scores they accept (shared by server and client)
@@ -160,7 +180,7 @@ Progress is saved in this browser's localStorage (key `spudbrawl-progress`). Wit
 
 ## Battle pass
 
-`public/pass.js` holds the whole season in one object: its name, dates, 50 tiers, 10 weeks of challenges and every reward. It touches no page, so `npm test` checks it. The screen is `public/passview.js`, the emblems and player cards are drawn in `public/emblems.js`, and the camo patterns in `public/patterns.js`.
+`public/pass.js` holds the whole season in one object: its name, dates, 50 tiers, 10 weeks of challenges and every reward. It touches no page, so `npm test` checks it. The screen is `public/passview.js`, the emblems and player cards are drawn in `public/emblems.js`, and the camo patterns in `public/patterns.js`. A worker paints pass swatches and prioritizes the selected 3D preview while the menu stays interactive.
 
 - XP earned in matches counts toward the pass, and each week adds 7 challenges worth 20,000 XP. A week stays open until the season ends.
 - Rewards only change looks: uniforms, gun camos, titles, emblems and player cards. They stay yours when the season ends, and anything you reached but did not claim is handed over at the start of the next one.
@@ -172,7 +192,7 @@ Progress is saved in this browser's localStorage (key `spudbrawl-progress`). Wit
 Off by default; [SETUP.md](SETUP.md) lists the steps and env vars that switch them on. Once on:
 
 - **Sign in** from the menu with your email (a magic link, no password). Your progress syncs to the cloud: on sign-in the save with more XP wins on both sides.
-- **Coins** buy named, coin-only looks in the Armory: Hazard and Toxic uniforms, Cherry, Carbon and Glacier camos (a bought camo fits every weapon). Friends see them online.
+- **Coins** buy named, coin-only looks in Operator and Gunsmith. Uniforms include Rip Tide, Hazard and Toxic. Weapon camos include Solar Flare, Cherry, Carbon and Glacier (a bought camo fits every weapon). Friends see them online.
 - **Daily spin**: one free spin every 24 hours for coins or a spin-only look (Golden Spud uniform, Lucky camo). Spins are never sold, and the odds are shown on the wheel.
 - **Get coins**: three coin packs through Stripe Checkout.
 
@@ -190,4 +210,4 @@ In Zombies, one player runs the zombies for the room (the lowest player id still
 
 ## Deploy
 
-Any host that runs a long-lived Node process with WebSockets works (Render, Railway, Fly). Build: `npm install`, start: `npm start`. It listens on `$PORT`. Accounts and payments read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and optionally `SITE_URL` (see [SETUP.md](SETUP.md)). `TRUST_PROXY=1` makes the per-address connection cap use the proxy's `x-forwarded-for`; it's on by default on Render and off elsewhere, so set it on any other host that runs behind a proxy (Railway, Fly), and leave it off with no proxy in front.
+Any host that runs a long-lived Node process with WebSockets works (Render, Railway, Fly). Build: `npm install`, start: `npm start`. It listens on `$PORT`. Accounts and payments read `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and a required `SITE_URL` for checkout (see [SETUP.md](SETUP.md)). `TRUST_PROXY=1` makes the per-address connection cap use the proxy's `x-forwarded-for`; it's on by default on Render and off elsewhere, so set it on any other host that runs behind a proxy (Railway, Fly), and leave it off with no proxy in front.

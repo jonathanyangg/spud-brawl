@@ -7,6 +7,24 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import WebSocket from 'ws';
 import Stripe from 'stripe';
+import { createCheckout, checkoutOrigin } from './checkout.js';
+import { Q, pixelRatio, setQuality, watchFrames } from './public/quality.js';
+
+{
+  setQuality('auto');
+  assert.ok(pixelRatio(1512, 982, 2) ** 2 * 1512 * 982 <= 1600001);
+  for (let i = 0; i < 120; i++) watchFrames(1 / 60);
+  assert.equal(Q.name, 'medium');
+  for (let i = 0; i < 40; i++) watchFrames(1 / 35);
+  assert.equal(Q.name, 'low');
+  for (let i = 0; i < 12; i++) watchFrames(1.1);
+  assert.equal(Q.name, 'performance');
+  setQuality('high');
+  for (let i = 0; i < 40; i++) watchFrames(0.1);
+  assert.equal(pixelRatio(1512, 982, 2), 2);
+  console.log('graphics budgets ok');
+}
+
 import * as P from './public/progress.js';
 import * as E from './public/economy.js';
 import * as Pass from './public/pass.js';
@@ -199,6 +217,19 @@ import { BUILDS, brGun, gunTitle, nextPart, packGun, partsOf, unpackGun } from '
   Object.assign(p, { uniform: 'firstlight', title: 't_front', emblem: 'e_wolf', card: 'k_dawn' }); p.camo.fill('cinder'); const plain = P.newProgress(); plain.xp = p.xp; assert.deepEqual(P.loadoutWeapons(p), P.loadoutWeapons(plain));
   // shop changes and saving leave them alone
   P.setOwned(p, []); assert.equal(p.uniform, 'firstlight'); assert.equal(p.camo[3], 'cinder'); assert.deepEqual(load(p), p, 'round trip');
+
+  // Store entitlements and pass rewards travel in separate lists. Removing one
+  // account's paid skins must leave claimed pass gear and the player card alone.
+  const mixed = load(p);
+  P.setOwned(mixed, ['tide', 'flare', 'firstlight', 'cinder']);
+  assert.deepEqual(mixed.owned, ['tide', 'flare']);
+  mixed.uniform = 'tide'; mixed.camo[1] = 'flare';
+  const restored = load(mixed);
+  assert.equal(restored.uniform, 'tide'); assert.equal(restored.camo[1], 'flare');
+  P.setOwned(restored, []);
+  assert.deepEqual([restored.uniform, restored.camo[1], restored.camo[2]], ['olive', 'factory', 'cinder']);
+  assert.deepEqual(restored.got, p.got);
+  assert.deepEqual([restored.title, restored.emblem, restored.card], ['t_front', 'e_wolf', 'k_dawn']);
 
   // counting challenges
   const c = P.newProgress(), kill = (w, x = {}, at = T) => P.award(c, 100, { kill: { w, head: false, streak: 1, medals: [], ...x }, game: x.game || 'ffa' }, at);
@@ -616,7 +647,7 @@ const call = async (port, method, path, { body, token, headers = {} } = {}) => {
 const WHSEC = 'whsec_test_secret', stripeLocal = new Stripe('sk_test_dummy');
 const signed = (event, secret = WHSEC) => { const payload = JSON.stringify(event); return { body: payload, headers: { 'stripe-signature': stripeLocal.webhooks.generateTestHeaderString({ payload, secret }), 'content-type': 'application/json' } }; };
 const paidEvent = (id, metadata, extra = {}) => ({ id: 'evt_' + id, type: 'checkout.session.completed',
-  data: { object: { id, object: 'checkout.session', payment_status: 'paid', amount_total: 99, currency: 'usd', metadata, ...extra } } });
+  data: { object: { id, object: 'checkout.session', mode: 'payment', livemode: false, client_reference_id: metadata.uid, payment_status: 'paid', amount_total: 99, currency: 'usd', metadata, ...extra } } });
 {
   const port = P0 + 7; await startServer(port, { STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: WHSEC });
   assert.equal((await call(port, 'GET', '/api/config')).json.payments, false, 'no coin packs without accounts');
@@ -635,7 +666,7 @@ const paidEvent = (id, metadata, extra = {}) => ({ id: 'evt_' + id, type: 'check
 // ---------- the whole API against a mock Supabase ----------
 const UA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', UB = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const USERS = { 'tok-a': { id: UA, email: 'a@example.com' }, 'tok-b': { id: UB, email: 'b@example.com' } };
-const db = new Map(), purchases = new Set(), otp = [], scores = new Map(); // scores: uid:board -> row
+const db = new Map(), purchases = new Map(), otp = [], scores = new Map(); // scores: uid:board -> row
 // Mirrors supabase/schema.sql: each rpc is one atomic step (JS is single-threaded, so it really is)
 const mock = createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), chunks = []; for await (const c of req) chunks.push(c);
@@ -653,6 +684,10 @@ const mock = createServer(async (req, res) => {
     return out(200, { access_token: 'tok-b', refresh_token: 'r-b2', expires_in: 3600 });
   }
   if (req.headers.apikey !== 'service-key' || req.headers.authorization !== 'Bearer service-key') return out(401, { message: 'service key required' });
+  if (u.pathname === '/rest/v1/purchases') {
+    const buy = purchases.get(u.searchParams.get('id').slice(3));
+    return out(200, buy && u.searchParams.get('user_id') === 'eq.' + buy.uid ? [{ coins: buy.add_coins }] : []);
+  }
   if (u.pathname === '/rest/v1/profiles') {
     const id = (u.searchParams.get('id') || '').replace('eq.', '');
     if (req.method === 'GET') return out(200, db.has(id) ? [db.get(id)] : []);
@@ -688,12 +723,12 @@ const mock = createServer(async (req, res) => {
   }
   if (u.pathname === '/rest/v1/rpc/credit_purchase') {
     if (purchases.has(body.session_id)) return out(200, false);
-    purchases.add(body.session_id); db.get(body.uid).coins += body.add_coins; return out(200, true);
+    purchases.set(body.session_id, body); db.get(body.uid).coins += body.add_coins; return out(200, true);
   }
   out(404, { message: 'no route' });
 });
 await new Promise(r => mock.listen(P0 + 6, r));
-const MOCK_ENV = { SUPABASE_URL: `http://localhost:${P0 + 6}/`, SUPABASE_ANON_KEY: 'anon-key', SUPABASE_SERVICE_ROLE_KEY: 'service-key',
+const MOCK_ENV = { SITE_URL: 'https://game.example', SUPABASE_URL: `http://localhost:${P0 + 6}/`, SUPABASE_ANON_KEY: 'anon-key', SUPABASE_SERVICE_ROLE_KEY: 'service-key',
   STRIPE_SECRET_KEY: 'sk_test_dummy', STRIPE_WEBHOOK_SECRET: WHSEC };
 const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }); // minimum run times x 0.01: Aim Trainer 0.55 s
 {
@@ -764,6 +799,17 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
   assert.equal((await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress: camoSave } })).json.progress.camo[0], 'cherry');
   assert.equal((await call(AP, 'POST', '/api/progress', { token: 'tok-b', body: { progress: camoSave } })).json.progress.camo[0], 'factory');
 
+  assert.equal(checkoutOrigin('http://game.example', false), null);
+  assert.equal(checkoutOrigin('http://localhost:3000', true), 'http://localhost:3000');
+  assert.equal(checkoutOrigin('https://game.example/login', true), null);
+  const fake = { checkout: { sessions: { create: (...args) => args } } };
+  const [order, options] = createCheckout(fake, MOCK_ENV.SITE_URL, USERS['tok-a'], E.packById('small'), UB);
+  assert.equal(order.success_url, 'https://game.example/?checkout=success&session_id={CHECKOUT_SESSION_ID}');
+  assert.equal(order.adaptive_pricing.enabled, false);
+  assert.equal(order.line_items[0].price_data.unit_amount, 99);
+  assert.deepEqual(order.metadata, { uid: UA, pack: 'small', coins: '500' });
+  assert.equal(options.idempotencyKey, 'coins-' + UA + '-small-' + UB);
+  assert.equal((await call(AP, 'POST', '/api/checkout', { token: 'tok-a', body: { pack: 'small' } })).status, 400);
   // checkout validates the pack before talking to Stripe
   assert.equal((await call(AP, 'POST', '/api/checkout', { token: 'tok-a', body: { pack: 'free' } })).status, 400);
 
@@ -779,6 +825,30 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
   r = await call(AP, 'POST', '/api/stripe/webhook', signed(paidEvent('cs_test_3', { uid: UA, coins: '99999' })));
   assert.equal(r.json.ignored, true, 'coins must match a pack'); assert.equal(db.get(UA).coins, 500);
   assert.equal((await call(AP, 'POST', '/api/stripe/webhook', signed(paidEvent('cs_test_4', { uid: UA, coins: '500' }), 'whsec_nope'))).status, 400);
+  const receipt = async (token, session) => call(AP, 'POST', '/api/receipt', { token, body: { session } });
+  assert.equal((await receipt(undefined, 'cs_test_1')).status, 401);
+  assert.equal((await receipt('tok-a', 'bad')).status, 400);
+  assert.deepEqual((await receipt('tok-b', 'cs_test_1')).json, { credited: false });
+  assert.deepEqual((await receipt('tok-a', 'cs_test_1')).json, { credited: true, added: 500, coins: 500 });
+  for (const extra of [{ amount_total: 1 }, { currency: 'eur' }, { client_reference_id: UB }, { livemode: true }, { mode: 'setup' }]) {
+    const event = paidEvent('cs_test_reject', order.metadata, extra);
+    assert.equal((await call(AP, 'POST', '/api/stripe/webhook', signed(event))).json.ignored, true);
+  }
+  assert.equal(db.get(UA).coins, 500);
+  const delayed = paidEvent('cs_test_delayed', order.metadata);
+  delayed.type = 'checkout.session.async_payment_succeeded';
+  assert.equal((await call(AP, 'POST', '/api/stripe/webhook', signed(delayed))).json.credited, true);
+  for (const item of ['tide', 'flare']) {
+    const purchase = await call(AP, 'POST', '/api/buy', { token: 'tok-a', body: { item } });
+    assert.ok(purchase.json.owned.includes(item));
+  }
+  assert.equal(db.get(UA).coins, 0);
+  for (const item of ['cinder', 'firstlight', 'pass-s1']) {
+    assert.equal((await call(AP, 'POST', '/api/buy', { token: 'tok-a', body: { item } })).status, 400, 'pass items are outside the coin shop');
+  }
+  const combined = { ...db.get(UA).progress, uniform: 'tide', camo: ['flare'], title: 't_ground' };
+  const saved = (await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress: combined } })).json.progress;
+  assert.deepEqual([saved.uniform, saved.camo[0], saved.title, saved.pass.ch['1a']], ['tide', 'flare', 't_ground', 25]);
   // leaderboards: anyone reads; only signed-in players post, possible scores only, from a run token, best kept, not too often
   const runOf = async (tok, board) => (await call(AP, 'POST', '/api/run', { token: tok, body: { board } })).json.run;
   const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -861,9 +931,28 @@ if (chromium) {
     await pg.click('[data-f="act"]'); assert.equal(await pg.evaluate(() => window.__spud.prog.title), 't_ground', 'the title goes on');
     await pg.keyboard.press('ArrowRight'); await pg.keyboard.press('ArrowRight'); assert.match(await pg.innerText('#pabout'), /Rattlecan/i, 'the arrow keys walk the tiers'); await pg.keyboard.press('Enter'); assert.equal(await pg.evaluate(() => window.__spud.prog.got.length), 1, 'a locked tier stays locked');
     await pg.keyboard.press('c'); assert.equal(await pg.locator('.chal').count(), 7, "the week's challenges"); await pg.keyboard.press('Escape'); assert.equal(await pg.isVisible('#trk'), true);
+    await pg.waitForFunction(() => {
+      const previews = [...document.querySelectorAll('#trk .pic.gu,#trk .pic.un')];
+      return previews.length === 16 && previews.every(e => getComputedStyle(e).backgroundImage.startsWith('url('));
+    });
+    const painted = await pg.evaluate(async () => {
+      const { lookTexture } = await import('/skins.js');
+      const tex = lookTexture('rattle');
+      return new Promise(resolve => {
+        const start = performance.now();
+        function check() {
+          if (tex.version > 1 || performance.now() - start > 15000) {
+            const data = tex.image.getContext('2d').getImageData(0, 0, 256, 256).data;
+            resolve(new Set(data).size > 12);
+          } else setTimeout(check, 50);
+        }
+        check();
+      });
+    });
+    assert.ok(painted, 'pass camo texture finishes painting');
     // another player's title and emblem: known ones only
-    const worn = await pg.evaluate(() => { const s = window.__spud, m = { v: 1, n: 'Pat', c: '#112233', m: 0, p: [0, 0, 0], a: 1 }; const f = x => { s.applyRemote('pppp1', { ...m, ...x }); return s.net.remotes.get('pppp1'); }; const out = [{}, { tt: 't_front', em: 'e_owl', cd: 'k_dawn', sk: 'reed', cm: 'cinder' }, { tt: '<b>', em: '__proto__', cd: ['k_dawn'], sk: 'cinder', cm: { a: 1 } }].map(x => { const r = f(x); return [r.worn.title, r.worn.emblem, r.worn.card, r.sk, r.cm]; }); s.applyRemote('pppp1', {}); return out; });
-    assert.deepEqual(worn, [[null, null, null, 'olive', 'factory'], ['t_front', 'e_owl', 'k_dawn', 'reed', 'cinder'], [null, null, null, 'olive', 'factory']]);
+    const worn = await pg.evaluate(() => { const s = window.__spud, m = { v: 1, n: 'Pat', c: '#112233', m: 0, p: [0, 0, 0], a: 1 }; const f = x => { s.applyRemote('pppp1', { ...m, ...x }); return s.net.remotes.get('pppp1'); }; const out = [{}, { tt: 't_front', em: 'e_owl', cd: 'k_dawn', sk: 'reed', cm: 'cinder' }, { tt: 't_ground', sk: 'tide', cm: 'flare' }, { tt: '<b>', em: '__proto__', cd: ['k_dawn'], sk: 'cinder', cm: { a: 1 } }].map(x => { const r = f(x); return [r.worn.title, r.worn.emblem, r.worn.card, r.sk, r.cm]; }); s.applyRemote('pppp1', {}); return out; });
+    assert.deepEqual(worn, [[null, null, null, 'olive', 'factory'], ['t_front', 'e_owl', 'k_dawn', 'reed', 'cinder'], ['t_ground', null, null, 'tide', 'flare'], [null, null, null, 'olive', 'factory']]);
     await pg.click('#me'); assert.equal(await pg.isVisible('#nameIn'), true); assert.equal(await pg.isHidden('#acct'), true, 'no account panel on the profile');
     await pg.click('#tab-play'); await pg.click('#playBtn'); await pg.waitForFunction(() => window.__spud.state !== 'menu');
     assert.deepEqual(pg.errors, [], 'no page errors');
@@ -940,6 +1029,11 @@ if (chromium) {
     assert.equal(await b.isVisible('#coinBtn'), true, 'coin packs shown with Stripe configured');
     await b.click('#coinBtn'); assert.equal(await b.locator('#coinPacks button').count(), 3); assert.equal(await b.isVisible('#coinTest'), true);
     await b.click('#coinDone');
+    await b.click('#tab-op'); await b.click('#ui [data-key="toxic"]');
+    await b.click('#armCoins');
+    assert.equal(await b.isVisible('#coinOv'), true);
+    await b.click('#coinDone'); await b.click('[data-f="b_no"]');
+    await b.click('#me');
 
     await b.click('#spinBtn'); await b.click('#spinGo');
     await b.waitForFunction(() => /won|already own/.test(document.getElementById('spinMsg').textContent));
@@ -960,6 +1054,12 @@ if (chromium) {
     await b.waitForTimeout(4500); // the batched cloud push
     assert.equal(db.get(UB).progress.uniform, 'hazard', 'equipped look saved to the cloud');
 
+    const confirmed = paidEvent('cs_test_browser', { uid: UB, pack: 'small', coins: '500' });
+    await call(AP, 'POST', '/api/stripe/webhook', signed(confirmed));
+    await b.goto(`http://localhost:${AP}/?checkout=success&session_id=cs_test_browser`);
+    await b.waitForFunction(() => document.querySelector('#coinMsg')?.textContent.includes('Added 500 coins'));
+    assert.equal(await b.evaluate(() => location.search), '');
+    await b.click('#coinDone');
     await b.click('#me'); await b.click('#acctOutBtn');
     await b.waitForSelector('#acctOut:not([hidden])');
     assert.equal(await b.evaluate(() => window.__spud.prog.uniform), 'olive', 'shop looks come off when signed out');

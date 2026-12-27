@@ -38,7 +38,7 @@ const foot = (keys, tip = '') => `<div id="ft">${keys.map(([a, b, c]) => `<butto
 const BACK = ['Esc', 'Back', 'Escape'];
 const row = (id, name, v = '', text = '', cls = '', more = '', dom = '') => `<button type="button" class="row ${cls}" data-f="${id}" ${dom}><span class="l"><span class="n">${name}</span>${v}</span>${text || more ? `<span class="x">${text}${more}</span>` : ''}</button>`;
 const val = v => `<span class="v">${v}</span>`, cyc = (id, v) => `<span class="v plain">${v}</span><span class="arr"><span data-d="-1" data-of="${id}">&#9666;</span><span class="v">${v}</span><span data-d="1" data-of="${id}">&#9656;</span></span>`;
-const chip = id => { const u = lookSwatch(id); return `<i class="chip ${u ? '' : 'plain'}" ${u ? `style="background-image:url(${u})"` : ''}></i>`; };
+const chip = id => { const u = lookSwatch(id); return `<i class="chip ${u ? '' : 'plain'}" ${u ? `style="background-image:${u}"` : ''}></i>`; };
 const lock = t => `<span class="v lockd">${ic('lock')}${t}</span>`;
 const turnHint = () => `<div class="turn"><button type="button" data-turn="-1" tabindex="-1" aria-label="Turn left">&#9666;</button><span>Drag to turn</span><button type="button" data-turn="1" tabindex="-1" aria-label="Turn right">&#9656;</button></div>`;
 
@@ -300,7 +300,7 @@ V.smith = {
   enter(id) {
     const g = G(), k = id.slice(2);
     if (id.startsWith('b_')) return buyEnter(id, k2 => { prog.camo[g] = k2; }, 'c_');
-    if (id.startsWith('c_')) { if (P.camoUnlocked(prog, g, k)) { prog.camo[g] = k; changed(); return draw(id); } if (price(k)) { pick = k; return open('buy', 'b_yes'); } return; }
+    if (id.startsWith('c_')) { if (P.camoUnlocked(prog, g, k)) { prog.camo[g] = k; changed(); return draw(id); } if (price(k)) { pick = k; return open('buy', buyAction(k)); } return; }
     if (id.startsWith('o_')) { if (k !== 'none' && !open_(k)) return; const s = sub, a = attOf(g); if (PERK[k]) prog.perks[PERK[k].slot] = k; else if (k === 'none') prog.att[g] = a.filter(x => ATT[x].slot !== s); else if (full(s)) { $('full').animate([{ opacity: 0.2 }, { opacity: 1 }], 300); $('full').scrollIntoView({ block: 'nearest' }); return; } else prog.att[g] = withPart(a, k); changed(); sub = null; stage({}); return draw(s); }
     open(id, 'o_' + (partOf(id) || 'none'));
   },
@@ -309,8 +309,17 @@ V.smith = {
 function smith(id) { if (prog.loadout[slot] === undefined) slot = 0; if (id && G() === 5) slot = Math.max(0, prog.loadout.findIndex(g => g !== 5)); camoTab = G() === 5; go('smith', G() === 5 ? undefined : id); }
 // buying a shop look: say what it costs, then ask
 let buyMsg = '';
-const buyBox = id => { const p = price(id), name = `${P.LOOKS[id].name} ${P.PREMIUM[id].kind}`, can = shop.coins >= p; return `<div class="pop buy"><h4>${name}</h4><p id="armMsg" aria-live="polite">${buyMsg || (can ? `You have ${shop.coins.toLocaleString()} coins.` : `It costs ${priceText(p)} and you have ${shop.coins.toLocaleString()}.`)}</p>${can ? row('b_yes', `Buy for ${p.toLocaleString()}`, '', '', '', '', 'id="armBuy"') : ''}${row('b_no', can ? 'Not now' : 'Close')}</div>`; };
+const buyAction = k => shop.coins >= price(k) ? 'b_yes' : shop.payments ? 'b_coins' : 'b_no';
+function buyBox(id) {
+  const p = price(id), can = shop.coins >= p;
+  const summary = can ? `Balance after purchase: ${(shop.coins - p).toLocaleString()} coins.`
+    : `You need ${priceText(p - shop.coins)} more. You can earn coins on the daily spin.`;
+  const action = can ? row('b_yes', `Buy for ${priceText(p)}`, '', '', '', '', 'id="armBuy"')
+    : shop.payments ? row('b_coins', 'Get coins', '', '', '', '', 'id="armCoins"') : '';
+  return `<div class="pop buy"><h4>${P.LOOKS[id].name} ${P.PREMIUM[id].kind}</h4><p id="armMsg" aria-live="polite">${esc(buyMsg || `${priceText(p)} · You have ${shop.coins.toLocaleString()} coins. ${summary}`)}</p>${action}${row('b_no', can ? 'Not now' : 'Close')}</div>`;
+}
 async function buyEnter(id, wear, back) {
+  if (id === 'b_coins') return shop.openCoins();
   const k = pick; if (id === 'b_no') { sub = pick = null; buyMsg = ''; return draw(back + k); }
   if (buyMsg === 'Buying…') return; buyMsg = 'Buying…'; draw('b_yes'); const r = await shop.buy(k); buyMsg = r.error || '';
   if (r.error) { if (sub === 'buy') draw('b_yes'); return; } wear(k); changed(); sub = pick = null; if (up) draw(back + k); say(`${P.LOOKS[k].name} ${P.PREMIUM[k].kind} bought and equipped`);
@@ -358,8 +367,8 @@ V.op = {
   html: () => head('Operator') + `<div class="col tight uni">${uniforms().map(id => { const ok = P.uniformUnlocked(prog, id); return `<button type="button" class="row ${ok ? '' : 'off'}" data-f="u_${id}" data-key="${id}" aria-pressed="${prog.uniform === id}"><span class="l">${chip(id)}<span class="n">${P.LOOKS[id].name}</span>${prog.uniform === id ? dot : ok ? '' : P.EVENT_LOOKS.some(e => e[0] === id) ? lock('Event') : lock(unlockOf(id))}</span></button>`; }).join('')}</div><div class="opi" id="opi"></div>${turnHint()}${sub === 'buy' ? buyBox(pick) : ''}` + foot([BACK, ['Enter', 'Wear', 'Enter'], [ARROWS, 'Turn']], 'Your uniform is what other players see'),
   get first() { return 'u_' + prog.uniform; },
   turn(id, d) { turn(-d * 2.2); return true; },
-  focus(id) { if (id.startsWith('b_')) return; const k = look = id.slice(2), ok = P.uniformUnlocked(prog, k); $('opi').innerHTML = `<h2>${P.LOOKS[k].name}</h2>${kv([['Unlock', unlockOf(k)], ['Status', prog.uniform === k ? '<em>Wearing</em>' : ok ? 'Ready to wear' : price(k) ? 'For sale' : 'Locked'], ['Matches', prog.matches], ['Won', prog.wins]])}`; },
-  enter(id) { const k = id.slice(2); if (id.startsWith('b_')) return buyEnter(id, u => { prog.uniform = u; }, 'u_'); if (P.uniformUnlocked(prog, k)) { prog.uniform = k; changed(); return draw(id); } if (price(k)) { pick = k; open('buy', 'b_yes'); } },
+  focus(id) { if (id.startsWith('b_')) return; const k = id.slice(2), ok = P.uniformUnlocked(prog, k); if (look !== k) { look = k; shots(); } $('opi').innerHTML = `<h2>${P.LOOKS[k].name}</h2>${kv([['Unlock', unlockOf(k)], ['Status', prog.uniform === k ? '<em>Wearing</em>' : ok ? 'Ready to wear' : price(k) ? 'For sale' : 'Locked'], ['Matches', prog.matches], ['Won', prog.wins]])}`; },
+  enter(id) { const k = id.slice(2); if (id.startsWith('b_')) return buyEnter(id, u => { prog.uniform = u; }, 'u_'); if (P.uniformUnlocked(prog, k)) { prog.uniform = k; changed(); return draw(id); } if (price(k)) { pick = k; open('buy', buyAction(k)); } },
 };
 
 // ---------- Battle Pass (passview.js) ----------
@@ -373,7 +382,7 @@ export const XHAIR = ['#ffffff', '#7dff6b', '#ffe45c', '#6ff3ff'];
 const SETS = {
   Controls: ['Mouse and aiming.', [['sens', 'Mouse sensitivity', 'How far the view turns for each movement of the mouse.', 1, [0.3, 2.5, 0.1, v => v.toFixed(1)]], ['adsSens', 'Aiming sensitivity', 'The same while you aim down sights.', 1, [0.3, 2, 0.1, v => v.toFixed(1)]]]],
   'Key bindings': ['Every key used in a match. Select one, then press the new key or mouse button.', []],
-  Graphics: ['How the match looks and how smoothly it runs.', [['quality', 'Quality', 'Shadows, textures and detail. Auto lowers it when the game runs slowly.', 'auto', [['auto', 'Auto'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], () => applyQuality()], ['fov', 'Field of view', 'A wide view shows more at the sides and makes targets smaller.', 75, [60, 100, 1, v => String(v)]]]],
+  Graphics: ['How the match looks and how smoothly it runs.', [['quality', 'Quality', 'Auto adapts to frame rate. Performance lowers 3D resolution and disables shadows. F3 shows FPS.', 'auto', [['auto', 'Auto'], ['performance', 'Performance'], ['low', 'Low'], ['medium', 'Medium'], ['high', 'High']], () => applyQuality()], ['fov', 'Field of view', 'A wide view shows more at the sides and makes targets smaller.', 75, [60, 100, 1, v => String(v)]]]],
   Audio: ['How loud the game is.', [['vol', 'Volume', 'Everything at once.', 1, [0, 1, 0.05, pct], () => setVolume(settings.vol)], ['music', 'Music', 'The soundtrack in the menus. Matches have none.', true, ONOFF, () => setMusicOn(settings.music)]]],
   Interface: ['What you see during a match.', [['mmTurn', 'Minimap', 'Turn the map so ahead is always up, or keep north up.', true, [[true, 'Turns with you'], [false, 'North up']]], ['compass', 'Compass', 'The heading strip along the top.', true, ONOFF], ['xhair', 'Crosshair colour', 'Pick what stands out most on the maps you play.', 0, [[0, 'White'], [1, 'Green'], [2, 'Yellow'], [3, 'Cyan']]]]],
   Licences: ['Who made the parts of the game we did not.', []],
@@ -474,7 +483,9 @@ const slide = e => { const r = qs(`[data-sl="${sliding}"]`)?.getBoundingClientRe
 
 // ---------- the 3D stage behind it ----------
 // your soldier on the main menu and Operator, everyone in the lobby
+let nextDraw = 0, lastDraw = 0;
 function shots(snap) {
+  nextDraw = 0;
   const own = { id: 'me', uniform: scr === 'op' && look ? look : prog.uniform, gun: prog.loadout[0], camo: prog.camo[prog.loadout[0]], color: '#4a5240', own: scr === 'op' };
   if (scr === 'lobby' || (state === 'lobby' && ['me', 'set'].includes(scr))) {
     if (!lobShot) lineUp();
@@ -487,6 +498,15 @@ function shots(snap) {
   else shot({ fov: 25.5, pos: [0, 1.5, 2.5], at: [0, 1.4, 0], ox: scr === 'play' && !sub ? 0.16 : scr === 'play' || scr === 'create' ? 0.36 : 0.5, oy: 0.02 }, snap);
 }
 export const frontUp = () => up;
+// Keep DOM input live while the menu is idle. Never throttle simulation or an active drag.
+export function menuFrame(t) {
+  const moving = Math.abs(ST.spin) > 0.01;
+  if (!moving && t < nextDraw) return 0;
+  const dt = Math.min(0.05, (t - lastDraw) / 1000);
+  lastDraw = t;
+  nextDraw = t + (calm && !moving ? 500 : 1000 / 30 - 1);
+  return Math.max(dt, 0.001);
+}
 // draws the stage, if this screen has one. The name plates follow the soldiers
 export function drawFront(renderer, dt) {
   if (scr === 'guns' || scr === 'smith') return; drawStage(renderer, dt); if (scr !== 'lobby') return;
@@ -518,7 +538,7 @@ export function initFront() {
   ui.addEventListener('pointerdown', e => { const s = e.target.closest('[data-sl]'); if (s) { sliding = s.dataset.sl; focus(sliding); slide(e); } }); addEventListener('pointermove', e => { if (sliding) slide(e); }); addEventListener('pointerup', () => { sliding = null; });
   // drag anywhere clear of the menus to turn your soldier
   let drag = null; const T = $('turner'); T.addEventListener('pointerdown', e => { drag = [e.clientX, e.timeStamp]; ST.spin = 0; T.setPointerCapture(e.pointerId); });
-  T.addEventListener('pointermove', e => { if (!drag) return; const d = (e.clientX - drag[0]) * 0.0095, dt = Math.max(1, e.timeStamp - drag[1]) / 1000; ST.yaw += d; ST.spin = calm ? 0 : clamp(d / dt, -7, 7); drag = [e.clientX, e.timeStamp]; });
+  T.addEventListener('pointermove', e => { if (!drag) return; const d = (e.clientX - drag[0]) * 0.0095, dt = Math.max(1, e.timeStamp - drag[1]) / 1000; nextDraw = 0; ST.yaw += d; ST.spin = calm ? 0 : clamp(d / dt, -7, 7); drag = [e.clientX, e.timeStamp]; });
   const end = e => { if (drag && e.timeStamp - drag[1] > 90) ST.spin = 0; drag = null; }; T.addEventListener('pointerup', end); T.addEventListener('pointercancel', end);
   addEventListener('resize', () => { if (!up) return; lineUp(); if (scr !== 'guns' && scr !== 'smith') shots(); if (scr === 'smith') place(); });
 }

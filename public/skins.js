@@ -8,7 +8,6 @@ const hash = s => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 214748364
 
 function draw(g, id, S) {
   const L = LOOKS[id], c = L.colors, r = rng(hash(id));
-  if (PATTERNS[L.pattern]) { const im = g.createImageData(S, S); paintPattern(L.pattern, c, S, im.data); g.putImageData(im, 0, 0); return; }
   g.fillStyle = c[0]; g.fillRect(0, 0, S, S);
   if (L.pattern === 'blotch') {
     for (let k = 1; k < c.length; k++) for (let i = 0; i < 12; i++) {
@@ -47,15 +46,78 @@ function draw(g, id, S) {
 }
 
 const texCache = new Map(), urlCache = new Map();
-function canvasFor(id, S) { const cv = document.createElement('canvas'); cv.width = cv.height = S; draw(cv.getContext('2d'), id, S); return cv; }
+// A full pass page asks for 16 noise patterns at once. Queue one worker job at
+// a time so a newly selected 3D preview can go ahead of the remaining thumbnails.
+const queue = [];
+let worker, active;
+function pump() {
+  if (active || !queue.length) return;
+  active = queue.shift();
+  if (worker === undefined) {
+    try {
+      worker = new Worker(new URL('./pattern-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = e => finish(e.data);
+      worker.onerror = e => {
+        e.preventDefault();
+        worker.terminate(); worker = null;
+        fallback();
+      };
+    } catch { worker = null; }
+  }
+  if (worker) worker.postMessage(active.spec);
+  else fallback();
+}
+function fallback() {
+  // A browser that blocks module workers can still show every reward.
+  setTimeout(() => {
+    const { pattern, colors, size } = active.spec;
+    finish(paintPattern(pattern, colors, size, new Uint8ClampedArray(size * size * 4)));
+  }, 0);
+}
+function finish(pixels) {
+  const { ctx, spec, ready } = active;
+  ctx.putImageData(new ImageData(pixels, spec.size, spec.size), 0, 0);
+  ready(ctx.canvas);
+  active = null;
+  pump();
+}
+function canvasFor(id, size, ready) {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = size;
+  const ctx = cv.getContext('2d'), { pattern, colors } = LOOKS[id];
+  if (!PATTERNS[pattern]) draw(ctx, id, size);
+  else {
+    ctx.fillStyle = colors[0]; ctx.fillRect(0, 0, size, size);
+    const job = { ctx, spec: { pattern, colors, size }, ready };
+    if (size === 256) queue.unshift(job); else queue.push(job);
+    pump();
+  }
+  return cv;
+}
 export function lookTexture(id) {
-  if (!texCache.has(id)) { const t = new THREE.CanvasTexture(canvasFor(id, PATTERNS[LOOKS[id].pattern] ? 256 : 128)); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; texCache.set(id, t); }
+  if (!texCache.has(id)) {
+    const cv = canvasFor(id, PATTERNS[LOOKS[id].pattern] ? 256 : 128, () => { t.needsUpdate = true; });
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    texCache.set(id, t);
+  }
   return texCache.get(id);
 }
+// CSS background-image value. The same variable updates every visible copy without
+// rebuilding the tier list or moving keyboard focus when the pixels arrive.
 export function lookSwatch(id) {
-  if (!urlCache.has(id)) urlCache.set(id, id === 'factory' ? '' : canvasFor(id, PATTERNS[LOOKS[id].pattern] ? 96 : 64).toDataURL());
+  if (id === 'factory') return '';
+  if (!urlCache.has(id)) {
+    const { pattern, colors } = LOOKS[id];
+    if (PATTERNS[pattern]) {
+      const key = '--swatch-' + id;
+      urlCache.set(id, `var(${key},linear-gradient(135deg,${colors.join(',')}))`);
+      canvasFor(id, 96, cv => document.documentElement.style.setProperty(key, `url(${cv.toDataURL()})`));
+    } else urlCache.set(id, `url(${canvasFor(id, 64).toDataURL()})`);
+  }
   return urlCache.get(id);
 }
+
 // Paint a material with a look; 'factory' (or an unknown id) restores its original color.
 export function applyLook(mat, id) {
   if (mat.userData.base === undefined) mat.userData.base = mat.color.getHex();

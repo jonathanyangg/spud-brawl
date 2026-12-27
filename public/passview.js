@@ -25,7 +25,7 @@ export function passScreen(F) {
   const doneIn = w => challenges().filter(c => c.week === w && (prog.pass.ch[c.id] || 0) >= c.need).length;
   const pic = id => {
     const k = kindOf(id); if (k === 'title') return `<span class="pic ti">${ITEMS[id].name}</span>`;
-    return k === 'emblem' ? `<span class="pic em" style="background-image:url('${emblemUrl(id)}')"></span>` : k === 'card' ? `<span class="pic cd" style="background-image:url('${cardUrl(id)}')"></span>` : `<span class="pic ${k === 'camo' ? 'gu' : 'un'}" style="background-image:url(${lookSwatch(id)})"></span>`;
+    return k === 'emblem' ? `<span class="pic em" style="background-image:url('${emblemUrl(id)}')"></span>` : k === 'card' ? `<span class="pic cd" style="background-image:url('${cardUrl(id)}')"></span>` : `<span class="pic ${k === 'camo' ? 'gu' : 'un'}" style="background-image:${lookSwatch(id)}"></span>`;
   };
   const tile = (n, li) => {
     const id = rewardAt(n), got = has(id), ready = n <= li.tier && !got, k = n <= li.tier ? 100 : n === li.tier + 1 ? 100 * li.into / li.need : 0;

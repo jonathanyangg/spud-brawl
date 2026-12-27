@@ -2,6 +2,7 @@
 // Nothing here trusts the client: the caller's Supabase token is checked on every call, rewards and prices are
 // decided here, and every write uses the service-role key through atomic Postgres functions (supabase/schema.sql).
 // With no env vars set, /api/config says so and every other route answers 503; the game runs as before.
+import { checkoutOrigin, createCheckout } from './checkout.js';
 import { randomBytes, randomInt } from 'node:crypto';
 import { loadProgress, mergeProgress, capGain, joinEarned } from './public/progress.js';
 import { pickSpin, spinState, SPIN_COOLDOWN_MS, COIN_PACKS, packById, buyCheck } from './public/economy.js';
@@ -15,11 +16,13 @@ export const accountsOn = !!(SB_URL && ANON && SERVICE);
 // stripe is only loaded when a key is set, so a server without one runs exactly the code it ran before
 const stripe = env.STRIPE_SECRET_KEY ? new (await import('stripe')).default(env.STRIPE_SECRET_KEY.trim()) : null;
 // selling coins needs somewhere to put them (accounts) and a way to hear about payments (webhook secret)
-export const paymentsOn = !!(stripe && WEBHOOK_SECRET && accountsOn);
+const testMode = /^(sk|rk)_test_/.test(env.STRIPE_SECRET_KEY?.trim() || '');
+const site = checkoutOrigin(env.SITE_URL, testMode);
+export const paymentsOn = !!(stripe && WEBHOOK_SECRET && accountsOn && site);
 if (SB_URL && ANON && !SERVICE) console.warn('SUPABASE_SERVICE_ROLE_KEY is missing: accounts stay off');
-if (paymentsOn && !env.SITE_URL) console.warn('SITE_URL is not set: Stripe return links use the Host header of each request. Set it to your public URL, like https://spud-brawl.onrender.com');
-if (stripe && !paymentsOn) console.warn('Stripe key set, but coin packs stay off until Supabase and STRIPE_WEBHOOK_SECRET are set too');
+if (stripe && !paymentsOn) console.warn('Stripe key set, but coin packs stay off until Supabase, STRIPE_WEBHOOK_SECRET and a valid SITE_URL are set');
 
+const SESSION = /^cs_(test|live)_[a-zA-Z0-9]{1,200}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_CONFIGURED = { error: 'Accounts are not configured on this server' };
 class HttpError extends Error { constructor(status, msg, extra) { super(msg); this.status = status; this.extra = extra; } }
@@ -168,28 +171,21 @@ const routes = {
   },
   'POST /api/checkout': async (req, user) => {
     if (!paymentsOn) throw new HttpError(503, 'Payments are not configured on this server');
-    const pack = packById((await readJson(req)).pack);
+    const body = await readJson(req), pack = packById(body.pack);
     if (!pack) throw new HttpError(400, 'Unknown coin pack');
-    await profile(user.id); // purchases reference the profile, so make sure it exists before taking money
-    const site = siteUrl(req);
-    const session = await stripe.checkout.sessions.create({
-      mode: 'payment',
-      line_items: [{ quantity: 1, price_data: { currency: 'usd', unit_amount: pack.cents, product_data: { name: `${pack.coins} Spud Brawl coins` } } }],
-      client_reference_id: user.id,
-      customer_email: user.email || undefined,
-      metadata: { uid: user.id, pack: pack.id, coins: String(pack.coins) }, // set here, signed by Stripe on the way back
-      success_url: `${site}/?checkout=success`,
-      cancel_url: `${site}/?checkout=cancel`,
-    });
+    if (typeof body.attempt !== 'string' || !UUID.test(body.attempt)) throw new HttpError(400, 'Invalid checkout attempt');
+    await profile(user.id);
+    const session = await createCheckout(stripe, site, user, pack, body.attempt);
     return { url: session.url };
   },
+  'POST /api/receipt': async (req, user) => {
+    const { session } = await readJson(req);
+    if (typeof session !== 'string' || !SESSION.test(session)) throw new HttpError(400, 'Invalid receipt');
+    const rows = await sb(`/rest/v1/purchases?select=coins&id=eq.${session}&user_id=eq.${user.id}`);
+    if (!rows.length) return { credited: false };
+    return { credited: true, added: rows[0].coins, coins: (await profile(user.id)).coins };
+  },
 };
-// SITE_URL pins the redirect host; otherwise use the host this request came in on (Render sets x-forwarded-proto)
-function siteUrl(req) {
-  if (env.SITE_URL) return env.SITE_URL.trim().replace(/\/+$/, '');
-  const proto = String(req.headers['x-forwarded-proto'] || 'http').split(',')[0].trim();
-  return `${proto === 'https' ? 'https' : 'http'}://${req.headers.host}`;
-}
 
 // Stripe calls this after payment. Raw body + signature check, then credit once per checkout session.
 async function webhook(req, res) {
@@ -203,7 +199,10 @@ async function webhook(req, res) {
   if (!paidEvent || s?.payment_status !== 'paid') return send(res, 200, { received: true, ignored: true });
   if (!accountsOn) return send(res, 503, NOT_CONFIGURED); // Stripe retries for days, so nothing is lost while this is fixed
   const uid = s.metadata?.uid, coins = Number(s.metadata?.coins);
-  if (!UUID.test(uid || '') || !COIN_PACKS.some(p => p.coins === coins)) {
+  const pack = packById(s.metadata?.pack);
+  if (!UUID.test(uid || '') || !pack || coins !== pack.coins || s.client_reference_id !== uid ||
+      s.object !== 'checkout.session' || s.mode !== 'payment' || !SESSION.test(s.id) ||
+      s.livemode !== !testMode || s.currency !== 'usd' || s.amount_total !== pack.cents) {
     console.error('webhook: session without our metadata', s.id); return send(res, 200, { received: true, ignored: true });
   }
   const credited = await rpc('credit_purchase', { session_id: s.id, uid, add_coins: coins, paid: s.amount_total ?? null, cur: s.currency ?? null });
@@ -218,7 +217,7 @@ export async function handleApi(req, res) {
       if (req.method !== 'GET') return send(res, 405, { error: 'Use GET' });
       if (!accountsOn) return send(res, 200, { accounts: false, payments: false, ...NOT_CONFIGURED });
       return send(res, 200, { accounts: true, supabaseUrl: SB_URL, supabaseAnonKey: ANON, payments: paymentsOn, packs: paymentsOn ? COIN_PACKS : [],
-        testMode: paymentsOn && env.STRIPE_SECRET_KEY.trim().startsWith('sk_test_') });
+        testMode: paymentsOn && testMode });
     }
     if (path === '/api/leaderboard') return await leaderboard(req, res, new URL(req.url, 'http://x'));
     if (path === '/api/stripe/webhook') return req.method === 'POST' ? await webhook(req, res) : send(res, 405, { error: 'Use POST' });
