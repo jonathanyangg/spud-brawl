@@ -107,15 +107,15 @@ const PART = {
   },
   holo(g, id) { // a big open window over a flat body, with a ring and dot in it
     const { top: t, opt: c } = M[id], W = t + 38;
-    g.dark.add(SAND, side([[c - 50, t], [c + 50, t], [c + 50, t + 11, 3], [c + 40, t + 15, 3], [c - 46, t + 15, 4], [c - 50, t + 10, 2]], 38, { b: 2, bs: 2 }));
+    g.dark.add(SAND, side([[c - 50, t], [c + 50, t], [c + 50, t + 11, 3], [c + 40, t + 15, 3], [c - 46, t + 15, 4], [c - 50, t + 10, 2]], 31, { b: 2, bs: 2 }));
     g.dark.add(SAND, cross([[-30, t + 12], [30, t + 12], [30, W + 17, 8], [22, W + 24, 5], [-22, W + 24, 5], [-30, W + 17, 8]], c - 4, c + 36, { b: 1.4, keep: true, holes: [[[-26.5, t + 16, 3], [26.5, t + 16, 3], [26.5, W + 15, 6], [20, W + 20.5, 4], [-20, W + 20.5, 4], [-26.5, W + 15, 6]]] }));
     g.glass.add(...[[c + 28, 0], [c + 2, 1]].map(([f, back]) => cross([[-26.8, t + 15.8, 3], [26.8, t + 15.8, 3], [26.8, W + 15.2, 6], [20.2, W + 20.8, 4], [-20.2, W + 20.8, 4], [-26.8, W + 15.2, 6]], f, f + 0.01, { b: 0, lo: !!back, hi: !back })));
     if (hi) {
       g.dark.add(SAND, both(side([[c - 22, t + 13], [c + 42, t + 13], [c + 34, W + 15, 8], [c + 2, W + 15, 8]], 2.6, { x: 31, b: 0.9, holes: [[[c + 2, t + 21, 2], [c + 27, t + 21, 2], [c + 24, W + 6, 3], [c + 10, W + 6, 3]]] })));
-      g.dark.add(POLY, xcyl(c + 43, t + 9, -19, 21, 8, 1.4), xcyl(c + 43, t + 9, 20, 25, 6.4, 1), box(c - 30, t + 15.4, 0, 26, 2, 26, 0.8), box(c + 4, t + 4, -23, 46, 8, 7, 1.6)); g.dark.add(WORN, box(c + 43, t + 9, 25, 9, 1.8, 1, 0.3), both(screw(c - 34, t + 7, 18.8, 3.4)));
-      g.dark.add(RUBBER, [-9, 9].map(x => box(c - 50.5, t + 6, x, 3, 6, 11, 1.2))); g.dark.add(BLACK, both(box(c - 4, t + 8, 19, 34, 1.6, 0.7, 0)), move(box(c + 4, t + 4, -27, 34, 5, 3, 0.8), { pitch: 5, f: c + 4, y: t + 4 }));
+      g.dark.add(POLY, xcyl(c + 43, t + 9, -19, 21, 8, 1.4), xcyl(c + 43, t + 9, 20, 25, 6.4, 1), box(c - 30, t + 15.4, 0, 26, 2, 21, 0.8), box(c + 4, t + 4, -19, 46, 8, 7, 1.6)); g.dark.add(WORN, box(c + 43, t + 9, 25, 9, 1.8, 1, 0.3), both(screw(c - 34, t + 7, 15.3, 3.4)));
+      g.dark.add(RUBBER, [-7.4, 7.4].map(x => box(c - 50.5, t + 6, x, 3, 6, 9.4, 1.2))); g.dark.add(BLACK, both(box(c - 4, t + 8, 15.6, 34, 1.6, 0.7, 0)), move(box(c + 4, t + 4, -23, 34, 5, 3, 0.8), { pitch: 5, f: c + 4, y: t + 4 }));
     }
-    return { sight: at(c + 2, W), relief: 0.13, reticle: { kind: 'ring', size: 0.0044 } };
+    return { sight: at(c + 2, W), relief: 0.15, reticle: { kind: 'ring', size: 0.0044 } };
   },
   x3(g, id) { // a short prism scope, thick through the middle
     const { top: t, opt } = M[id], c = opt + 4, W = t + 38, S = hi ? 24 : 8, b = c - 58;
