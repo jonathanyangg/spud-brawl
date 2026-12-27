@@ -175,7 +175,7 @@ const made = {
 };
 // a recording a little higher or lower each time, or null if it isn't loaded yet
 const rec = (name, v, o = {}) => play(name, { ...o, v, rate: (o.rate || 1) * (0.96 + Math.random() * 0.08) });
-const AIR = 0.4;
+const AIR = 0.4, SLIDE = { grass: 'slide-soft', sand: 'slide-soft', snow: 'slide-soft', gravel: 'slide-gravel' }; // stone, wood and metal: slide-hard
 let healing = null;
 // v: loudness, from distance and how fast they move; ground: what's underfoot (footing.js), grass if not given
 export const sfx = {
@@ -208,5 +208,6 @@ export const sfx = {
   glider: () => rec('glider', 0.35) || made.glider(),
   pad: () => rec('pad', 0.5) || made.pad(),
   toss: (pin = true) => { if (!rec('toss', 0.26, { at: pin ? 0.07 : 0 })) return made.toss(); if (pin) rec('pin', 0.22); },
-  slide: () => rec('slide', 0.42) || made.slide(),
+  // a slide by what's underfoot. Lasts as long as the slide does (MOVE.slideTime); returns what's playing, to stop(fade) if it's cut short
+  slide: (ground = 'grass') => rec(SLIDE[ground] || 'slide-hard', 0.36) || made.slide(),
 };

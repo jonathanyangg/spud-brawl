@@ -88,8 +88,11 @@ function pressCode(code) {
 
 // ---------- player update ----------
 let stepD = 0, airT = 0, wasGround = true; // footsteps
+let skid = null; // the sound of the slide I'm in
 export function updatePlayer(dt) {
   const p = player;
+  // cut short (a jump, standing up, death, a jump pad) or gone off an edge: the ground stops scraping
+  if (skid && (!p.alive || p.slide <= 0 || airT > 0.12)) { skid.stop(0.08); skid = null; }
   if (!p.alive) {
     const left = Math.ceil(p.respawnAt - now);
     $('deathCount').textContent = game === 'zombies' ? 'Back next wave' : oneLife() ? `Out \u00b7 ${brAlive().length} left` : 'Back in ' + Math.max(1, left);
@@ -142,7 +145,7 @@ export function updatePlayer(dt) {
       p.slideDir.copy(hv.lengthSq() > 0.01 ? hv.normalize() : wish);
       const v0 = Math.max(MOVE.slide, Math.hypot(p.vel.x, p.vel.z));
       p.vel.x = p.slideDir.x * v0; p.vel.z = p.slideDir.z * v0;
-      sfx.slide();
+      skid = sfx.slide(underfoot(p.pos));
     } else p.crouchOn = !p.crouchOn;
     crouchTap = false;
   }
@@ -153,7 +156,7 @@ export function updatePlayer(dt) {
   if (p.slide > 0) {
     p.slide -= dt;
     if (bound('jump') && p.onGround) { endSlide(p, false); p.vel.y = JUMP; p.onGround = false; }
-    else if (p.slide <= 0) endSlide(p, true);
+    else if (p.slide <= 0) { endSlide(p, true); skid = null; } // ran its course: let the sound finish
   }
   let target = p.slide > 0 || p.crouchOn ? 1 : 0;
   if (!target && p.crouch > 0.01 && !canStand(p)) target = 1; // no room to stand up

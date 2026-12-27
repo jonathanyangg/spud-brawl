@@ -1,9 +1,9 @@
 # Recorded sounds: everything but the guns
 
-Every source is CC0 (public domain); each page's licence was read on 2026-12-27. Files are `public/snd/<name>-<n>.v1.mp3`: mono, 44.1 kHz, 64-112 kbps, 97 files, about 1.1 MB.
+Every source is CC0 (public domain); each page's licence was read on 2026-12-27. Files are `public/snd/<name>-<n>.v1.mp3`: mono, 44.1 kHz, 64-112 kbps, 103 files, about 1.2 MB.
 All were cut to the first sound, faded out, and set to one loudness per group. `public/audio.js` sets how loud each one plays and shifts the pitch by up to 4% each time; `public/footing.js` works out what's underfoot from what the map's floors are made of. Until a recording has loaded, the old made sound plays.
 
-From BigSoundBank, all by Joseph Sardin, "CC0 (public domain): Free and royalty-free". From OpenGameArt, all CC0:
+From BigSoundBank, by Joseph Sardin unless noted, "CC0 (public domain): Free and royalty-free". From OpenGameArt, all CC0:
 
 - [100 CC0 SFX](https://opengameart.org/content/100-cc0-sfx), by rubberduck
 - [100 CC0 SFX #2](https://opengameart.org/content/100-cc0-sfx-2), by rubberduck
@@ -16,7 +16,6 @@ From BigSoundBank, all by Joseph Sardin, "CC0 (public domain): Free and royalty-
 - [Metal Impact Sounds](https://opengameart.org/content/metal-impact-sounds), by BMacZero
 - [Equipment Clicks II](https://opengameart.org/content/equipment-clicks-ii), by LFA
 - [Small metal clasp](https://opengameart.org/content/small-metal-clasp-open-close-switching), by sinny
-- [Scrapes](https://opengameart.org/content/scrapes), by AntumDeluge
 - [Thwack Sounds](https://opengameart.org/content/thwack-sounds), by AntumDeluge
 - [40 wet towel hits](https://opengameart.org/content/40-wet-towel-clubpoundhitattack-sounds), by qubodup
 
@@ -32,7 +31,10 @@ From BigSoundBank, all by Joseph Sardin, "CC0 (public domain): Free and royalty-
 | the boot landing in all of these | [Jumping on Grass #1](https://bigsoundbank.com/jumping-on-grass-1-s1839.html), [Jumping on grass #2](https://bigsoundbank.com/jumping-on-grass-2-s1840.html), [Jumping on dirt road #1](https://bigsoundbank.com/jumping-on-dirt-road-1-s1837.html), [Jumping on dirt road #2](https://bigsoundbank.com/jumping-on-dirt-road-2-s1838.html), [Jumping on concrete #1](https://bigsoundbank.com/jumping-on-concrete-1-s1835.html), [Jumping on Concrete #2](https://bigsoundbank.com/jumping-on-concrete-2-s1836.html) |  | the moment the feet hit, low-passed at 0.9-1.2 kHz |
 | gear 1-4 | [Synthetic Coat Rubbed](https://bigsoundbank.com/synthetic-coat-rubbed-s1104.html), [Climbing carabiner #2](https://bigsoundbank.com/climbing-carabiner-2-s1238.html) | Equipment Clicks II | cloth rubbed by hand with a quiet buckle; under a sprint |
 | land 1-4 | [Jumping on dirt road #1](https://bigsoundbank.com/jumping-on-dirt-road-1-s1837.html), [Jumping on dirt road #2](https://bigsoundbank.com/jumping-on-dirt-road-2-s1838.html), [Jumping on grass #2](https://bigsoundbank.com/jumping-on-grass-2-s1840.html), [Jumping on Concrete #2](https://bigsoundbank.com/jumping-on-concrete-2-s1836.html), [Canvas bag on floor](https://bigsoundbank.com/canvas-bag-on-floor-s0576.html), [Synthetic Coat Rubbed](https://bigsoundbank.com/synthetic-coat-rubbed-s1104.html) | Equipment Clicks II | a jump landing, a thrown canvas bag (slowed 15%) and cloth |
-| slide 1-3 | [Footsteps on Gravels #3](https://bigsoundbank.com/footsteps-on-gravels-3-s3202.html), [Synthetic Coat Rubbed](https://bigsoundbank.com/synthetic-coat-rubbed-s1104.html) | Scrapes | a scrape along a cinder block, gravel, cloth |
+| slide-soft 1-3 (grass, sand, snow) | [Steps in the long grass](https://bigsoundbank.com/steps-in-the-long-grass-s0855.html), [Steps in the grass, quick](https://bigsoundbank.com/steps-in-the-grass-quick-s1254.html), [Brushing a horse #1](https://bigsoundbank.com/brushing-a-horse-1-s1857.html) |  | legs pushing through long grass and a dry brushing sound slowed to 62%, with a swish or two over them |
+| slide-hard 1-3 (stone, wood, metal) | [Straw broom](https://bigsoundbank.com/straw-broom-s0163.html) (by DavidGreck), [Broom](https://bigsoundbank.com/broom-s0024.html), [Brushing a horse #1](https://bigsoundbank.com/brushing-a-horse-1-s1857.html), [Fast Steps on Concrete](https://bigsoundbank.com/fast-steps-on-concrete-s1318.html) |  | brooms on a floor slowed to 55-72%, so they drag like boots and trousers, and two quiet boot scuffs |
+| slide-gravel 1-3 | [Footsteps on Gravels #4](https://bigsoundbank.com/footsteps-on-gravels-4-s3216.html), [Footsteps on Gravels #3](https://bigsoundbank.com/footsteps-on-gravels-3-s3202.html) |  | steps on a stony path run together, three layers deep |
+| the body in all of these slides | [Canvas bag on floor](https://bigsoundbank.com/canvas-bag-on-floor-s0576.html), [Body Fall #1](https://bigsoundbank.com/body-fall-1-s2452.html), [Body Fall #2](https://bigsoundbank.com/body-fall-2-s2453.html), [Body fall #4](https://bigsoundbank.com/body-fall-4-s2455.html), [Synthetic Coat Rubbed](https://bigsoundbank.com/synthetic-coat-rubbed-s1104.html), and the boot landing above | Equipment Clicks II | a heel, then the hip and pack coming down 0.05-0.07 s later (the bag slowed 20%), cloth, a quiet buckle. The drag gets quieter and duller as the slide slows, and is over in 0.75 s like the slide; the game fades it out if you jump, stand up or die first |
 | crash 1-2 | [Canvas bag on floor](https://bigsoundbank.com/canvas-bag-on-floor-s0576.html) | 100 CC0 metal and wood SFX, 100 CC0 SFX, 75 CC0 breaking / falling / hit SFX | metal slams and the bag, slowed to 60% |
 | boom 1-3 | [Explosion #2](https://bigsoundbank.com/explosion-2-s1808.html), [Fall of Stone](https://bigsoundbank.com/fall-of-stone-s1022.html) | Chunky Explosion, 25 CC0 bang / firework SFX, 75 CC0 breaking / falling / hit SFX | a gas cannon at 10 m (slowed: the low end), a firework crack, a rolling explosion, falling stones from 0.45 s; rounded off with a soft clip |
 | boom-far 1-3 | [Explosion far Away #1](https://bigsoundbank.com/explosion-far-away-s1023.html) | Muffled Distant Explosion, Chunky Explosion, 100 CC0 SFX #2 | all low-passed at 480-900 Hz, with thunder after it |

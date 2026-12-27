@@ -4,7 +4,7 @@ import { audioOut } from './audio.js';
 // name: how many takes there are (snd/<name>-1.v1.mp3, -2 ...). A random take plays each time, never the same twice running
 export const TAKES = {
   // foley: docs/sounds-foley.md
-  'step-grass': 6, 'step-stone': 6, 'step-wood': 6, 'step-metal': 6, 'step-sand': 6, 'step-snow': 6, 'step-gravel': 6, gear: 4, land: 4, slide: 3, crash: 2,
+  'step-grass': 6, 'step-stone': 6, 'step-wood': 6, 'step-metal': 6, 'step-sand': 6, 'step-snow': 6, 'step-gravel': 6, gear: 4, land: 4, 'slide-soft': 3, 'slide-hard': 3, 'slide-gravel': 3, crash: 2,
   boom: 3, 'boom-far': 3, stun: 2, flash: 2, ring: 1, 'ui-hit': 3, 'ui-head': 3, 'ui-kill': 2, hurt: 3, ping: 1, 'ping-enemy': 1,
   chest: 2, pick: 3, heal: 2, bandage: 1, medkit: 1, pin: 2, toss: 2, glider: 1, pad: 1, wind: 1, blimp: 1, 'blimp-jump': 1,
   // guns: the shot up close, its open-air tail, the same shot from far off, through a suppressor
