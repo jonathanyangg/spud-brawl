@@ -3,8 +3,9 @@
 // world. The arms are the soldier model's sleeves and gloves (soldier.js makeArms); the guns are guns.js at full detail.
 // Nothing is a recorded animation: each frame says where the gun is and where each hand should be, and the arms reach.
 import * as THREE from 'three';
-import { gunModel } from './guns.js';
-import { GRIPS } from './grips.js';
+import { ATTACH, attachFits } from './attachments.js';
+import { gunBuild } from './guns.js';
+import { FORE, GRIPS } from './grips.js';
 import { makeArms } from './soldier.js';
 import { applyLook } from './skins.js';
 
@@ -14,39 +15,54 @@ const eul = new THREE.Euler(), quat = (x, y, z) => new THREE.Quaternion().setFro
 export const SMG = 0, SHOTGUN = 1, SNIPER = 2, AR = 3, RPG = 4, KNIFE = 5;
 
 export const vm = { root: new THREE.Group(), kick: 0, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, bob: 0, ads: 0, spr: 0, id: -1 };
-// where the firing hand is when not aiming, and how far the eye is behind the sight when aiming
+// where the firing hand is when not aiming, and how far the eye is behind the sight when aiming (another optic may say otherwise)
 const HIP = [[0.105, -0.165, -0.3], [0.11, -0.15, -0.3], [0.115, -0.165, -0.31], [0.11, -0.17, -0.31], [0.17, -0.17, -0.3], [0.15, -0.16, -0.36]], RELIEF = [0.17, 0.13, 0.1, 0.17, 0.15, 0];
 
 // ---------- the guns ----------
 const darkM = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.42 });
 const glassM = new THREE.MeshStandardMaterial({ color: 0x9fb4c4, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.14, depthWrite: false });
-const beamM = new THREE.MeshBasicMaterial({ color: 0xff2020, transparent: true, opacity: 0.35, depthWrite: false });
+const beams = {}, beamM = c => beams[c] ||= new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.35, depthWrite: false }), beamG = new THREE.BoxGeometry(0.0016, 0.0016, 4);
 const guns = []; let dress = null;
+// a gun is one set of meshes; its shape is made again only when its attachments change
 function buildGun(id) {
-  const G = gunModel(id, 1), g = new THREE.Group(), camoM = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.25, roughness: 0.5 });
-  const mesh = (geo, mat, to = g) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; to.add(m); return m; };
-  mesh(G.camo, camoM); mesh(G.dark, darkM); if (G.glass) mesh(G.glass, glassM).renderOrder = 2;
-  const mag = new THREE.Group(), pump = new THREE.Group(), att = {}; g.add(mag, pump);
-  if (G.mag) mesh(G.mag, darkM, mag); if (G.pump) mesh(G.pump, darkM, pump);
-  for (const k of ['ext', 'sup', 'laser', 'fast']) {
-    const P = G.parts[k]; if (!P) continue;
-    att[k] = new THREE.Group(); (G.mag && (k === 'ext' || k === 'fast') ? mag : g).add(att[k]); // a longer or taped magazine moves with the magazine
-    if (P.isBufferGeometry) mesh(P, darkM, att[k]); else { if (P.camo) mesh(P.camo, camoM, att[k]); if (P.dark) mesh(P.dark, darkM, att[k]); if (P.glass) mesh(P.glass, glassM, att[k]); }
-    if (k === 'laser') { const b = mesh(new THREE.BoxGeometry(0.0016, 0.0016, 4), beamM, att[k]), c = new THREE.Box3().setFromObject(att[k].children[0]); b.position.set((c.min.x + c.max.x) / 2, (c.min.y + c.max.y) / 2, c.min.z - 2.002); b.userData.worn = true; }
-  }
-  if (G.reticle?.kind === 'dot') { const d = mesh(new THREE.CircleGeometry(G.reticle.size / 2 * 1.15, 16), new THREE.MeshBasicMaterial({ color: id === AR ? 0x3dff7a : 0xff3030, toneMapped: false, depthTest: false, transparent: true })); d.position.copy(G.sight); d.renderOrder = 3; d.userData.worn = true; }
-  g.userData = { G, att, mag, pump, camoM, magAt: G.mag ? new THREE.Box3().setFromBufferAttribute(G.mag.attributes.position).getCenter(V()) : null, muzzle: G.muzzle };
-  g.visible = false; vm.root.add(g); if (dress) dressGun(g, id); return g;
+  const g = new THREE.Group(), camoM = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.25, roughness: 0.5 }), mag = new THREE.Group(), pump = new THREE.Group(), m = {}; g.add(mag, pump);
+  for (const [k, mat, to] of [['camo', camoM, g], ['dark', darkM, g], ['glass', glassM, g], ['mag', darkM, mag], ['pump', darkM, pump]]) { m[k] = new THREE.Mesh(undefined, mat); m[k].frustumCulled = false; to.add(m[k]); }
+  m.glass.renderOrder = 2; m.beam = new THREE.Mesh(beamG, beamM(0xff2020)); m.beam.frustumCulled = false; g.add(m.beam);
+  g.userData = { m, mag, pump, camoM, key: null, sight: null }; g.visible = false; vm.root.add(g); dressGun(g, id); return g;
 }
 export const vmGun = i => guns[i] ||= buildGun(i); // built the first time it's needed
 function dressGun(g, i) {
-  const u = g.userData; applyLook(u.camoM, dress.camo[i]);
-  for (const k in u.att) u.att[k].visible = dress.fitted(i, k);
-  u.muzzle = u.att.sup?.visible ? u.G.supMuzzle : u.G.muzzle;
+  const u = g.userData, m = u.m, ids = dress ? Object.keys(ATTACH).filter(k => attachFits(k, i) && dress.fitted(i, k)) : [], key = ids.join(); if (dress) applyLook(u.camoM, dress.camo[i]);
+  if (i === SHOTGUN && g.visible) shellM.color.setHex(ids.includes('hv') ? 0x15171a : 0x8a1c14);
+  if (key === u.key) return; u.key = key; u.hv = ids.includes('hv');
+  const G = gunBuild(i, 1, ids), old = u.G; u.G = G;
+  for (const k of ['camo', 'dark', 'glass', 'mag', 'pump']) { m[k].visible = !!G[k]; if (G[k]) m[k].geometry = G[k]; } old?.dispose();
+  m.beam.visible = !!G.beam; if (G.beam) { m.beam.material = beamM(G.beam.color); m.beam.position.copy(G.beam.at); m.beam.position.z -= 2.002; }
+  if (u.sight) g.remove(u.sight.root); u.sight = sightFor(G, i); if (u.sight) { u.sight.root.position.copy(G.sight); g.add(u.sight.root); }
+  u.muzzle = G.muzzle; u.magAt = G.mag ? new THREE.Box3().setFromBufferAttribute(gunBuild(i, 1).mag?.attributes.position || G.mag.attributes.position).getCenter(V()) : null;
 }
 // camo and uniform ids from progress.js LOOKS; fitted(i, k): is attachment k on weapon i
 export function dressGuns(camo, uniform, fitted) { dress = { camo, uniform, fitted }; guns.forEach(dressGun); applyLook(sleeveM, uniform); arms?.look(sleeveM); }
-export function showGun(id) { vm.id = id; vmGun(id); guns.forEach((g, i) => { if (g.parent === vm.root) g.visible = i === id; }); }
+export function showGun(id) { vm.id = id; if (id === SHOTGUN) shellM.color.setHex(vmGun(id).userData.hv ? 0x15171a : 0x8a1c14); vmGun(id); guns.forEach((g, i) => { if (g.parent === vm.root) g.visible = i === id; }); }
+
+// ---------- what you see in a sight ----------
+const flat = (geo, color, o = 1) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, toneMapped: false, depthTest: false, transparent: true, opacity: o })); m.renderOrder = 3; return m; };
+const bars = list => { const p = [], add = (...q) => { for (const [x, y] of q) p.push(x / 1000, y / 1000, 0); }; for (const [x, y, w, h] of list) add([x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); return g; }; // millimetres: [x, y, width, height]
+let shade = null; // the dark edge you get round the picture in a scope
+function shadeTex() { if (shade) return shade; const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d'), r = c.createRadialGradient(128, 128, 88, 128, 128, 127); r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(0.55, 'rgba(0,0,0,.16)'); r.addColorStop(0.85, 'rgba(0,0,0,.72)'); r.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = r; c.fillRect(0, 0, 256, 256); return (shade = new THREE.CanvasTexture(cv)); }
+// the reticle of an optic, centred on the point that sits on the crosshair. aim(k): k from 0, held low, to 1, aimed
+function sightFor(G, id) {
+  const r = G.reticle, root = new THREE.Group(); if (!r) return null;
+  if (r.kind === 'dot') { root.add(flat(new THREE.CircleGeometry(r.size / 2 * 1.15, 16), id === AR ? 0x3dff7a : 0xff3030)); return { root }; }
+  if (r.kind === 'ring') { const R = r.size / 2, red = 0xff3a26; root.add(flat(new THREE.CircleGeometry(0.00033, 16), red), flat(new THREE.RingGeometry(R - 0.00013, R + 0.00013, 48), red, 0.95), flat(bars([0, 1, 2, 3].map(i => i % 2 ? [0, (i - 2) * 2.75, 0.24, 0.9] : [(i - 1) * 2.75, 0, 0.9, 0.24])), red, 0.95)); return { root }; }
+  if (r.kind !== 'x3') return null;
+  // a scope: a disc in the eyepiece keeps the gun behind it from being drawn, so all you see in it is the world, zoomed
+  const q = G.scope.r, hole = new THREE.Mesh(new THREE.CircleGeometry(q, 40), new THREE.MeshBasicMaterial({ colorWrite: false })); hole.renderOrder = -10; hole.position.z = -0.001;
+  const dim = flat(new THREE.CircleGeometry(q, 40), 0x05080c), edge = flat(new THREE.CircleGeometry(q, 40), 0xffffff); edge.material.map = shadeTex(); dim.renderOrder = 4; dim.position.z = edge.position.z = -0.001;
+  const ink = flat(bars([[-11, 0, 9, 0.42], [11, 0, 9, 0.42], [0, -12, 0.42, 7], [-4, 0, 5, 0.11], [4, 0, 5, 0.11], [0, -5, 0.11, 7], [0, -3, 1.9, 0.11], [0, -4.6, 1.5, 0.11], [0, -6.2, 1.1, 0.11], [-3, 0, 0.11, 0.7], [3, 0, 0.11, 0.7], [-5, 0, 0.11, 0.7], [5, 0, 0.11, 0.7]]), 0x050505);
+  const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.0008, -0.0011); s.lineTo(0.00052, -0.0011); s.lineTo(0, -0.00039); s.lineTo(-0.00052, -0.0011); s.lineTo(-0.0008, -0.0011); const tip = flat(new THREE.ShapeGeometry(s), 0xff2a1c);
+  root.add(hole, edge, ink, tip, dim); return { root, aim: k => { const on = k > 0.5; for (const m of root.children) m.visible = on; dim.material.opacity = 1 - span(k, 0.5, 0.92); } };
+}
 
 // ---------- the arms ----------
 const sleeveM = new THREE.MeshLambertMaterial({ color: 0x55593f }); // never drawn: holds the uniform's colour and pattern
@@ -84,8 +100,8 @@ const healVM = { root: new THREE.Group(), roll: new THREE.Group(), medkit: new T
   healVM.lid.position.set(0, 0.04, -0.08); healVM.medkit.add(healVM.lid); bx(healVM.lid, white, 0.24, 0.022, 0.16, 0, 0.011, 0.08); bx(healVM.lid, green, 0.09, 0.004, 0.028, 0, 0.0235, 0.08); bx(healVM.lid, green, 0.028, 0.004, 0.09, 0, 0.0235, 0.08);
   healVM.root.add(healVM.wrap, healVM.roll, healVM.strip, healVM.medkit); healVM.root.visible = false;
 }
-const shell = new THREE.Group(); // the shotgun shell in your fingers
-{ const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.045, 14), new THREE.MeshStandardMaterial({ color: 0x8a1c14, roughness: 0.55 })), b = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.014, 14), new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 })); b.position.y = -0.028; shell.add(c, b); shell.rotation.x = -Math.PI / 2; shell.visible = false; vm.root.add(shell); }
+const shellM = new THREE.MeshStandardMaterial({ color: 0x8a1c14, roughness: 0.55 }), shell = new THREE.Group(); // the shotgun shell in your fingers
+{ const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.045, 14), shellM), b = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.014, 14), new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 })); b.position.y = -0.028; shell.add(c, b); shell.rotation.x = -Math.PI / 2; shell.visible = false; vm.root.add(shell); }
 
 // ---------- each frame ----------
 // a hand: p the middle of the palm, f where the fingers point, n which way the palm faces, all in the gun's space
@@ -95,7 +111,7 @@ const blend = (a, b, k) => hand(a.p.clone().lerp(b.p, k), a.f.clone().normalize(
 function along(keys, t) { for (let i = 0; i + 1 < keys.length; i++) if (t <= keys[i + 1][0]) return blend(keys[i][1], keys[i + 1][1], span(t, keys[i][0], keys[i + 1][0])); return keys.at(-1)[1]; }
 
 // how each hand rests on each gun: fitted to the gun's own surface (tools/fitgrips.mjs)
-const HOLD = GRIPS.map(g => { const h = k => hand(V(...g[k].p), V(...g[k].f), V(...g[k].n), g[k].a); return { R: h('R'), L: h('L') }; }), at = h => hand(h.p.clone(), h.f.clone(), h.n.clone(), h.fingers);
+const fit = q => q && hand(V(...q.p), V(...q.f), V(...q.n), q.a), HOLD = GRIPS.map(g => ({ R: fit(g.R), L: fit(g.L) })), FOREHOLD = Object.fromEntries(Object.entries(FORE).map(([k, l]) => [k, l.map(fit)])), at = h => hand(h.p.clone(), h.f.clone(), h.n.clone(), h.fingers);
 const shift = (h, x, y, z, fingers = h.fingers) => ({ ...h, p: h.p.clone().add(V(x, y, z)), fingers });
 
 // s: { dt, now, id, speed (0..1+ of a run), aiming, sprint, reload (0..1, 0 when not), shot (seconds since you fired),
@@ -107,9 +123,9 @@ export function poseVM(s) {
   vm.swayX *= Math.pow(0.002, dt); vm.swayY *= Math.pow(0.002, dt);
   vm.ads += ((s.aiming && !knife ? 1 : 0) - vm.ads) * Math.min(1, dt * 14); vm.spr += ((s.sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
   const sp = s.speed, a = smooth(clamp(vm.ads, 0, 1)), hip = 1 - a, k = s.reload, rl = k > 0 ? Math.min(span(k, 0, 0.12), 1 - span(k, 0.86, 1)) : 0, spr = vm.spr * (1 - rl), kick = vm.kick * (1 - 0.6 * a);
-  const breath = Math.sin(s.now * 1.6) * 0.0016 * (1 - 0.8 * a), sw = vm.switchT * 0.8;
+  const breath = Math.sin(s.now * 1.6) * 0.0016 * (1 - (G.relief ? 1 : 0.8) * a), sw = vm.switchT * 0.8;
   // the gun
-  const H = HIP[s.id], p = vm.root.position.set(H[0], H[1], H[2]).lerp(V(-G.sight.x, -G.sight.y, -RELIEF[s.id] - G.sight.z), a);
+  const H = HIP[s.id], p = vm.root.position.set(H[0], H[1], H[2]).lerp(V(-G.sight.x, -G.sight.y, -(G.relief ?? RELIEF[s.id]) - G.sight.z), a); u.sight?.aim?.(a);
   p.x += (vm.swayX * 0.8 + Math.sin(vm.bob) * 0.0085 * sp) * hip - spr * 0.05; p.y += (vm.swayY * 0.8 - Math.abs(Math.cos(vm.bob)) * 0.0085 * sp) * hip - sw - spr * 0.03 + breath; p.z += kick * 0.045;
   const slash = knife ? Math.sin(Math.PI * Math.sqrt(1 - clamp(vm.kick, 0, 1))) * (vm.kick > 0 ? 1 : 0) : 0;
   const r = knife ? quat(0.75 - slash * 0.95 - spr * 0.3, 0.42 + slash * 0.75, 0.12 + slash * 0.5) : quat(kick * 0.11 + sw * 1.2 + breath * 2 - vm.swayY * 0.6 * hip, -vm.swayX * 0.9 * hip + 0.02 * hip, -vm.swayX * 0.8 * hip);
@@ -118,14 +134,14 @@ export function poseVM(s) {
   vm.root.quaternion.copy(r); vm.root.updateMatrix();
 
   // the hands and the moving parts
-  let R = knife ? hand(V(0, 0, 0), V(0.05, -1, -0.12), V(-1, -0.05, 0), 'fist') : at(HOLD[s.id].R), L = knife ? null : at(HOLD[s.id].L);
+  let R = knife ? hand(V(0, 0, 0), V(0.05, -1, -0.12), V(-1, -0.05, 0), 'fist') : at(HOLD[s.id].R), L = knife ? null : at(FOREHOLD[G.hold]?.[s.id] || HOLD[s.id].L);
   u.mag.position.set(0, 0, 0); u.mag.visible = s.id !== RPG || s.ammo > 0 || k > 0.3; u.pump.position.set(0, 0, 0); u.pump.rotation.set(0, 0, 0); shell.visible = false;
   const t = s.shot;
   if (s.id === SHOTGUN) { const c = k ? (k > 0.84 ? Math.sin(Math.PI * clamp((k - 0.86) / 0.13, 0, 1)) : 0) : t > 0.16 && t < 0.62 ? Math.sin(Math.PI * (t - 0.16) / 0.46) : 0; u.pump.position.z = c * 0.085; L.p.z += c * 0.085; }
   else if ((s.id === SMG || s.id === AR) && t < 0.07 && !k) u.pump.position.z = Math.sin(Math.PI * t / 0.07) * (s.id === AR ? 0 : 0.03);
   if (k > 0 && L) {
     const rest = L;
-    if (s.id === SHOTGUN) { // one shell at a time, up from the belt and in through the bottom
+    if (s.id === SHOTGUN && !G.magHold) { // one shell at a time, up from the belt and in through the bottom
       const port = hand(V(-0.012, -0.022, -0.095), V(0.35, 0.45, -0.85), V(0.45, 0.85, 0.1), 'pinch'), n = 4, q = clamp((k - 0.1) / 0.72, 0, 1) * n, i = Math.min(n - 1, Math.floor(q)), f = q - i;
       const belt = shift(port, -0.1, -0.2, 0.1), push = shift(port, 0, 0.012, -0.03);
       L = k < 0.1 ? along([[0, rest], [0.1, belt]], k) : k < 0.82 ? along([[0, belt], [0.42, port], [0.62, push], [1, i === n - 1 ? shift(rest, 0, -0.03, 0.05) : belt]], f) : along([[0.82, shift(rest, 0, -0.03, 0.05)], [0.87, rest]], k);
@@ -135,10 +151,11 @@ export function poseVM(s) {
       const at = G.mag ? u.magAt : V(), hold = hand(V(at.x - 0.01, at.y - 0.05, at.z + 0.12), V(0.7, 0.2, -0.6), V(0.15, 1, 0), 'mag'), d = k < 0.34 ? null : V(0, -0.01, -0.13).lerp(V(-0.12, -0.42, -0.05), 1 - span(k, 0.34, 0.56)).multiplyScalar(1 - span(k, 0.6, 0.76));
       L = along([[0, rest], [0.3, shift(hold, -0.12, -0.42, -0.05)], [0.34, shift(hold, -0.12, -0.42, -0.05)]], k); if (d) { u.mag.position.copy(d); L = shift(hold, d.x, d.y, d.z); } if (k > 0.78) L = along([[0.78, hold], [0.96, rest]], k);
     } else { // out with the magazine, in with a new one, then the bolt
-      const m = u.magAt, grab = hand(V(m.x - 0.03, m.y - 0.035, m.z + 0.004), V(0.12, 0.12, -1), V(1, 0.05, 0.12), 'mag'), down = V(-0.09, -0.34, 0.12), low = V(0.004, -0.13, 0.012);
+      const m = u.magAt, D = G.magHold, grab = D ? hand(D.at.clone().add(V(-0.014, -0.014, 0.012)), V(0.2, -0.12, -1), V(0.72, 0.7, 0.05), 'mag') /* a drum is held from below */ : hand(V(m.x - 0.03, m.y - 0.035, m.z + 0.004), V(0.12, 0.12, -1), V(1, 0.05, 0.12), 'mag'), down = V(-0.09, -0.34, 0.12), low = V(0.004, -0.13, 0.012);
       const off = k < 0.17 ? V() : k < 0.32 ? low.clone().multiplyScalar(span(k, 0.17, 0.24)).lerp(down, span(k, 0.23, 0.32)) : k < 0.56 ? down.clone().lerp(low, span(k, 0.38, 0.5)) : low.clone().multiplyScalar(1 - span(k, 0.56, 0.62));
       u.mag.position.copy(off); L = k < 0.17 ? along([[0, rest], [0.12, grab]], k) : shift(grab, off.x, off.y + 0.012 * Math.sin(Math.PI * clamp((k - 0.62) / 0.05, 0, 1)), off.z);
-      if (s.id === SNIPER) { if (k > 0.66) L = along([[0.66, grab], [0.8, rest]], k); }
+      if (s.id === SHOTGUN) { if (k > 0.66) { L = along([[0.66, grab], [0.83, rest]], k); } }
+      else if (s.id === SNIPER) { if (k > 0.66) L = along([[0.66, grab], [0.8, rest]], k); }
       else if (k > 0.66) { const ch = s.id === AR ? hand(V(-0.052, 0.045, -0.05), V(0.25, 0.3, -0.95), V(1, 0.1, 0.2), 'guard') /* a slap on the bolt catch, on the left of the receiver */ : hand(V(-0.058, 0.066, -0.02), V(0.2, 0.25, -1), V(0.9, 0, -0.3), 'pinch'), z = (s.id === AR ? 0 : 0.055) * span(k, 0.77, 0.82) * (1 - span(k, 0.835, 0.85)); u.pump.position.z = z; L = along([[0.66, grab], [0.77, ch], [0.82, s.id === AR ? shift(ch, 0.014, 0, 0) : shift(ch, 0, 0, 0.055)], [0.85, s.id === AR ? shift(ch, -0.03, 0, 0) : shift(ch, -0.02, 0.01, 0.07)], [1, rest]], k); }
     }
   }
