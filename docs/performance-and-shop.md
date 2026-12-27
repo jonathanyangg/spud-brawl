@@ -16,6 +16,8 @@ I compared the original `next` client at `cfb29f2` with the revised client on th
 
 The revised client delivered 16.9× the frame rate in this short test. The original Auto controller discarded intervals above one second and stayed on High. The revised controller reached Performance. It shades fewer pixels, simplifies surfaces, lowers soldier detail at distance and disables dynamic shadows. This comparison includes those visual tradeoffs.
 
+A later release check on the revised client, after the island and movement changes, measured 8.52 FPS, 113.5 ms median and 132 ms p95 with all 24 movement samples, the same scene and resolution, and 59.0 idle callbacks/s. This was a separate run after the cloud environment restarted. The variation is one reason to avoid treating a short software-renderer test as a prediction for a Mac.
+
 The input measurement overlaps with frame time. It excludes device and display delay and cannot establish network round-trip latency. Empty pages measured 58–60 callbacks per second. A browser limited to 60 Hz can only show 10× as many distinct frames if the starting rate is at most 6 FPS. The M5's actual refresh rate and GPU performance still need a local measurement.
 
 To reproduce, see [the benchmark commands](../README.md#checking-frame-rate). On a Mac, keep the window size, power mode, browser zoom, game mode and bot count fixed. Compare F3 during play, after assets load. Use the same Chrome graphics acceleration setting for each measurement.
@@ -42,3 +44,35 @@ To reproduce, see [the benchmark commands](../README.md#checking-frame-rate). On
 | Keep real payments off until the service origin and credentials are configured | Prevent an unconfigured site from taking payments. | Use request headers to choose the payment return address. |
 
 See [the launch checklist](../SETUP.md) for account setup, webhook events, pricing, refunds, terms and test steps.
+
+## Island, movement and multiplayer decisions
+
+| Choice | Reason | Alternatives considered |
+| --- | --- | --- |
+| Add Alcatraz to Battle Royale, keeping Spud Island | Preserve existing matches and give 12 players a choice of pace. | Replace Spud Island or allow both islands in arena modes. |
+| Compress landmarks into a 148 m playable square | Keep drop windows, travel and storm circles compatible with existing rules. This is an original layout inspired by the real island. | Follow the real coastline to scale or reuse the 240 m footprint. |
+| Make the Cellhouse the center, with four climbs, two crossing tunnels, galleries and a roof opening | Players can contest height or rotate through ground-level cover. | One defended high perch or a single open prison hall. |
+| Use weathered plaster, teal steel, rust red, cool haze and warm sunlight | Distinguish landmarks in silhouette and by material. | Tropical colors or dark night lighting. |
+| Use fixed ferry, bridge and headlands, with a walkable perimeter | Keep boat simulation, swimming and extra physics out of the match. | Drivable boats, a swimmable coast or an invisible wall. |
+| Make the full-map drawing buffer match the square display | Keep markers and clicks aligned even if a browser initially reports a rectangular viewport. | Resize a rectangular canvas in CSS. |
+| Use a real Arctic soldier for the posed detail view and require loaded rigs for the aerial | Verify the same geometry used in play and make the scale clear. | Use a fixed capture delay or force every distant character to maximum detail. |
+| Keep weapon motion running under a scope | Avoid replaying the draw or recoil when lowering the scope. | Freeze movement while hidden or restart it on exit. |
+| Show seven callouts on the full map and a single location on the minimap | Let squads name a landing spot while leaving room for loot and player markers. | Constant world markers or unlabeled terrain. |
+| Let bots aim initial drops at uncovered loot | Avoid landing on a roof when the chest is several floors down. Indoor loot stays in play. | Pick by horizontal distance only or remove indoor chests.
+| Show the weapon model alone in narrow Gunsmith headers | Leave room for the profile. The coin counter remains available on other screens. | Shorten the model name or shrink the text.
+| Use a real in-engine view on the selection card | Players can recognize the same routes from the air. | Painted key art or an overhead schematic. |
+| Shorten the run of the upper Radio Hill stairs on Spud Island by 40 cm | Clear the landing at the lower rail while keeping both decks connected. | Move the rail or leave the approach obstructed. |
+| Give weapons maritime model names, including Skiff 9, Breaker 12 and Farallon | Give the armory its own identity. Class names stay in the inventory and Battle Royale loot. | Generic class names throughout or numeric identifiers. |
+| Buffer one tap during the existing 100 ms sprint exit | Respect a short click and preserve weapon timing. Pause and switching weapons cancel it. | Discard taps or allow immediate sprint fire. |
+| Drive footfalls, camera rise and weapon motion from distance | Keep them synchronized across frame rates. | Independent time-based bob or a fixed camera. |
+| Give each weapon a damped recoil return that pivots at the sight | Keep the sight aligned with the shot ray. | Linear recoil decay or a moving reticle. |
+| Carry guns across the chest during sprint, with less tilt for the launcher | Show the transition into firing at a glance. | Vertical carry or fully lowered muzzle. |
+| Blend landing compression, shoulder recoil and lateral weight into the existing rig | Keep model downloads and level-of-detail budgets unchanged. | Additional animation clips or a new character model. |
+| Reduce visual kick by 70% and suppress incidental movement in reduced motion | Preserve firing feedback and avoid sprint zoom. | Remove all feedback or leave full motion on. |
+| Keep ordered WebSockets with negotiated compact snapshots | Reuse the hit checks, support existing clients and cut repeated event traffic. | Continue full JSON or switch to WebTransport immediately. |
+| Batch movement for up to 8 ms on busier workers while sending events immediately | Reduce message processing under load. Moderate loads can see higher movement latency. | Send every pose immediately or use a fixed tick for all events. |
+| Disconnect slow consumers and jitter reconnects | Bound queued data and spread out retry bursts. | Let old poses queue indefinitely or synchronize retries. |
+| Assign whole rooms to optional workers on one host | Test process isolation without buying a fleet. Keep one process on the free service. | Thread every match, add FastAPI or start with a regional orchestration service. |
+| Keep link measurements in F3 | Show the difference between graphics cost and network delay without permanent HUD clutter. | Always show a ping badge or use server-only telemetry. |
+
+See [multiplayer results and limits](multiplayer.md) and [the regional hosting plan](hosting.md).

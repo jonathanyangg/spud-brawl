@@ -90,8 +90,9 @@ export function startOnline(code) {
       if (squadsOn()) toast('You are in squad <em></em>', String((player.team | 0) + 1), false);
       player.color = teamsOn() ? TEAM_COLORS[player.team] : myHat;
       setHost(host);
-      if (map !== currentMap) setMap(map);
-      if (changed || map !== currentMap || net.map !== settings.map) { resetBR(); respawn(player); refreshVM(); }
+      const mapChanged = map !== currentMap;
+      if (mapChanged) setMap(map);
+      if (changed || mapChanged) { resetBR(); respawn(player); refreshVM(); }
       scoresChanged(); updateScoreTop(); netSend(true);
       updateNetStatus();
     },

@@ -1,6 +1,5 @@
 // Maps: which ones there are, and loading one. Each map is built in its own file in ./maps/ from the pieces in kit.js.
-// Maps are 64 x 64 inside the perimeter wall, except Stackyard, which walls off a small square in the middle,
-// and Spud Island (the battle royale map), which is 160 x 160.
+// Most maps are 64 x 64 inside the perimeter wall. Battle Royale also has two larger islands.
 // HALF is how far from the center the playable ground reaches, for bots and spawns that pick random spots.
 import * as THREE from 'three';
 import { R } from './config.js';
@@ -14,13 +13,12 @@ import frost from './maps/frost.js';
 import stack from './maps/stack.js';
 import highrise from './maps/highrise.js';
 import island from './maps/island.js';
+import rock from './maps/rock.js';
+import { MAPS } from './maps.js';
+export { BR_ONLY, MAPS, mapFor } from './maps.js';
 export { boxes, SPAWNS, STAIRS, PADS, PAD_R, ICE, CHESTS, VEHICLES, boxGeo, LIMIT } from './kit.js';
 
-export const MAPS = { depot: 'Depot', yard: 'Old Town', dunes: 'Dunes', frost: 'Frostbite', stack: 'Stackyard', highrise: 'Highrise', island: 'Spud Island' };
-// Spud Island is built for battle royale (a 160 m island; in other modes, players and zombies can't reach some spots)
-export const BR_ONLY = ['island'];
-export const mapFor = (game, map) => (BR_ONLY.includes(map) && game !== 'br' ? 'depot' : map);
-const BUILD = { depot, yard, dunes, frost, stack, highrise, island };
+const BUILD = { depot, yard, dunes, frost, stack, highrise, island, rock };
 export let currentMap = null;
 // ---------- the realistic grade ----------
 // every map material once: colours desaturated and a touch darker (military drab, not toy-bright), and plain surfaces
@@ -54,7 +52,7 @@ export let HALF = 29;
 // Clears the current map and builds `name` (falls back to the default map).
 export let mapLook = null; // 'day': the realistic lighting (game.js setLook); null: the older look
 export function loadMap(scene, name) {
-  if (!MAPS[name]) name = 'depot';
+  if (!Object.hasOwn(MAPS, name)) name = 'depot';
   clearMap(scene);
   const m = BUILD[name]();
   separateFaces(); // no two surfaces in the same place (they flicker)

@@ -79,6 +79,7 @@ export function syncStorm(a) {
 }
 export function stormText() {
   if (!storm.on) return '-';
+  if (storm.r === 0) return 'everywhere';
   if (now < storm.waitEnd) return `closes in ${Math.ceil(storm.waitEnd - now)}s`;
   return now < storm.shrinkEnd ? 'closing!' : storm.r < 1 ? 'everywhere' : 'holding';
 }
@@ -233,7 +234,13 @@ function leaveFlight(e) {
   if (e.mesh) e.mesh.visible = true;
   if (e.isPlayer) sfx.toss(false);
   if (e.ai) { // a bot claims one of the closest chests below it, keeping clear of chests other bots already claimed
-    const near = CH.list.filter(c => !c.open).map(c => [c, Math.hypot(c.x - e.pos.x, c.z - e.pos.z)]).filter(a => a[1] < 70).sort((a, b) => a[1] - b[1]).slice(0, 10).map(a => a[0]);
+    const candidates = CH.list.filter(c => !c.open).map(c => [c, Math.hypot(c.x - e.pos.x, c.z - e.pos.z)]).filter(a => a[1] < 70).sort((a, b) => a[1] - b[1]);
+    const near = [];
+    for (const [c] of candidates) {
+      // Leave covered chests for looting on foot. A bot aiming for one would land on the roof.
+      if (floorBelow(c.x, FLIGHT.y, c.z) <= c.y + 0.1) near.push(c);
+      if (near.length === 10) break;
+    }
     const claimed = CH.list.filter(c => c.claim && c.claim !== e && c.claim.alive);
     const free = near.filter(c => !claimed.includes(c)), clear = free.filter(c => claimed.every(o => Math.hypot(o.x - c.x, o.z - c.z) > 15));
     const list = clear.length ? clear : free.length ? free : near;

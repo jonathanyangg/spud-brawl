@@ -97,7 +97,7 @@ export function updateHUD(dt) {
   const p = player, v = shown(), w = v.guns[v.weapon], hp = clamp(v.hp || 0, 0, 100), H = $('hpbox');
   setText('hpnum', String(Math.ceil(hp))); $('hpbar').style.width = hp + '%'; H.classList.toggle('hurt', hp < 100); H.classList.toggle('low', hp < 35);
   // the gun in your hands: its picture and name (battle royale: in its rarity's colour), and what's left in it
-  setText('wname', styleName(w)); $('wname').style.color = oneLife() && w.kind !== 'melee' ? rarCss(w.rar) : '';
+  setText('wname', oneLife() ? styleName(w) : w.model || w.name); $('wname').style.color = oneLife() && w.kind !== 'melee' ? rarCss(w.rar) : '';
   if (txtCache.get('wpic') !== w.id) { txtCache.set('wpic', w.id); $('wpic').innerHTML = sil(w.id); }
   const spare = carries(v) && AMMO_OF[w.id] ? v.res[AMMO_OF[w.id]] | 0 : w.mag; // battle royale shows what you carry
   const mag = v.ammo[v.weapon], ammo = $('ammo'), s = w.kind === 'melee' || mag === undefined ? 'melee' : `${mag}|${spare}`;
@@ -215,6 +215,11 @@ export function loadoutChanged() {
 
 // ---------- minimap (every mode with opponents; the full map is battle royale only) ----------
 // The small one is centred on you and turns with you (or keeps north up: Settings); M opens the whole map.
+// World-space callouts. Share the same centres between the full map and the small location tag.
+const rockPlaces = [
+  ['CELLHOUSE', 0, 0], ['REC YARD', -47, 0], ['INDUSTRIES', -13, -52],
+  ['WATER TOWER', 36, -51], ['DOCKS', 56, 4], ['LIGHTHOUSE', 6, 54], ["WARDEN'S HOUSE", -41, 49],
+];
 export const MM = { base: null, map: null, at: 0, big: false, w: 0, h: 0 };
 export function toggleBigMap(on = !MM.big) {
   on = on && oneLife() && state === 'playing';
@@ -229,19 +234,31 @@ function drawMinimap() {
   if (MM.big && (hide || state !== 'playing')) toggleBigMap(false);
   if (hide || now < MM.at) return;
   MM.at = now + (MM.big ? 0.1 : Q.every > 1 ? 1 / 20 : 1 / 30);
-  if (!MM.w) { const r = Math.min(2, devicePixelRatio || 1); MM.w = el.width = Math.round((el.clientWidth || 204) * r); MM.h = el.height = Math.round((el.clientHeight || 182) * r); MM.r = r; }
+  if (!MM.w) {
+    const r = MM.r = Math.min(2, devicePixelRatio || 1);
+    // Full-map projection and pointer coordinates use one square at 88vmin.
+    const side = Math.round(0.88 * Math.min(innerWidth, innerHeight) * r);
+    MM.w = el.width = MM.big ? side : Math.round((el.clientWidth || 204) * r);
+    MM.h = el.height = MM.big ? side : Math.round((el.clientHeight || 182) * r);
+  }
   if (MM.map !== currentMap || !MM.base) { MM.base = drawMap(); MM.map = currentMap; }
   const g = el.getContext('2d'), me = !player.alive && spec.who ? spec.who : player, W = MM.w, H = MM.h, big = MM.big, u = MM.r * (big ? 1.25 : 0.85); // u: marker size
   // P: where a point of the map goes on this canvas; turn: how far the picture is turned; k: canvas pixels a metre
   const span = LIMIT > 45 ? 62 : 40, k = big ? W / (2 * LIMIT) : W / span, turn = !big && settings.mmTurn !== false ? me.yaw : 0, cx = W / 2, cy = big ? H / 2 : turn || settings.mmTurn !== false ? H * 0.6 : H / 2;
   const ox = big ? 0 : me.pos.x, oz = big ? 0 : me.pos.z, sn = Math.sin(turn), cs = Math.cos(turn), P = (x, z) => { const a = (x - ox) * k, b = (z - oz) * k; return [cx + a * cs - b * sn, cy + a * sn + b * cs]; };
+  const showPlace = !big && currentMap === 'rock' && !me.drop;
+  const bottomInset = showPlace ? 16 * u : 0;
   // things you're heading for stay on the small map's edge when they're off it
-  const pin = (x, z, m) => { const [a, b] = P(x, z); if (big) return [a, b]; const s = Math.max(1, Math.abs(a - cx) / (W / 2 - m), b > cy ? (b - cy) / (H - cy - m) : (cy - b) / (cy - m)); return [cx + (a - cx) / s, cy + (b - cy) / s]; };
+  const pin = (x, z, m) => { const [a, b] = P(x, z); if (big) return [a, b]; const s = Math.max(1, Math.abs(a - cx) / (W / 2 - m), b > cy ? (b - cy) / (H - cy - m - bottomInset) : (cy - b) / (cy - m)); return [cx + (a - cx) / s, cy + (b - cy) / s]; };
   const dot = (x, y, r, fill) => { g.fillStyle = fill; g.strokeStyle = 'rgba(6,10,14,.9)'; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(x, y, r * u, 0, 7); g.fill(); g.stroke(); };
   const line = (a, b, c, w, dash) => { g.setLineDash(dash.map(d => d * u)); g.strokeStyle = c; g.lineWidth = w * u; g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke(); g.setLineDash([]); };
   const arrow = (e, s, fill) => { const [x, y] = P(e.pos.x, e.pos.z); g.save(); g.translate(x, y); g.rotate(turn - (e.yaw || 0)); g.scale(s * u, s * u); g.fillStyle = fill; g.strokeStyle = 'rgba(6,10,14,.9)'; g.lineWidth = 1.6; g.lineJoin = 'round'; g.beginPath(); g.moveTo(0, -7); g.lineTo(5, 5.5); g.lineTo(0, 2.6); g.lineTo(-5, 5.5); g.closePath(); g.stroke(); g.fill(); g.restore(); };
   g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
   g.save(); g.translate(cx, cy); g.rotate(turn); g.scale(k / MM.base.k, k / MM.base.k); g.drawImage(MM.base, -MM.base.at(ox), -MM.base.at(oz)); g.restore();
+  if (big && currentMap === 'rock') {
+    const px = Math.min(11 * u, W / 31);
+    for (const [name, x, z] of rockPlaces) label(g, name, ...P(x, z), px, '#fff0cd', W);
+  }
   if (!big && me === player && player.alive) { // what you can see from here: a fan ahead of you
     const [x, y] = P(me.pos.x, me.pos.z), a = -Math.PI / 2 + turn - me.yaw, r = H * 0.75, f = g.createRadialGradient(x, y, 0, x, y, r); f.addColorStop(0, 'rgba(190,225,250,.34)'); f.addColorStop(1, 'rgba(190,225,250,0)');
     g.fillStyle = f; g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a - 0.6, a + 0.6); g.fill();
@@ -286,6 +303,14 @@ function drawMinimap() {
   }
   for (const e of squadmates()) if (e !== me) { const [x, y] = pin(e.pos.x, e.pos.z, 8 * u); dot(x, y, 4, e.knock ? '#ff9d3c' : '#7fd464'); }
   if (me.alive || me !== player) arrow(me, 1.05, '#ffffff');
+  if (showPlace) {
+    let nearest = '', distance = Infinity;
+    for (const [name, x, z] of rockPlaces) {
+      const d = (x - ox) ** 2 + (z - oz) ** 2;
+      if (d < distance) { nearest = name; distance = d; }
+    }
+    label(g, nearest, cx, H - 7 * u, Math.min(12 * u, W / 11), '#fff0cd', W);
+  }
   if (!big) { const L = 1e4, [x, y] = pin(ox, oz - L, 9 * u); label(g, 'N', x, y + 4.5 * u, 11 * u, '#dff0fb', W); }
 }
 function label(g, t, x, y, px, fill, W) { g.font = `600 ${px}px Saira, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const w = g.measureText(t).width / 2 + 4; x = clamp(x, w, W - w); g.lineJoin = 'round'; g.lineWidth = px * 0.28; g.strokeStyle = 'rgba(6,10,14,.85)'; g.strokeText(t, x, y); g.fillStyle = fill; g.fillText(t, x, y); }

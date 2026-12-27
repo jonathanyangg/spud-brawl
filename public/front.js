@@ -48,7 +48,7 @@ const setup = () => (scr === 'lobby'
   ? { g: game, map: net.map || currentMap, c: { ...cfg(), pub: net.pub !== false }, online: true, put: (k, v) => { if (net.room) net.room.control({ t: 'set', [k]: v }); } }
   : { g: settings.game, map: settings.map, c: settings, online: settings.mode === 'online', put: (k, v) => { settings[k] = v; fix(); saveSettings(); } });
 const mapsFor = g => Object.keys(MAPS).filter(k => mapFor(g, k) === k), gamesFor = online => Object.keys(GAMES).filter(k => !(k === 'aim' && online) && !(k === EVENT.game && !eventOn()));
-const MAP_HELP = { depot: 'Rail depot with sheds and long roofs.', yard: 'Walled market square and tall houses.', dunes: 'Desert outpost with open ground.', frost: 'Frozen base with icy lanes.', stack: 'Tight container yard. Close and fast.', highrise: 'Rooftops with a long drop between.', island: 'The whole island. Battle Royale only.' };
+const MAP_HELP = { depot: 'Rail depot with sheds and long roofs.', yard: 'Walled market square and tall houses.', dunes: 'Desert outpost with open ground.', frost: 'Frozen base with icy lanes.', stack: 'Tight container yard. Close and fast.', highrise: 'Rooftops with a long drop between.', island: 'Open fields and six landing zones.', rock: 'Prison island. Cell blocks, cliffs and docks.' };
 const DIFF_HELP = { easy: 'Slow to react, soft hits.', normal: 'A fair fight.', hard: 'Quick, accurate and pushing you.' };
 // [setting, label, choices, value, what it does]
 function options({ g, c, online }) {
@@ -230,7 +230,7 @@ V.guns = {
       + foot([BACK, ['Enter', pk ? 'Carry this gun' : thr ? 'Carry this' : 'Select', 'Enter'], ['Drag', thr ? 'Turn it' : 'Turn the gun']], equal() || later() || (pk ? 'Bars compare with the gun you carry now' : thr ? 'You carry one kind of throwable' : 'Perks work on every gun you carry'));
   },
   first: 's_0',
-  show(g, base) { stage({ gun: g }); $('inf').innerHTML = `<h2>${WEAPONS[g].name}</h2><p>${KIND[g]}. ${ABOUT[g]}</p>${bars(nums(g, attOf(g), base ? [] : perksOn(g)), base || nums(g))}`; },
+  show(g, base) { stage({ gun: g }); $('inf').innerHTML = `<h2>${WEAPONS[g].model}</h2><p>${KIND[g]}. ${ABOUT[g]}</p>${bars(nums(g, attOf(g), base ? [] : perksOn(g)), base || nums(g))}`; },
   turn(id, d) { if (sub !== 'thr') return false; view.push(d); return true; },
   focus(id) {
     const k = id.slice(2), t = id[1] === '_' ? id[0] : '';
@@ -276,7 +276,7 @@ V.smith = {
     const plate = ([id, nm]) => { const o = partOf(id), any = o || attachFor(g, id).some(open_); return `<button type="button" class="plate ${o ? 'f' : ''} ${isPerk(id) ? 'pk' : ''}" data-f="${id}">${ic(o || (any ? attachFor(g, id)[0] : 'lock'))}<span class="k">${nm}</span><span class="nm">${o ? (PERK[o] || ATT[o]).name : any ? 'Empty' : 'Locked'}</span>${o ? dot : ''}</button>`; };
     const body = camoTab ? `<div class="camos">${camos().map(c => { const ok = P.camoUnlocked(prog, g, c), pr = price(c); return `<button type="button" class="sq ${ok ? '' : 'off'}" data-f="c_${c}" data-key="${c}">${chip(c)}<span>${P.LOOKS[c].name}</span>${prog.camo[g] === c ? dot : ok ? '' : ic('lock')}</button>`; }).join('')}</div><div class="camoNote" id="cn"></div>`
       : `<svg id="ln"></svg><div id="pls" class="${sub ? 'open' : ''}">${plates().map(plate).join('')}</div>${sub ? this.pop() : ''}`;
-    return head(w.name + ' Gunsmith', g === 5 ? [['c1', 'Camo']] : [['c0', 'Attachments'], ['c1', 'Camo']], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : carryText()}</div><div class="sb" id="sb"></div>`
+    return head(w.model + '<span class="smithTitle"> Gunsmith</span>', g === 5 ? [['c1', 'Camo']] : [['c0', 'Attachments'], ['c1', 'Camo']], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : carryText()}</div><div class="sb" id="sb"></div>`
       + (sub === 'buy' ? buyBox(pick) : '') + foot([BACK, ['Enter', 'Select', 'Enter'], ...(camoTab ? [] : [['X', 'Remove', 'x'], ['R', 'Remove all', 'r']]), ['Drag', 'Turn the gun'], ['Wheel', 'Zoom']], equal() || later() || (camoTab ? 'Each gun keeps its own camo' : 'Perks work on every gun you carry'));
   },
   pop() { // everything that goes in one place, with what each does and what a locked one asks for

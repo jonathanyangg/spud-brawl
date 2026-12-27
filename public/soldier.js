@@ -135,7 +135,7 @@ function attach(g) {
   const camo = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ metalness: 0.3, roughness: 0.55 })), dark = new THREE.Mesh(camo.geometry, darkM), glass = new THREE.Mesh(camo.geometry, glassM), extra = new THREE.Mesh(camo.geometry, darkM);
   for (const m of [camo, dark, glass, extra]) { m.castShadow = m !== glass; gun.add(m); }
   g.add(root); gun.add(u.muzzle); // tracers start at the new gun's muzzle
-  u.model = { root, bones, lods, lod: -1, mats: Object.values(mats), gun, camo, dark, glass, extra, gunId: -1, fingers: '', s: { t: Math.random() * 9, c: 0, sl: 0, air: 0, spr: 0, dive: 0, bank: 0, kn: 0, heal: 0, rel: 0, seat: 0, rev: 0, fall: 0, glide: 0, amp: 0, mx: 0, mz: -1, y: null, blade: 1, pitch: 0 } };
+  u.model = { root, bones, lods, lod: -1, mats: Object.values(mats), gun, camo, dark, glass, extra, gunId: -1, fingers: '', s: { t: Math.random() * 9, c: 0, sl: 0, air: 0, absorb: 0, spr: 0, dive: 0, bank: 0, kn: 0, heal: 0, rel: 0, seat: 0, rev: 0, fall: 0, glide: 0, amp: 0, mx: 0, mz: -1, y: null, blade: 1, pitch: 0 } };
   if (u.zombie) {
     const h = R.bones.Head, q = h.q.clone().invert(), eyes = new THREE.Mesh(eyeGeo(), eyeM); gun.visible = false; // the eyes, set in the head's own space
     eyes.quaternion.copy(q); eyes.position.set(0, 1.689, -0.092).sub(h.p).applyQuaternion(q); bones.Head.add(eyes); u.model.eyes = eyes; u.model.z = zombieTraits(u.zombie);
@@ -224,7 +224,12 @@ export function poseModel(g, e, dt, ctx) {
   if (sp > 0.4) { ease(s, 'mx', (e.vel.x * cy - e.vel.z * sy) / sp, 12, dt); ease(s, 'mz', (e.vel.x * sy + e.vel.z * cy) / sp, 12, dt); } // travel in soldier space: -z forward
   const mv = V(s.mx, 0, s.mz); if (mv.lengthSq() > 0.01) mv.normalize(); else mv.set(0, 0, -1);
   const amp = ease(s, 'amp', e.seated || dead ? 0 : clamp(sp / 5.5, 0, 1.15) * (1 - sl) * (1 - air), 12, dt), fwd = -mv.z, moving = clamp(amp * 3, 0, 1);
-  const sprint = ease(s, 'spr', sp > 8.1 && fwd > 0.6 && ctx.shot > 0.35 && !rel && !ctx.heal ? 1 : 0, 9, dt) * (1 - sl) * (1 - c);
+  const running = sp > 8.1 && fwd > 0.6 && ctx.shot > 0.35 && !rel && !ctx.heal;
+  const sprint = ease(s, 'spr', running ? 1 : 0, running ? 13 : 29, dt) * (1 - sl) * (1 - c);
+  // The feet reach the floor before the hips stop descending. A second,
+  // delayed copy of the airborne blend gives a soft compression and recovery.
+  const landing = clamp((ease(s, 'absorb', air, 11, dt) - air) * 2.8, 0, 1) * (1 - sl) * (1 - seat);
+  const kick = ctx.gunId === 5 ? 0 : smooth(clamp(1 - ctx.shot / (ctx.gunId === 0 || ctx.gunId === 3 ? 0.095 : 0.15), 0, 1));
   const pitch = ease(s, 'pitch', clamp(e.pitch || 0, -1.2, 1.2), 25, dt), breath = Math.sin(s.t * 1.7), ph = u.bob / (Math.PI * 2);
   const blade = ease(s, 'blade', ctx.gunId === 5 ? 0.3 : 1 - 0.75 * Math.min(1, amp), 8, dt) * (1 - seat); // standing side-on behind the gun, squarer on the move
 
@@ -232,6 +237,11 @@ export function poseModel(g, e, dt, ctx) {
   const bounce = Math.cos(u.bob * 2) * -0.035 * amp, hip = V(0, R.hipY - 0.035 - 0.02 * amp + bounce - 0.36 * c + breath * 0.004, 0.02 + 0.06 * c);
   let hipPitch = -0.1 * c - 0.05 * amp * fwd - 0.12 * sprint, hipYaw = -0.42 * blade + Math.sin(u.bob) * 0.13 * amp * fwd, hipRoll = Math.sin(u.bob) * 0.04 * amp - 0.06 * amp * mv.x;
   let lean = -0.05 - 0.17 * c - 0.1 * amp * fwd - 0.16 * sprint + breath * 0.012, neck = 0; // how far the chest tips (back is +)
+  if (!dead && !m.z) {
+    hip.x += 0.023 * amp * mv.x;
+    hip.y -= 0.075 * landing;
+    lean += 0.03 * kick - 0.065 * landing;
+  }
   hip.lerp(V(0, 0.36, 0.12), sl); hipPitch = mix(hipPitch, 0.55, sl); lean = mix(lean, -0.28, sl); // sliding: sat back on one hip
   hip.lerp(V(0, 0.5, 0.05), seat); hipPitch = mix(hipPitch, 0.08, seat); lean = mix(lean, -0.12, seat); hipYaw *= 1 - seat;
   hip.y -= 0.02 * air; lean -= 0.1 * air;
@@ -259,7 +269,7 @@ export function poseModel(g, e, dt, ctx) {
   const chest = dead ? hips.clone().multiply(quat(lean, 0, 0)) : face.clone().multiply(quat(chestPitch, 0, -hipRoll * 0.6));
   if (skyQ) chest.slerp(skyQ.clone().multiply(quat(lean, 0, 0)), fall);
   rig.put('Spine', hips.clone().slerp(chest, 0.45)); rig.put('Spine1', chest);
-  const headQ = dead ? chest.clone().multiply(quat(neck, D1(ctx) * 0.5, 0)) : quat(mix(pitch * 0.8 - 0.05 - 0.06 * blade, chestPitch + neck, Math.max(prone, fall)), 0, ctx.gunId === 5 || sprint > 0.5 || heal > 0.5 || seat > 0.5 ? 0 : -0.1 * (1 - prone));
+  const headQ = dead ? chest.clone().multiply(quat(neck, D1(ctx) * 0.5, 0)) : quat(mix(pitch * 0.8 - 0.05 - 0.06 * blade, chestPitch + neck, Math.max(prone, fall)), 0, ctx.gunId === 5 ? 0 : -0.1 * (1 - prone) * (1 - sprint) * (1 - heal) * (1 - seat));
   if (zt) headQ.slerp(quat(clamp(pitch * 0.5 + 0.1 - zt.hunch * 0.3 + Math.sin(s.t * 1.3 * zt.rate) * 0.06 - hit * 0.1, -0.6, 0.4), Math.sin(s.t * 0.9 * zt.rate + zt.tilt) * 0.14, zt.tilt * 0.75 + lurch * 0.12 + (Math.sin(s.t * 5.1 + zt.tilt * 9) > 0.94 ? 0.12 : 0)), dead ? 1 - smooth(clamp(dead * 1.4, 0, 1)) : 1); // lolling, with a twitch
   if (skyQ) headQ.slerp(skyQ.clone().multiply(quat(lean + neck, 0, 0)), fall);
   rig.put('Neck', chest.clone().slerp(headQ, 0.5)); rig.put('Head', headQ);
@@ -289,12 +299,17 @@ export function poseModel(g, e, dt, ctx) {
   }
 
   // ----- the gun: butt in the shoulder, along the aim -----
-  const G = m.g, knife = ctx.gunId === 5, rpg = ctx.gunId === 4, kick = Math.max(0, 1 - ctx.shot / 0.13), sh = rig.p.RightArm, gunQ = quat(pitch + kick * 0.035 + breath * 0.006, breath * 0.004, 0), gp = V();
+  const G = m.g, knife = ctx.gunId === 5, rpg = ctx.gunId === 4, sh = rig.p.RightArm, gunQ = quat(pitch + kick * 0.035 + breath * 0.006, breath * 0.004, 0), gp = V();
   const holds = !m.z && ctx.gun !== false && !dead && heal < 0.5 && prone < 0.5 && !(ctx.revive) && !e.seated && !ctx.drop;
   if (knife) { const k = clamp(ctx.shot / 0.32, 0, 1), sw = Math.sin(Math.PI * Math.sqrt(k)) * (k < 1 ? 1 : 0); gp.set(0.2 - sw * 0.24, sh.y - 0.2 + sw * 0.1, -0.34 - sw * 0.32).add(V(sh.x - 0.16, 0, sh.z)); gunQ.copy(quat(pitch * 0.7 + 0.35 - sw * 0.5, 0.25 + sw * 0.9, 0.1)); }
   else if (rpg) gp.set(-0.03, 0.03, -0.27).applyQuaternion(gunQ).add(sh);
   else gp.set(-0.055, 0.035, -0.075 + kick * 0.03).applyQuaternion(quat(pitch * 0.5, 0, 0)).add(sh).sub(G.stock.clone().applyQuaternion(gunQ));
-  if (!knife && sprint > 0.01) { gunQ.slerp(quat(-0.45, 0.95, 0.35), sprint); gp.lerp(V(0.13, sh.y - 0.27 + Math.sin(u.bob * 2) * 0.015, -0.27 + sh.z), sprint); } // sprinting: across the chest
+  if (!knife && sprint > 0.01) {
+    // Keep the launcher closer to the shoulder. Hands follow the grips.
+    const carry = smooth(sprint) * (rpg ? 0.55 : 1);
+    gunQ.slerp(quat(0.12, 0.7, 0.28), carry);
+    gp.lerp(V(0.13, sh.y - 0.24 + 0.45 * bounce, -0.27 + sh.z), carry);
+  }
   if (rel && !knife) { const t = Math.sin(Math.PI * clamp(rel * 1.05, 0, 1)), k = Math.min(1, t * 2.2); gunQ.multiply(quat(0.32 * k, 0.1 * k, 0.3 * k)); gp.y -= 0.045 * k; gp.z += 0.02 * k; }
   if (air > 0.01) gp.y -= 0.03 * air;
   m.gun.visible = holds; m.gun.position.copy(gp); m.gun.quaternion.copy(gunQ);

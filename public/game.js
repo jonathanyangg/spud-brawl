@@ -49,13 +49,13 @@ import {
 import { initInput, keys, plWorks, releaseAim, requestLock, softLock, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
-import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
+import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, resetWeaponMotion, showGun, vm, vmGun } from './viewmodel.js';
 import { ic } from './icons.js';
 import { gunPicture } from './gun3d.js';
 import { Q, pixelRatio, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
-import { detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
+import { SOLDIER_URL, detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
 export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zombieState } from './modes/zombies.js';
@@ -531,6 +531,7 @@ function pickSpawn(e) {
 }
 export function respawn(e) {
   const s = pickSpawn(e);
+  clearWeaponShot(e);
   e.pos.set(s[0] + rand(-0.5, 0.5), 0, s[1] + rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
   e.guns = gunsFor(e); e.weapon = e.isPlayer ? 0 : (Math.random() * e.guns.length) | 0; e.prevWeapon = e.guns.length > 1 ? 1 : 0;
   e.nade = e.isPlayer ? prog.nade : 'frag'; e.stunUntil = e.blindUntil = 0;
@@ -627,6 +628,7 @@ export const nadesOn = () => game === 'ffa' || game === 'fest' || game === 'zomb
 export function gunGameStep(e) {
   if (game !== 'gungame' || e.remote || !e.alive) return;
   const g = gunsFor(e)[0]; if (g.id === e.guns[0].id) return;
+  clearWeaponShot(e);
   e.guns = [g]; e.weapon = 0; e.ammo = [g.mag]; e.reloading = false; e.nextShot = now + 0.3;
   if (e.isPlayer) { refreshVM(); dressVM(); vm.switchT = 0.3; toast('Next weapon: <em></em>', g.name, false); }
 }
@@ -643,9 +645,15 @@ export function startReload(e) {
   e.cycStop?.(); // reloading works the pump or bolt itself
   e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon], e.isPlayer ? 0 : panOf(e.pos));
 }
+// Two guns in battle royale can share a model but have separate shot cycles.
+function clearWeaponShot(e) {
+  e.shotAt = null; e.cycStop?.(); e.cycStop = null;
+  if (e.isPlayer) resetWeaponMotion();
+}
 export function switchWeapon(e, i) {
   if (i === e.weapon || i < 0 || i >= e.guns.length) return;
-  e.prevWeapon = e.weapon; e.weapon = i; e.reloading = false; e.useT = null; e.cycStop?.();
+  clearWeaponShot(e);
+  e.prevWeapon = e.weapon; e.weapon = i; e.reloading = false; e.useT = null;
   e.nextShot = Math.max(e.nextShot, now + 0.3);
   if (e.isPlayer) { vm.switchT = 0.3; refreshVM(); }
   if (e.ammo[i] <= 0) startReload(e);
@@ -696,9 +704,13 @@ export function tryFire(e) {
     }
   }
   if (e.isPlayer) {
-    e.cycStop = sfxShot(w.id, 1, { sup: w.sup, by: e, mine: true, cycle: e.ammo[e.weapon] > 0 });
+    const stillHeld = e.guns[e.weapon] === w; // a gun game kill can change guns during hitscan
+    e.cycStop = sfxShot(w.id, 1, { sup: w.sup, by: e, mine: true, cycle: stillHeld && e.ammo[e.weapon] > 0 });
     e.pitch = clamp(e.pitch + w.kick * rand(0.7, 1.1), -1.45, 1.45); e.yaw += w.kick * rand(-0.35, 0.35);
-    vm.kick = Math.min(1, vm.kick + (w.id === 0 || w.id === 3 ? 0.35 : 1)); if (!w.sup && !melee) vm.flashUntil = now + 0.045;
+    if (stillHeld) {
+      vm.kick = Math.min(1, vm.kick + (w.id === 0 || w.id === 3 ? 0.35 : 1));
+      if (!w.sup && !melee) vm.flashUntil = now + 0.045;
+    }
   } else sfxShot(w.id, distVol(e.pos), { sup: w.sup, by: e, pan: panOf(e.pos) });
   if (!melee && e.ammo[e.weapon] <= 0) startReload(e);
   return true;
@@ -1441,6 +1453,7 @@ export function dropGun(e, i) {
   if (e.reloading) e.reloadWeapon = fix(e.reloadWeapon);
   const prev = fix(e.prevWeapon);
   if (e.weapon === i) {
+    clearWeaponShot(e);
     const k = e.guns.findIndex(x => x.kind === 'melee'); e.weapon = k >= 0 ? k : 0;
     e.useT = null; e.nextShot = Math.max(e.nextShot, now + 0.3); if (e.isPlayer) vm.switchT = 0.3;
   } else e.weapon = fix(e.weapon);
@@ -1460,7 +1473,7 @@ function giveGun(e, it, slot = e.guns.length) {
   const g = brGun(it.w, it.r | 0, it.b | 0);
   e.guns[slot] = g; e.ammo[slot] = Math.min(g.mag, it.qty);
   if (e.isPlayer) dressVM();
-  if (slot === e.weapon) { e.reloading = false; if (e.isPlayer) { vm.switchT = 0.3; refreshVM(); } }
+  if (slot === e.weapon) { clearWeaponShot(e); e.reloading = false; if (e.isPlayer) { vm.switchT = 0.3; refreshVM(); } }
   else if (e.guns[e.weapon].kind === 'melee') switchWeapon(e, slot);
 }
 // a parts kit on gun i: up one rarity, with the next part of its build. Ammo, slot and all else stay
@@ -1657,7 +1670,7 @@ export function setState(s) {
   $('pause').hidden = s !== 'paused';
   $('over').hidden = s !== 'over';
   $('hud').hidden = s === 'menu' || s === 'lobby';
-  if (s !== 'playing') { for (const k in keys) keys[k] = false; $('board').hidden = true; }
+  if (s !== 'playing') { releaseAim(true); for (const k in keys) keys[k] = false; $('board').hidden = true; }
   if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; }
   if (s === 'over') { $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {
@@ -1860,7 +1873,13 @@ function updateDebug() {
   if (!debugOn || performance.now() < debugAt) return; debugAt = performance.now() + 150;
   const p = player, c = camera.position, f = v => v.toFixed(2);
   const inCam = boxes.filter(b => c.x > b.min.x && c.x < b.max.x && c.y > b.min.y && c.y < b.max.y && c.z > b.min.z && c.z < b.max.z).length;
+  const link = mode === 'online' && net.room?.diagnostics();
+  const actors = ents.filter(e => e.mesh && e.mesh.visible);
+  const rigged = actors.filter(e => hasModel(e.mesh)).length;
+  const modelState = MODELS.files.get(SOLDIER_URL)?.state || 'pending';
   $('dbg').textContent = `${fps} FPS · ${Q.name} · ${canvas.width}×${canvas.height}\n` +
+    `Soldier ${modelState} · ${rigged}/${actors.length} rigged\n` +
+    (link ? `${link.compact ? 'Snapshot' : 'JSON'} · RTT ${link.rtt ?? '…'} ms · ↓ ~${link.kbps} kbps · ${link.packets} msg/s\n` : '') +
     `${currentMap} ${state}${p.alive ? '' : ' dead'}${spec.who ? ' spectating ' + spec.who.name : ''}\n` +
     `you  ${f(p.pos.x)} ${f(p.pos.y)} ${f(p.pos.z)}${p.onGround ? ' ground' : ' air'}\n` +
     `cam  ${f(c.x)} ${f(c.y)} ${f(c.z)}  yaw ${f(p.yaw)} pitch ${f(p.pitch)}\n` +
@@ -1910,14 +1929,15 @@ export function tick(t, draw = true) {
   if (mode === 'online') readyOutFrame(); // also on the match-over card, where the world stands still
   // camera fov for scope
   const baseFov = state === 'menu' ? 75 : settings.fov;
-  const targetFov = state !== 'playing' ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
-  if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14 * (zoomed ? curW().adsK || 1 : 1)); camera.updateProjectionMatrix(); }
+  const targetFov = state !== 'playing' ? baseFov : zoomed ? curW().fov * settings.fov / 75 : reduceMotion ? baseFov : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
+  if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * -Math.expm1(-dt * 16 * (zoomed ? curW().adsK || 1 : 1)); camera.updateProjectionMatrix(); }
 
   // view model
-  const healing = state !== 'menu' && player.alive && !player.drop && !!player.useT;
-  const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !(zoomed && curW().scope && camera.fov < 40)); // a 3x scope on another gun stays in view: only the sniper has the full-screen one
-  if (showVM && healing) poseHeal(player.useT, now, dt);
-  else if (showVM) poseVM({ dt, now, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
+  const activeVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock;
+  // Keep the bolt, recoil and sight moving behind the sniper's full-screen scope.
+  const showVM = activeVM && (!!player.useT || !(zoomed && curW().scope && camera.fov < 40));
+  if (activeVM && player.useT) poseHeal(player.useT, now, dt);
+  else if (activeVM) poseVM({ dt, now, id: curW().id, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
   if (state !== 'menu' && state !== 'lobby') { updateHUD(dt); updateCodHud(); }
   updateSnow(dt);

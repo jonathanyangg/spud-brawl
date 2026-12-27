@@ -7,6 +7,7 @@ import { ATTACH, attachFits } from './attachments.js';
 import { gunBuild } from './guns.js';
 import { FORE, GRIPS } from './grips.js';
 import { makeArms } from './soldier.js';
+import { follow, newGait, settleRecoil } from './motion.js';
 import { applyLook } from './skins.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, smooth = k => k * k * (3 - 2 * k);
@@ -14,7 +15,7 @@ const span = (k, a, b) => smooth(clamp((k - a) / (b - a), 0, 1)); // 0 before a,
 const eul = new THREE.Euler(), quat = (x, y, z) => new THREE.Quaternion().setFromEuler(eul.set(x, y, z, 'YXZ'));
 export const SMG = 0, SHOTGUN = 1, SNIPER = 2, AR = 3, RPG = 4, KNIFE = 5;
 
-export const vm = { root: new THREE.Group(), kick: 0, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, bob: 0, ads: 0, spr: 0, id: -1 };
+export const vm = { root: new THREE.Group(), kick: 0, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, gait: newGait(), reduced: false, recoil: { offset: 0, velocity: 0 }, ads: 0, spr: 0, id: -1 };
 // where the firing hand is when not aiming, and how far the eye is behind the sight when aiming (another optic may say otherwise)
 const HIP = [[0.105, -0.165, -0.3], [0.11, -0.15, -0.3], [0.115, -0.165, -0.31], [0.11, -0.17, -0.31], [0.17, -0.17, -0.3], [0.15, -0.16, -0.36]], RELIEF = [0.17, 0.13, 0.1, 0.17, 0.15, 0];
 
@@ -43,7 +44,16 @@ function dressGun(g, i) {
 }
 // camo and uniform ids from progress.js LOOKS; fitted(i, k): is attachment k on weapon i
 export function dressGuns(camo, uniform, fitted) { dress = { camo, uniform, fitted }; guns.forEach(dressGun); applyLook(sleeveM, uniform); arms?.look(sleeveM); }
-export function showGun(id) { vm.id = id; if (id === SHOTGUN) shellM.color.setHex(vmGun(id).userData.hv ? 0x15171a : 0x8a1c14); vmGun(id); guns.forEach((g, i) => { if (g.parent === vm.root) g.visible = i === id; }); }
+export function resetWeaponMotion() {
+  vm.kick = vm.recoil.offset = vm.recoil.velocity = vm.ads = vm.flashUntil = 0;
+}
+export function showGun(id) {
+  if (id !== vm.id) resetWeaponMotion();
+  vm.id = id;
+  const gun = vmGun(id);
+  if (id === SHOTGUN) shellM.color.setHex(gun.userData.hv ? 0x15171a : 0x8a1c14);
+  guns.forEach((g, i) => { if (g.parent === vm.root) g.visible = i === id; });
+}
 
 // ---------- what you see in a sight ----------
 const flat = (geo, color, o = 1) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, toneMapped: false, depthTest: false, transparent: true, opacity: o })); m.renderOrder = 3; return m; };
@@ -114,23 +124,51 @@ function along(keys, t) { for (let i = 0; i + 1 < keys.length; i++) if (t <= key
 const fit = q => q && hand(V(...q.p), V(...q.f), V(...q.n), q.a), HOLD = GRIPS.map(g => ({ R: fit(g.R), L: fit(g.L) })), FOREHOLD = Object.fromEntries(Object.entries(FORE).map(([k, l]) => [k, l.map(fit)])), at = h => hand(h.p.clone(), h.f.clone(), h.n.clone(), h.fingers);
 const shift = (h, x, y, z, fingers = h.fingers) => ({ ...h, p: h.p.clone().add(V(x, y, z)), fingers });
 
-// s: { dt, now, id, speed (0..1+ of a run), aiming, adsK (how fast it comes up to the eye, 1 or none is normal), sprint, reload (0..1, 0 when not), shot (seconds since you fired),
-//      ammo, scoped } — moves the gun, its parts and both hands
+const RETURN_RATE = [45, 30, 27, 39, 24], aimPivot = V();
+// s: { dt, now, id, aiming, adsK (how fast it comes up to the eye, 1 or none is normal), sprint, reload (0..1, 0 when not), shot (seconds since you fired),
+//      ammo } — moves the gun, its parts and both hands
 export function poseVM(s) {
   const g = vmGun(s.id), u = g.userData, G = u.G, dt = s.dt, knife = s.id === KNIFE; if (vm.id !== s.id) showGun(s.id);
   healVM.root.visible = false; vm.root.visible = true;
-  vm.kick = Math.max(0, vm.kick - dt * 7); vm.switchT = Math.max(0, vm.switchT - dt);
-  vm.swayX *= Math.pow(0.002, dt); vm.swayY *= Math.pow(0.002, dt);
-  vm.ads += ((s.aiming && !knife ? 1 : 0) - vm.ads) * Math.min(1, dt * 14 * (s.aiming ? s.adsK || 1 : 1)); vm.spr += ((s.sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
-  const sp = s.speed, a = smooth(clamp(vm.ads, 0, 1)), hip = 1 - a, k = s.reload, rl = k > 0 ? Math.min(span(k, 0, 0.12), 1 - span(k, 0.86, 1)) : 0, spr = vm.spr * (1 - rl), kick = vm.kick * (1 - 0.6 * a);
-  const breath = Math.sin(s.now * 1.6) * 0.0016 * (1 - (G.relief ? 1 : 0.8) * a), sw = vm.switchT * 0.8;
-  // the gun
-  const H = HIP[s.id], p = vm.root.position.set(H[0], H[1], H[2]).lerp(V(-G.sight.x, -G.sight.y, -(G.relief ?? RELIEF[s.id]) - G.sight.z), a); u.sight?.aim?.(a);
-  p.x += (vm.swayX * 0.8 + Math.sin(vm.bob) * 0.0085 * sp) * hip - spr * 0.05; p.y += (vm.swayY * 0.8 - Math.abs(Math.cos(vm.bob)) * 0.0085 * sp) * hip - sw - spr * 0.03 + breath; p.z += kick * 0.045;
+  vm.switchT = Math.max(0, vm.switchT - dt);
+  const decay = Math.pow(0.002, dt);
+  vm.swayX *= decay; vm.swayY *= decay;
+  vm.ads = follow(vm.ads, s.aiming && !knife ? 1 : 0, 16 * (s.aiming ? s.adsK || 1 : 1), dt);
+  vm.spr = follow(vm.spr, s.sprint ? 1 : 0, s.sprint ? 13 : 29, dt);
+  const a = smooth(vm.ads), hip = 1 - a, k = s.reload, rl = k > 0 ? Math.min(span(k, 0, 0.12), 1 - span(k, 0.86, 1)) : 0;
+  // The knife uses the kick timer as its swing clock. Guns consume each kick
+  // once, keeping only the stock's displacement and speed between frames.
+  if (knife) vm.kick = Math.max(0, vm.kick - dt * 7);
+  else {
+    if (s.shot > 0.5) vm.kick = vm.recoil.offset = vm.recoil.velocity = 0;
+    else settleRecoil(vm.recoil, dt, vm.kick, RETURN_RATE[s.id]);
+    vm.kick = 0;
+  }
+  const kick = (knife ? vm.kick : vm.recoil.offset) * (1 - 0.67 * a) * (vm.reduced ? 0.3 : 1);
+  const { phase, weight, strafe, slide, impact } = vm.gait;
+  const free = hip * (1 - rl), spr = smooth(vm.spr) * free * (vm.reduced ? 0.4 : 1);
+  const step = Math.sin(phase) * weight * free, rise = -Math.cos(phase * 2) * weight * free;
+  const breath = vm.reduced ? 0 : Math.sin(s.now * 1.6) * 0.0016 * free, sw = smooth(vm.switchT / 0.3) * 0.24;
+  const sx = vm.reduced ? 0 : vm.swayX * free, sy = vm.reduced ? 0 : vm.swayY * free;
+  // The support hand carries the barrel across the chest on a sprint.
+  // Bring the heavier launcher in less so it stays below the sight line.
+  const carry = spr * (s.id === RPG ? 0.55 : 1);
+  const H = HIP[s.id], p = vm.root.position.set(H[0], H[1], H[2]).lerp(aimPivot.set(-G.sight.x, -G.sight.y, -(G.relief ?? RELIEF[s.id]) - G.sight.z), a);
+  u.sight?.aim?.(a);
+  p.x += sx * 0.65 + step * 0.01 - strafe * 0.012 * free - carry * 0.033;
+  p.y += sy * 0.65 + rise * 0.007 - sw - spr * 0.045 + breath - (0.024 * impact + 0.015 * slide) * free;
+  p.z += kick * 0.045 + carry * 0.03 + slide * 0.025 * free;
   const slash = knife ? Math.sin(Math.PI * Math.sqrt(1 - clamp(vm.kick, 0, 1))) * (vm.kick > 0 ? 1 : 0) : 0;
-  const r = knife ? quat(0.75 - slash * 0.95 - spr * 0.3, 0.42 + slash * 0.75, 0.12 + slash * 0.5) : quat(kick * 0.11 + sw * 1.2 + breath * 2 - vm.swayY * 0.6 * hip, -vm.swayX * 0.9 * hip + 0.02 * hip, -vm.swayX * 0.8 * hip);
+  const roll = step * 0.018 + (strafe * 0.043 - slide * 0.12) * free;
+  const r = knife ? quat(0.75 - slash * 0.95 - spr * 0.3, 0.42 + slash * 0.75, 0.12 + slash * 0.5 + roll)
+    : quat(kick * 0.11 + sw * 1.2 + breath * 2 - sy * 0.6 + rise * 0.009 - impact * 0.04 * free, -sx * 0.9 + 0.02 * hip, -sx * 0.8 + roll);
   if (knife) p.add(V(-slash * 0.15, slash * 0.05, -slash * 0.08));
-  else { r.multiply(quat(-0.24 * spr, 0.72 * spr, 0.32 * spr)); if (rl) { r.multiply(quat(...RELOAD_TILT[s.id].map(v => v * rl))); p.add((s.id === RPG ? V(0.02, -0.01, 0.2) : V(-0.035, 0.035, -0.02)).multiplyScalar(rl)); } }
+  else {
+    if (carry) r.multiply(quat(0.12 * carry, 0.58 * carry, 0.28 * carry));
+    if (rl) { r.multiply(quat(...RELOAD_TILT[s.id].map(v => v * rl))); p.add((s.id === RPG ? V(0.02, -0.01, 0.2) : V(-0.035, 0.035, -0.02)).multiplyScalar(rl)); }
+    // Pivot around the sight in ADS, keeping the reticle on the shot ray.
+    if (a) p.addScaledVector(aimPivot.copy(G.sight).applyQuaternion(r).sub(G.sight), -a);
+  }
   vm.root.quaternion.copy(r); vm.root.updateMatrix();
 
   // the hands and the moving parts

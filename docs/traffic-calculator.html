@@ -6,31 +6,35 @@
 <style>
 *{box-sizing:border-box}body{background:#f4f3ec;color:#182e29;margin:0;font:16px/1.5 system-ui,sans-serif}main{max-width:1020px;margin:auto;padding:clamp(16px,4vw,48px)}
 h1{font-size:clamp(30px,5vw,50px);margin:6px 0;letter-spacing:-.045em;line-height:1.14}p{max-width:76ch;margin:12px 0}header small{font-weight:750;letter-spacing:2px;color:#206a59}button,input{font:inherit;color:inherit;border:1px solid #9daea5;border-radius:8px;padding:8px 12px;background:white}button{cursor:pointer;margin:4px 6px 4px 0;font-weight:650}button:hover{background:#e0eee8}
-form{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px 24px;border-top:1px solid #abbeb2;padding:22px 0;margin-top:18px}input{display:block;width:100%;font-variant-numeric:tabular-nums;margin-top:4px}label{font-weight:600;font-size:14px}article{padding:22px;background:#123a32;color:#fcfff9;border-radius:15px}h2{font-size:18px;margin:0 0 10px}strong{display:block;font-size:clamp(20px,3vw,30px);font-variant-numeric:tabular-nums}section{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:18px}article small{color:#c1dcd0}b{font-variant-numeric:tabular-nums}output{display:block}i{height:12px;background:#f5bd58;display:block;margin:6px 0 16px;border-radius:4px}i:last-of-type{background:#6ed9b3}
-footer{font-size:14px;color:#3e554e} @media(max-width:620px){form{grid-template-columns:1fr 1fr}section{grid-template-columns:1fr}article{padding:18px}}
+form{display:grid;align-items:end;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px 24px;border-top:1px solid #abbeb2;padding:22px 0;margin-top:18px}input{display:block;width:100%;font-variant-numeric:tabular-nums;margin-top:4px}label{grid-column:span 4;font-weight:600;font-size:14px}label.relay{grid-column:span 3}article{padding:22px;background:#123a32;color:#fcfff9;border-radius:15px}h2{font-size:18px;margin:0 0 10px}strong{display:block;font-size:clamp(20px,3vw,30px);font-variant-numeric:tabular-nums}section{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin-bottom:18px}article small{color:#c1dcd0}b{font-variant-numeric:tabular-nums}output{display:block}i{height:12px;background:#f5bd58;display:block;margin:6px 0 16px;border-radius:4px}i:nth-of-type(2){background:#92c9fe}i:last-of-type{background:#6ed9b3}
+footer{font-size:14px;color:#3e554e} @media(max-width:780px){form{grid-template-columns:repeat(2,minmax(0,1fr))}label,label.relay{grid-column:auto}section{grid-template-columns:1fr}article{padding:18px}}
 </style>
 <main>
 <header><small>SPUD BRAWL &nbsp; / &nbsp; CAPACITY PLANNING</small>
 <h1>What does a match cost to send?</h1>
-<p>Compare the current relay with a proposed server that sends each player one combined update per tick. Choose a starting scenario, then adjust the assumptions.</p></header>
-<button type="button" id="daily">100k daily players</button>
-<button type="button" id="peak">100k peak concurrent</button>
+<p>Compare outbound traffic for JSON and compact snapshots against a proposed budget for combined updates. Choose a population and a synthetic workload, then adjust the assumptions.</p></header>
+<div>Population &nbsp; <button type="button" id="daily">100k daily players</button>
+<button type="button" id="peak">100k peak concurrent</button></div>
+<div>Payload presets &nbsp; <button type="button" id="active">4 shots/s per player</button>
+<button type="button" id="idle">No shots</button></div>
 <form id="controls">
 <label>Peak online players<input type="number" id="ccu" value="100000" min="1" max="10000000" required></label>
 <label>Average online players<input type="number" id="avg" value="20000" min="1" max="10000000" step="any" required></label>
-<label>Humans per room<input type="number" id="humans" value="12" min="2" max="12" required></label>
-<label>Relay sends per player per sec<input type="number" id="hz" value="30" min="1" max="60" required></label>
-<label>Bytes per forwarded message<input type="number" id="bytes" min="1" max="20000" value="987" required></label>
 <label>Illustrative USD per GB<input type="number" id="rate" min="0" max="10" value="0.01" step="any" required></label>
+<label class="relay">Humans per room<input type="number" id="humans" value="12" min="2" max="12" required></label>
+<label class="relay">Sends per player per sec<input type="number" id="hz" value="30" min="1" max="60" required></label>
+<label class="relay">JSON bytes per pose<input type="number" id="bytes" min="1" max="20000" step="any" value="985.9" required></label>
+<label class="relay">Compact bytes per pose<input type="number" id="compact" min="1" max="20000" step="any" value="22.4" required></label>
 <label>Combined updates per sec<input type="number" id="ticks" value="20" min="1" max="60" required></label>
 <label>Bytes per combined update<input type="number" id="batch" value="320" min="1" max="20000" required></label>
-<label>Other game traffic per player, B/s<input type="number" id="extra" value="1600" min="0" max="1000000" required></label>
+<label>Budgeted extras per player, B/s<input type="number" id="extra" value="1600" min="0" max="1000000" required></label>
 </form>
 <article><output id="results" aria-live="polite"></output></article>
 <footer>
-<p>Both scenarios assume everyone online is in multiplayer. The daily preset assumes 30 minutes per person per day and a peak four times the mean. The concurrent preset assumes a mean of 20% of peak. Neither is a forecast.</p>
-<p>The relay sent 268 bytes with an empty history and 987 bytes with 24 synthetic shot events in the local benchmark. Set the message size to either value to compare. The proposed combined update size and separate event allowance are engineering targets. The combined update size should change if the room size or mode changes.</p>
-<p>Relay bytes per second per player = (humans − 1) × sends × bytes. Proposed = updates × combined bytes + other game traffic. Cost uses average players × bytes per second × 30 days × price per decimal GB. Excludes protocol overhead, retries, asset downloads, database, servers and included bandwidth. Get a provider quote before budgeting.</p>
+<p>Both population presets assume everyone online is in multiplayer. The daily preset assumes 30 minutes per person per day and a peak four times the mean. The concurrent preset assumes a mean of 20% of peak. Neither is a forecast.</p>
+<p>The <a href="snapshot-results.jsonl">local synthetic tests</a> used 12 humans per room at 30 sends/s with stable player details. Four shots/s and 24 recent events averaged 985.9 JSON bytes or 22.4 compact bytes per delivered pose, including events. With no shots or history, the averages were 266.9 and 18 bytes.</p>
+<p>Both relay estimates assume every pose reaches every peer. Multiply (humans − 1) × sends/s × bytes per pose. Compact packets can carry several poses. The proposed budget uses combined updates/s × bytes per update + extras per player. Adjust that budget manually for room size and game mode.</p>
+<p>Monthly cost uses average players × bytes per second × 30 days × price per decimal GB. These estimates exclude bots, storm updates, TLS and other protocol overhead, retries, asset downloads, database, servers and included bandwidth. Get a provider quote before budgeting.</p>
 </footer>
 </main>
 <script>
@@ -39,11 +43,21 @@ const fmt=(num,digits=0)=>num.toLocaleString('en-US',{maximumFractionDigits:digi
 function show(){
  const peak=n('ccu'), avg=n('avg'), size=n('humans'), out=$('results');
  if(!$('controls').checkValidity() || avg>peak){out.textContent='Check the numeric fields. Average players must be at or below peak.';return}
- const a=(size-1)*n('hz')*n('bytes'), b=n('ticks')*n('batch')+n('extra');
+ const poses=(size-1)*n('hz');
+ const json=poses*n('bytes'), compact=poses*n('compact'), budget=n('ticks')*n('batch')+n('extra');
  const detail=(x,label)=>`<div><h2>${label}</h2><strong>${fmt(peak*x*8/1e9,4)} Gbps</strong>at peak · ${fmt(x/1000,2)} kB/s per player<strong>$${fmt(avg*x*2592000/1e9*n('rate'),2)}</strong>per 30 days · ${fmt(avg*x*2592000/1e12,2)} TB</div>`;
- const bar=(x,title)=>`<b>${title}</b> · ${fmt(x)} B/s<i style="width:${100*x/Math.max(a,b)}%"></i>`;
- out.innerHTML=`<section>${detail(a,'Current relay')}${detail(b,'Proposed budget')}</section>${bar(a,'Relay')}${bar(b,'Combined updates')}<small>${fmt(Math.ceil(peak/size))} rooms at peak · ${fmt(peak*n('hz')*(size-1))} forwarded messages/s with the relay · proposed traffic is ${fmt(100*b/a,2)}% of relay traffic</small>`;
+ const bar=(x,title)=>`<b>${title}</b> · ${fmt(x)} B/s<i style="width:${100*x/Math.max(json,compact,budget)}%"></i>`;
+ out.innerHTML=`<section>${detail(json,'JSON relay')}${detail(compact,'Compact snapshots')}${detail(budget,'Proposed budget')}</section>
+   ${bar(json,'JSON')}${bar(compact,'Compact')}${bar(budget,'Budget')}
+   <small>${fmt(Math.ceil(peak/size))} rooms at peak · ${fmt(peak*poses)} pose deliveries/s · compact traffic is ${fmt(100*compact/json,2)}% of JSON traffic</small>`;
 }
+function setPayloads(json,compact){
+ $('bytes').value=json;
+ $('compact').value=compact;
+ show();
+}
+$('active').onclick=()=>setPayloads(985.9,22.4);
+$('idle').onclick=()=>setPayloads(266.9,18);
 $('controls').oninput=show;
 $('controls').onsubmit=e=>e.preventDefault();
 $('daily').onclick=()=>{$('avg').value=100000*30/1440;$('ccu').value=Math.ceil(4*n('avg'));show()};

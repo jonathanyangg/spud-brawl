@@ -71,6 +71,7 @@ pads (step on the glowing pad and it throws you up onto a ledge or roof).
 - **Stackyard:** a small container yard: stacks two and three high, containers you run through, catwalks, a crane.
 - **Highrise:** a city block: a parking garage, walk-ups with fire escapes, a plaza over an underpass, an elevated
   train line and an office tower.
+- **Alcatraz** is a compact Battle Royale island. Land on the Cellhouse roof, take the tunnels under it or cross the recreation yard. Open **M** for seven named landmarks.
 - **Spud Island:** a 240 m island for battle royale (and only battle royale), ringed by sea cliffs: Spudville (houses, a chapel, a bell tower),
   Radio Hill, Mash Farm (a barn with a loft and a silo, and a red tractor anyone can drive:
   walk up and press use to get in, steer with the movement keys, press use again to get out), Peel Fort on a plateau, Fry Port (stacked containers, a crane,
@@ -94,12 +95,14 @@ node tools/mapcheck.mjs   # every map: spawns, stairs, jump pads, connected grou
 dependency (pinned in `package.json`): the server serves it from `node_modules` at `/vendor/three@<version>/` and fills
 that version into the import map in `index.html`, so no CDN is needed. Run `npm install` after changing its version.
 
+See the [visual study](docs/realism.md) for the character pipeline and rendering references. With Playwright installed, `node tools/rockcard.mjs` renders Alcatraz and the full soldier model to `tools/out/`.
+
 ## Checking frame rate
 
 Use **Settings → Graphics → Auto** for adaptive detail or **Performance** for the lowest GPU load.
 The HUD stays at display resolution. High restores full detail. Reload after switching into or out of High
 to also change multisampling and depth-buffer mode, which WebGL fixes when it creates the canvas.
-Press **F3** (Fn + F3 on some Macs) during a match for FPS, active tier and internal resolution.
+Press **F3** (Fn + F3 on some Macs) during a match for FPS, active tier and internal resolution. It also shows the soldier load state and rig count, plus WebSocket round-trip time, protocol, download rate and messages per second when online.
 
 With the server running locally and Playwright Chromium available, run these separately from the checkout root.
 
@@ -116,7 +119,7 @@ compare similar gameplay states. Combat, asset loading and browser scheduling ca
 
 ## Layout
 
-- `server.js`: serves `public/` and relays player state between everyone in a room over a WebSocket at `/ws`. No game logic lives on the server.
+- `server.js` serves `public/`, the API and the room directory. `match-gateway.js` routes WebSockets at `/ws` to a room owner. `relay.js` and `snapshots.js` validate and forward updates. See [worker configuration, protocol and measurements](docs/multiplayer.md).
 - `hitcheck.js`: the relay's light check on reported hits (see Netcode below)
 - `api.js`: accounts, coins, daily spin, shop, Stripe Checkout and webhook, cloud save (`/api/...`; off until configured, see [SETUP.md](SETUP.md))
 - `supabase/schema.sql`: the database (profiles, purchases, leaderboard scores, row level security, atomic spin/buy/credit/score functions)

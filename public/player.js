@@ -2,6 +2,7 @@
 // Shooting itself, damage and kills are shared with bots and other players, so they're in game.js.
 import { initAudio, sfx, toggleMute } from './audio.js';
 import { underfoot } from './footing.js';
+import { advanceGait, newGait } from './motion.js';
 import { EYE, JUMP, KNOCK, MOVE } from './config.js';
 import { buildTable, MM, toast, toggleBigMap } from './hud.js';
 import { rebinding } from './front.js';
@@ -21,8 +22,12 @@ import {
 // ---------- input ----------
 export const keys = {};
 export let locked = false, plWorks = null, fireLatch = false, triggerUsed = false, zoomed = false, crouchTap = false;
-// out of the scope (and, trigger: let go of the trigger too), from outside this file
-export function releaseAim(trigger) { zoomed = false; if (trigger) fireLatch = false; }
+let sprintTap = null;
+// Exit the scope and cancel any queued shot when gameplay is interrupted.
+export function releaseAim(trigger) {
+  zoomed = false; sprintTap = null;
+  if (trigger) fireLatch = false;
+}
 export function requestLock() {
   // some views neither grant nor refuse the lock; fall back to drag-to-aim if nothing happens
   setTimeout(() => { if (!locked && plWorks === null) plWorks = false; }, 1200);
@@ -77,9 +82,12 @@ function pressCode(code) {
 }
 
 // ---------- player update ----------
-let stepD = 0, airT = 0, wasGround = true; // footsteps
 export function updatePlayer(dt) {
   const p = player;
+  if (!p.alive || p.drop || p.vehicle || p.knock) {
+    releaseAim(true);
+    if (vm.gait.air || vm.gait.phase || vm.gait.impact || vm.gait.weight || vm.gait.slide || vm.gait.strafe) vm.gait = newGait();
+  }
   if (!p.alive) {
     const left = Math.ceil(p.respawnAt - now);
     $('deathCount').textContent = game === 'zombies' ? 'Back next wave' : oneLife() ? `Out \u00b7 ${brAlive().length} left` : 'Back in ' + Math.max(1, left);
@@ -107,10 +115,10 @@ export function updatePlayer(dt) {
   const sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
   const wish = new V3(-sy * f + cy * s, 0, -cy * f - sy * s);
   if (wish.lengthSq() > 0) wish.normalize();
-  if (p.drop) { zoomed = false; fireLatch = false; updateDrop(p, dt, wish); dropCamera(p, dt); return; }
+  if (p.drop) { updateDrop(p, dt, wish); dropCamera(p, dt); return; }
   hideSelf();
   if (p.vehicle) { // at the wheel: drive, look round, nothing else
-    zoomed = false; fireLatch = false; crouchTap = false;
+    crouchTap = false;
     driveVehicle(p, dt, f, s);
     camera.position.set(p.pos.x, p.pos.y + EYE * poseK(p), p.pos.z);
     camera.rotation.set(p.pitch, p.yaw, 0);
@@ -118,10 +126,19 @@ export function updatePlayer(dt) {
     return;
   }
   if (p.knock) return crawl(p, dt, wish);
-  const w = p.guns[p.weapon], firing = bound('shoot') || fireLatch;
-  zoomed = bound('scope') && !p.reloading && w.kind !== 'melee';
+  const w = p.guns[p.weapon];
+  if (sprintTap && (sprintTap.gun !== w || sprintTap.readyAt !== p.nextShot || p.reloading || p.useT || p.rev)) sprintTap = null;
+  const firing = bound('shoot') || fireLatch || !!sprintTap;
+  zoomed = bound('scope') && !p.reloading && !p.useT && !p.rev && w.kind !== 'melee';
 
-  if (firing && p.sprint) { p.nextShot = Math.max(p.nextShot, now + 0.1); p.sprintBlock = now + 0.35; }
+  if (firing && p.sprint) {
+    // Keep one short tap through the sprint exit. Never queue through a
+    // reload, weapon switch, or longer weapon cooldown.
+    const readyAt = now + 0.1;
+    if (fireLatch && !p.reloading && p.nextShot <= readyAt) sprintTap = { gun: w, readyAt };
+    p.nextShot = Math.max(p.nextShot, readyAt);
+    p.sprintBlock = now + 0.35;
+  }
   // crouch toggles; crouch while sprinting slides. Crouch again or jump mid-slide to cancel it:
   // you stand straight back up into a sprint and keep the slide's speed.
   if (crouchTap) {
@@ -167,19 +184,16 @@ export function updatePlayer(dt) {
   if (bound('jump') && p.onGround) { if (p.crouchOn && canStand(p)) p.crouchOn = false; p.vel.y = JUMP; p.onGround = false; }
   moveEntity(p, dt);
   if (firing && (w.auto || !triggerUsed) && tryFire(p)) triggerUsed = true;
+  if (sprintTap && now >= sprintTap.readyAt) sprintTap = null;
   fireLatch = false; // a tap shorter than one frame still fires
   if (!oneLife() && now - p.lastHurt > 5 && p.hp < 100) p.hp = Math.min(100, p.hp + 12 * dt);
 
   const sp = Math.hypot(p.vel.x, p.vel.z);
-  if (p.onGround) vm.bob += dt * sp * 1.6;
-  // your footsteps: one per stride, quieter crouched, none while sliding; a thud when you land
-  if (p.onGround && !wasGround && airT > 0.35) sfx.land(Math.min(1, airT), underfoot(p.pos));
-  airT = p.onGround ? 0 : airT + dt; wasGround = p.onGround;
-  if (p.onGround && p.slide <= 0 && sp > 1.2) {
-    stepD += sp * dt;
-    if (stepD >= (p.sprint ? 2.5 : 1.9)) { stepD = 0; sfx.step(p.crouch > 0.5 ? 0.3 : p.sprint ? 0.85 : 0.6, underfoot(p.pos), p.sprint); }
-  } else stepD = Math.min(stepD, 1.2);
-  const bobY = reduceMotion ? 0 : Math.sin(vm.bob * 2) * 0.04 * Math.min(1, sp / 6);
+  const gait = vm.gait;
+  if (p.onGround && gait.air > 0.35) sfx.land(Math.min(1, gait.air), underfoot(p.pos));
+  advanceGait(gait, dt, sp, p.vel.x * cy - p.vel.z * sy, p.onGround, p.sprint, p.slide > 0, reduceMotion);
+  if (gait.footfall) sfx.step(p.crouch > 0.5 ? 0.3 : p.sprint ? 0.85 : 0.6, underfoot(p.pos), p.sprint);
+  const bobY = (-Math.cos(gait.phase * 2) * 0.018 * gait.weight - 0.028 * gait.impact) * (zoomed ? 0.15 : 1);
   camera.position.set(p.pos.x, p.pos.y + EYE * poseK(p) + bobY, p.pos.z);
   camera.rotation.set(p.pitch, p.yaw, reduceMotion ? 0 : p.slideK * 0.07);
   if (shake > 0 && !reduceMotion) camera.position.add(new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(shake * 0.3));
@@ -187,7 +201,7 @@ export function updatePlayer(dt) {
 
 // knocked down: crawl, look round, nothing else
 function crawl(p, dt, wish) {
-  zoomed = false; fireLatch = false; crouchTap = false; p.sprint = false; p.slide = 0; p.slideK = 0; p.crouch = 1;
+  crouchTap = false; p.sprint = false; p.slide = 0; p.slideK = 0; p.crouch = 1;
   const k = Math.min(1, (p.onGround ? 10 : 3) * dt);
   p.vel.x += (wish.x * KNOCK.speed - p.vel.x) * k; p.vel.z += (wish.z * KNOCK.speed - p.vel.z) * k;
   moveEntity(p, dt);
@@ -205,6 +219,7 @@ function touchLook(dx, dy) {
 }
 // the input listeners: game.js calls this once its own state is set up
 export function initInput() {
+  vm.reduced = reduceMotion;
   // touch screens: no pointer lock there, the on-screen controls do the aiming
   if (touchUI()) plWorks = false;
   initTouch({
@@ -255,7 +270,7 @@ export function initInput() {
   }, { passive: true });
   // Ctrl+W/T/N can't be blocked in a page, so a crouch bound to Ctrl could close the tab: ask first while in a match
   addEventListener('beforeunload', e => { if (state === 'playing') e.preventDefault(); });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; $('board').hidden = true; closeDropBar(true); });
+  addEventListener('blur', () => { releaseAim(true); for (const k in keys) keys[k] = false; $('board').hidden = true; closeDropBar(true); });
   document.addEventListener('keydown', e => {
     if (rebinding || (e.target && e.target.tagName === 'INPUT')) return;
     if (e.code === binds.mute && !e.repeat) { toast(toggleMute() ? 'Sound off' : 'Sound on'); }

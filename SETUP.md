@@ -87,8 +87,10 @@ delivery and lets you resend it (crediting is idempotent, so resending never pay
   prices in `public/economy.js` before launch. The webhook validates the exact USD amount, mode, account and pack.
   Keep USD pricing fixed and disable Adaptive Pricing for this checkout. Drain outstanding sessions before changing
   prices. Review refunds and disputes in Stripe and reconcile coins manually. Refunds do not revoke skins automatically.
-- **Tax**: digital goods are taxable in many places (EU/UK VAT, many US states). Turn on Stripe Tax or check with an
-  accountant before selling.
+- **Tax** requires a separate review before selling digital goods. This integration does not turn on automatic tax.
+  The webhook requires the final USD total to equal the catalog price. For Stripe Tax, configure tax-inclusive
+  prices and test a taxable transaction through fulfillment before launch. Adding tax on top of the listed amount
+  would cause paid sessions to fail validation. Review obligations with an accountant.
 - **Terms**: publish terms of service, a privacy policy (you store emails), and a refund policy. Say clearly that coins
   have no cash value, can't be transferred or cashed out, and are only spent on cosmetic items. EU/UK buyers have a
   14-day withdrawal right for digital content unless they explicitly waive it at purchase.
