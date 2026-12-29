@@ -751,6 +751,7 @@ if (chromium) {
   const page = async (port, opts = {}) => {
     const ctx = await browser.newContext({ reducedMotion: 'reduce', locale: 'en-US', ...opts }), pg = await ctx.newPage();
     await ctx.addInitScript(() => { if (location.protocol === 'http:' && !localStorage.getItem('spudbrawl')) localStorage.setItem('spudbrawl', JSON.stringify({ quality: 'low' })); }); // these check behaviour; the full graphics are slow to draw without a graphics card
+    pg.setDefaultNavigationTimeout(90000); // Allow shader compilation on software WebGL.
     pg.errors = []; pg.on('pageerror', e => pg.errors.push(e.message));
     pg.on('console', m => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) pg.errors.push(m.text()); });
     return pg;

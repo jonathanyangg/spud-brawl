@@ -1894,7 +1894,7 @@ function menuWarm(t) {
   const m = menuMap(); if (m === currentMap) mapSince = 0; else if (!mapSince) mapSince = t; else if (t - mapSince > 600) { setMap(m); setupBots(5, 'normal'); warm = 3; mapSince = 0; }
   if (warm > 0) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
 }
-export function tick(t) {
+export function tick(t, draw = true) {
   resize();
   if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
   const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
@@ -1937,6 +1937,7 @@ export function tick(t) {
   if (mode === 'online') netSend(false);
   listen(camera);
 
+  if (!draw) return; // Local test steps only present their final frame.
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)
   if (LIMIT > 40) { const sx = Math.round(camera.position.x / 4) * 4, sz = Math.round(camera.position.z / 4) * 4; sun.position.copy(SUN_AT); sun.position.x += sx; sun.position.z += sz; sun.target.position.set(sx, 0, sz); }
   else { sun.position.copy(SUN_AT); sun.target.position.set(0, 0, 0); }
@@ -1948,7 +1949,7 @@ export function tick(t) {
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }
 
-if (localDebug) window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
+if (localDebug) window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50, i === n - 1); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
