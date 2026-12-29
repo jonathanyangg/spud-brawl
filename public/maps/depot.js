@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { rand, boxGeo, world, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
+import { rand, canvasTex, boxGeo, world, addBox, perimeter, stairs, wall, slab, win, pad } from '../kit.js';
 import { facade, plain, surface } from '../surfaces.js';
 import { as, bogie, cable, chrome, deco, dress, floor, glass, iron, lampOn, lampPost, put, rubber, tag, wallLamp } from '../dress.js';
 import { craneLeg, girder, lyingTank, wagonSide } from '../scenery.js';
@@ -195,7 +195,80 @@ export default function depot() {
     addBox(Math.cos(a) * r, Math.sin(a) * r, rand(10, 18), rand(10, 18), h, 0, M.far, false).rotation.y = a;
   }
   dress();
+  dressWarehouse(M);
   return { sky: 0xb8c4cc, fog: [40, 115], look: 'depot',
     spawns: [[-31, -25], [-22, -26], [-14, -29], [-6.5, -26], [5, -21], [12.5, -30], [22, -16], [30.5, -24], [26, 10], [8, -10],
       [5, 17], [20, 16], [-4, 30.5], [-14, 22], [-22.5, 25], [-30.8, 2], [-14, 8], [16, 25], [-6.5, -9]] };
+}
+// Lighting is painted into the underside only. No extra shadow maps or per-frame lights.
+let ceiling, baySign;
+function dressWarehouse(M) {
+  ceiling ??= new THREE.MeshBasicMaterial({ map: canvasTex(512, g => {
+    // Draw in metres, with the skylight at x 22..28, z -4..6.
+    g.scale(512 / 20, 512 / 27); g.translate(-12, 12.5);
+    g.fillStyle = '#343e47'; g.fillRect(12, -12.5, 20, 27);
+    const wash = (x, z, radius, color) => {
+      const glow = g.createRadialGradient(x, z, 0, x, z, radius);
+      glow.addColorStop(0, color); glow.addColorStop(1, 'transparent');
+      g.fillStyle = glow; g.fillRect(x - radius, z - radius, radius * 2, radius * 2);
+    };
+    wash(25, 1, 9, '#c0d3e0');
+    for (const x of [16, 29.7]) for (const z of [-8, 1, 10]) wash(x, z, 3.6, '#e6c799');
+    for (let x = 12; x < 32; x += 0.32) {
+      g.fillStyle = '#080e164d'; g.fillRect(x, -12.5, 0.09, 27);
+      g.fillStyle = '#fff3da24'; g.fillRect(x + 0.09, -12.5, 0.04, 27);
+    }
+    for (let z = -11.5; z < 14; z += 2.5) {
+      g.fillStyle = '#090e1780'; g.fillRect(12, z - 0.12, 20, 0.24);
+    }
+  }) });
+  const panel = (x0, x1, z0, z1) => {
+    const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < uv.count; i++) {
+      const x = uv.getX(i) ? x1 : x0, z = uv.getY(i) ? z1 : z0;
+      uv.setXY(i, (x - 12) / 20, 1 - (z + 12.5) / 27);
+    }
+    const sheet = new THREE.Mesh(geo, ceiling);
+    sheet.rotation.x = Math.PI / 2;
+    sheet.position.set((x0 + x1) / 2, 5.68, (z0 + z1) / 2);
+    world.add(sheet);
+  };
+  panel(13.2, 22, -11.8, 13.8); panel(28, 31.6, -11.8, 13.8);
+  panel(22, 28, -11.8, -4); panel(22, 28, 6, 13.8);
+
+  // Keep the launch path and the doorways clear. These details have no collision.
+  const beam = (x, z, w, d) => {
+    deco(x, z, w, d, 0.13, 5.55, M.metal);
+    deco(x, z, w + 0.06, d + 0.06, 0.035, 5.52, M.frame);
+  };
+  for (let z = -11.5; z < 14; z += 2.5) {
+    if (z > -4 && z < 6) {
+      beam(17.55, z, 8.7, 0.08); beam(29.85, z, 3.5, 0.08);
+    } else beam(22.4, z, 18.4, 0.08);
+  }
+  for (const x of [21.9, 28.1]) beam(x, 1, 0.1, 25.5);
+  for (const x of [16, 29.7]) for (const z of [-8, 1, 10]) {
+    deco(x, z, 0.38, 2.5, 0.08, 5.43, M.metal);
+    for (const dx of [-0.08, 0.08]) deco(x + dx, z, 0.055, 2.3, 0.045, 5.39, lampOn);
+  }
+  for (const z of [-8, 9]) for (let i = 0; i < 6; i++)
+    deco(24.17 - 0.8 * i, z, 0.085, 1.97, 0.055, (i + 1) * 3.2 / 6 - 0.044, M.cab);
+
+  // Give each service cabinet a frame, louvres and a painted safety band.
+  for (const z of [-6, 6.5]) {
+    for (let i = -3; i <= 3; i++) {
+      deco(29.175, z + i, 0.045, 0.94, 3.35, 0.1, M.shed);
+      for (let k = 0; k < 5; k++) deco(29.13, z + i, 0.045, 0.72, 0.045, 2.7 + k * 0.115, M.frame);
+    }
+    deco(29.13, z, 0.045, 7, 0.12, 1.05, M.cab);
+  }
+  baySign ??= new THREE.MeshBasicMaterial({ map: canvasTex(256, g => {
+    g.fillStyle = '#273644'; g.fillRect(0, 0, 256, 256);
+    g.fillStyle = '#de9b34'; g.fillRect(0, 0, 256, 50);
+    g.fillStyle = '#151c22'; g.textAlign = 'center'; g.font = 'bold 30px sans-serif'; g.fillText('DEPOT', 128, 36);
+    g.fillStyle = '#d9d7c9'; g.font = 'bold 158px sans-serif'; g.fillText('03', 128, 211);
+  }) });
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 2.7), baySign);
+  sign.rotation.y = Math.PI; sign.position.set(26.6, 3.45, 13.74); world.add(sign);
 }
