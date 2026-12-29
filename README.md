@@ -94,6 +94,9 @@ node tools/mapcheck.mjs   # every map: spawns, stairs, jump pads, connected grou
 dependency (pinned in `package.json`): the server serves it from `node_modules` at `/vendor/three@<version>/` and fills
 that version into the import map in `index.html`, so no CDN is needed. Run `npm install` after changing its version.
 
+On machines that render WebGL in software, `SPUD_SOFTWARE_GL=1 npm test` reduces the pixel density of the browser tests
+while keeping the CSS viewport and assertions unchanged. Use normal pixel density for visual comparisons.
+
 ## Layout
 
 - `server.js`: serves `public/` and relays player state between everyone in a room over a WebSocket at `/ws`. No game logic lives on the server.
