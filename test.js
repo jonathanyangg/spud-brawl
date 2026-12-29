@@ -761,13 +761,23 @@ if (chromium) {
   await probe.goto(`http://localhost:${PORT}/`);
   const loaded = await probe.waitForFunction(() => window.__spud?.state === 'menu', null, { timeout: 30000 }).then(() => true, () => false);
   const why = loaded ? '' : (probe.errors.join('; ') || 'window.__spud never reached the menu');
+  if (loaded) assert.equal(await probe.evaluate(() => {
+    const handled = !window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F4', cancelable: true }));
+    __spud.setHitDebug(false);
+    return handled;
+  }), true, 'localhost retains the hit overlay shortcut and test hook');
   await probe.context().close();
   if (!loaded) console.log(`browser checks skipped: the game did not load (${why})`);
   if (loaded) try {
     // no env vars: the game is exactly as before, no account UI anywhere
     const pg = await page(PORT);
-    await pg.goto(`http://localhost:${PORT}/`);
-    await pg.waitForFunction(() => window.__spud?.state === 'menu', null, { timeout: 15000 });
+    // Use the same server under a hostname outside the localhost-only debug gate.
+    await pg.goto(`http://127.0.0.1:${PORT}/`);
+    assert.deepEqual(await pg.evaluate(async () => {
+      const game = await import('/game.js');
+      const handled = !window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F4', cancelable: true }));
+      return [game.state, '__spud' in window, 'setHitDebug' in game, handled];
+    }), ['menu', false, false, false], 'no debug hook, overlay export or F4 shortcut outside localhost');
     await pg.waitForLoadState('networkidle');
     for (const id of ['acct', 'spinOv', 'coinOv']) assert.equal(await pg.isHidden('#' + id), true, `#${id} hidden with no env vars`);
     assert.equal(await pg.isVisible('#playBtn'), true);
@@ -777,7 +787,7 @@ if (chromium) {
     }
     await pg.click('#tab-op'); assert.equal(await pg.locator('#ui [data-key="hazard"]').count(), 0, 'shop looks are not listed');
     await pg.click('#me'); assert.equal(await pg.isVisible('#nameIn'), true); assert.equal(await pg.isHidden('#acct'), true, 'no account panel on the profile');
-    await pg.click('#tab-play'); await pg.click('#playBtn'); await pg.waitForFunction(() => window.__spud.state !== 'menu');
+    await pg.click('#tab-play'); await pg.click('#playBtn'); await pg.waitForFunction(async () => (await import('/game.js')).state !== 'menu');
     assert.deepEqual(pg.errors, [], 'no page errors');
     console.log('browser (accounts off) ok');
     await pg.context().close(); // don't leave its match running behind the checks below

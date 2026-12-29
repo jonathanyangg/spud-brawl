@@ -1843,15 +1843,16 @@ export function toMenu() {
 
 initMenu(); // the menu, lobby, settings and controls wiring (menu.js)
 
+const localDebug = location.hostname === 'localhost';
 // F4: the hit spheres hitscan() really tests (head, body, legs, scaled by crouch/slide the same way), drawn as
 // wireframes on every soldier, so a new soldier model can be checked against them
 const hitDbg = { on: false, map: new Map() }, hitDbgG = new THREE.SphereGeometry(1, 12, 8);
 const hitDbgM = { head: new THREE.MeshBasicMaterial({ color: 0xff3b3b, wireframe: true, depthTest: false }), body: new THREE.MeshBasicMaterial({ color: 0x3bff6a, wireframe: true, depthTest: false }), legs: new THREE.MeshBasicMaterial({ color: 0x3ba8ff, wireframe: true, depthTest: false }) };
-export function setHitDebug(on) {
+function setHitDebug(on) {
   hitDbg.on = on;
   if (!on) { for (const g of hitDbg.map.values()) scene.remove(g); hitDbg.map.clear(); }
 }
-addEventListener('keydown', e => { if (e.code === 'F4' && !e.repeat) { e.preventDefault(); setHitDebug(!hitDbg.on); } });
+if (localDebug) addEventListener('keydown', e => { if (e.code === 'F4' && !e.repeat) { e.preventDefault(); setHitDebug(!hitDbg.on); } });
 function updateHitDebug() {
   if (!hitDbg.on) return;
   for (const [e, g] of hitDbg.map) if (!ents.includes(e)) { scene.remove(g); hitDbg.map.delete(e); }
@@ -1947,7 +1948,7 @@ export function tick(t) {
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
 }
 
-if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
+if (localDebug) window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
