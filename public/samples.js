@@ -1,6 +1,7 @@
 // Recorded sounds. Files live in public/snd/ (see docs/sounds.md for where each came from) and load when the first match
 // or click starts the audio. play() returns null until its file is ready, so callers can fall back to a made sound.
 import { audioOut } from './audio.js';
+import { channel } from './space.js';
 // name: how many takes there are (snd/<name>-1.v1.mp3, -2 ...). A random take plays each time, never the same twice running
 export const TAKES = {
   // foley: docs/sounds-foley.md
@@ -33,16 +34,16 @@ function startOf(d, sr) {
 }
 export const ready = name => !!bufs.get(name)?.length;
 // v: loudness 0..1+; rate: pitch and speed; at: seconds from now; low: a low-pass in Hz, for far away or behind walls;
-// pan: -1 left .. 1 right; dur: cut short with a quick fade; loop. Returns { stop(fade), gain, src, filter, pan } or null
-export function play(name, { v = 1, rate = 1, at = 0, low = 0, pan = 0, dur = 0, loop = false } = {}) {
+// from: who or where in the world it comes from (space.js), nothing for a sound in your own ears; dur: cut short with a
+// quick fade; loop. Returns { stop(fade), gain, src, filter } or null
+export function play(name, { v = 1, rate = 1, at = 0, low = 0, from: where = null, dur = 0, loop = false } = {}) {
   const out = audioOut(), l = bufs.get(name); if (!out || !l?.length || v <= 0.003) return null;
   let i = Math.floor(Math.random() * l.length); if (l.length > 1 && i === last.get(name)) i = (i + 1) % l.length; last.set(name, i);
-  const { ac, master } = out, t = ac.currentTime + at, src = ac.createBufferSource(), g = ac.createGain(), { buf, from } = l[i]; let node = src, filter = null, side = null;
+  const { ac, master } = out, t = ac.currentTime + at, src = ac.createBufferSource(), g = ac.createGain(), { buf, from } = l[i]; let node = src, filter = null;
   src.buffer = buf; src.playbackRate.value = rate; src.loop = loop; g.gain.setValueAtTime(v, t);
   if (low) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = low; node.connect(f); node = filter = f; }
-  if (pan && ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan)); node.connect(p); node = side = p; }
-  node.connect(g); g.connect(master); src.start(t, from);
+  node.connect(g); g.connect(where ? channel(where, loop ? 1e9 : at + (dur ? dur + 0.12 : (buf.duration - from) / rate)) : master); src.start(t, from);
   const stop = (fade = 0.04) => { const n = Math.max(ac.currentTime, t); g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, fade / 3); try { src.stop(n + fade * 2); } catch (e) {} };
   if (dur) { g.gain.setValueAtTime(v, t + dur); g.gain.setTargetAtTime(0, t + dur, 0.02); src.stop(t + dur + 0.12); }
-  return { stop, gain: g, src, filter, pan: side };
+  return { stop, gain: g, src, filter };
 }

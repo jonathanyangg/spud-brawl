@@ -45,6 +45,8 @@ export {
 import {
   applyInvite, enterLobby, initMenu, inviteLink, outOfMatch, readyOutFrame, renderLobbyUI, toggleReadyOut, updateLobby, updateReadyOut
 } from './menu.js';
+import { diveOf } from './config.js';
+import { listen } from './space.js';
 import { freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
@@ -192,10 +194,18 @@ export const angDiff = (a, b) => { let d = b - a; while (d > Math.PI) d -= Math.
 // How tall someone is right now, as a fraction of standing height: crouching and sliding lower you.
 export const poseK = e => (e.knock ? 0.45 : 1 - 0.23 * e.crouch * (1 - e.slideK) - 0.41 * e.slideK); // knocked down: on the ground
 // hit spheres at standing height: [height, radius, zone]; scaled down by poseK
-const HITS = [[1.67, 0.22, 'head'], [1.25, 0.34, 'body'], [0.55, 0.3, 'legs']];
+const HITS = [[1.67, 0.22, 'head'], [1.25, 0.34, 'body'], [0.55, 0.3, 'legs']], MID = 0.95;
+// only the blimp keeps you safe: out of its door you can be shot, skydiving or under the canopy
+export const aboard = e => e.drop?.stage === 'ride';
+// the middle of one of those spheres. Skydiving you lie flat, head first, tipping further down in a dive (as soldier.js poses it)
+export function hitC(e, y, out) {
+  if (e.drop?.stage !== 'fall') return out.set(e.pos.x, e.pos.y + y * (e.drop ? 1 : poseK(e)), e.pos.z);
+  const tip = -1.42 - 0.63 * diveOf(e.pitch || 0), along = (y - MID) * -Math.sin(tip);
+  return out.set(e.pos.x - Math.sin(e.yaw) * along, e.pos.y + MID + (y - MID) * Math.cos(tip), e.pos.z - Math.cos(e.yaw) * along);
+}
 export const eyePos = (e, out = new V3()) => out.set(e.pos.x, e.pos.y + EYE * poseK(e), e.pos.z);
-export const headC = (e, out = new V3()) => out.set(e.pos.x, e.pos.y + 1.67 * poseK(e), e.pos.z);
-export const bodyC = (e, out = new V3()) => out.set(e.pos.x, e.pos.y + 1.25 * poseK(e), e.pos.z);
+export const headC = (e, out = new V3()) => hitC(e, 1.67, out);
+export const bodyC = (e, out = new V3()) => hitC(e, 1.25, out);
 
 // ---------- physics ----------
 function overlaps(e, b, h = H * poseK(e)) {
@@ -371,7 +381,7 @@ export function poseSoldier(e, dt) {
   const ph = Math.floor(u.bob / Math.PI);
   if (ph !== u.stepPh) {
     u.stepPh = ph;
-    if (e !== player && sp > 2 && c < 0.5 && !e.seated && !e.drop && !e.zombie && e.alive !== false && state === 'playing') { const v = distVol(e.pos) * (sp > 6.5 ? 1 : 0.7); if (v > 0.08) sfx.step(v * 0.9, underfoot(e.pos), sp > 7.5); }
+    if (e !== player && sp > 2 && c < 0.5 && !e.seated && !e.drop && !e.zombie && e.alive !== false && state === 'playing') { const v = distVol(e.pos) * (sp > 6.5 ? 1 : 0.7); if (v > 0.08) sfx.step(v * 0.9, underfoot(e.pos), sp > 7.5, e); }
   }
   const sw = Math.sin(u.bob) * 0.7 * run * (1 - 0.5 * c);
   const hipY = HIP - 0.35 * c - 0.57 * s;
@@ -417,7 +427,7 @@ function doing(e, u, dt) {
   const air = e.seated ? false : e.remote ? Math.abs(u.vy) > 1.4 && rayWorld(_hb.set(e.pos.x, e.pos.y + 0.3, e.pos.z), DOWN, 1) > 0.65 && e.pos.y > 0.35 : !e.onGround;
   u.airT = air ? (u.airT || 0) + dt : 0;
   const rl = e.remote ? (e.rlOn ? clamp((now - e.rlAt) / e.rlLen, 0, 1) : 0) : e.reloading ? clamp((now - e.reloadStart) / Math.max(0.01, e.reloadEnd - e.reloadStart), 0, 1) : 0;
-  return Object.assign(_ctx, { now, gunId: w.id, reload: rl, heal: healOf(e), knock: !!e.knock, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
+  return Object.assign(_ctx, { now, gunId: w.id, reload: rl, heal: healOf(e), knock: !!e.knock && !e.drop, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
 }
 const DOWN = new V3(0, -1, 0);
 export const muzzleOf = e => e.mesh.userData.muzzle.getWorldPosition(new V3());
@@ -462,7 +472,7 @@ export function corpse(t, by) {
   const g = src.clone(); src.userData = ud;    // shares geometry and materials
   g.traverse(o => { if (o.isSprite) o.visible = false; });
   g.visible = true; g.rotation.order = 'YXZ';
-  g.position.set(t.pos.x, t.pos.y + 0.14, t.pos.z); g.rotation.set(Math.PI / 2 * 0.96, t.yaw + rand(-0.3, 0.3), 0);
+  g.position.set(t.pos.x, floorBelow(t.pos.x, t.pos.y + 0.3, t.pos.z) + 0.14, t.pos.z); g.rotation.set(Math.PI / 2 * 0.96, t.yaw + rand(-0.3, 0.3), 0);
   scene.add(g);
   piles.push({ g, born: now });
   if (piles.length > 24) clearPile(piles.shift());
@@ -490,12 +500,10 @@ function updateFallen(p, dt) {
   if (p.y > 0) { p.vy -= G * dt; const drop = -p.vy * dt, below = rayWorld(_hb.set(p.e.pos.x, p.y + 0.4, p.e.pos.z), DOWN, 60) - 0.4; if (below > 0.01) p.y = Math.max(0, p.y - Math.min(drop, below)); else p.vy = 0; p.g.position.y = p.y; } // shot off a roof: down to what's below
   p.dead.k = clamp(age / 0.7, 0.001, 1);
   detailFor(p.g, camera); poseModel(p.g, p.e, dt, { now, gunId: p.gun, reload: 0, heal: null, shot: 9, dead: p.dead });
-  if (age > 3) p.done = true;
+  if (age > 3 && !(p.vy < 0)) p.done = true; // still falling: not yet
 }
 
 export const distVol = pos => state === 'playing' ? clamp(1 - pos.distanceTo(camera.position) / 60, 0, 1) * 0.7 : 0;
-// which side a sound comes from: -1 left .. 1 right, by the way I face
-export const panOf = pos => { const m = camera.matrixWorld.elements, x = pos.x - camera.position.x, z = pos.z - camera.position.z, d = Math.hypot(x, z); return d < 1 ? 0 : clamp((x * m[0] + z * m[2]) / d, -1, 1) * 0.7; };
 
 // ---------- game state ----------
 export let state = 'menu', now = 0, mode = 'bots', game = 'ffa';
@@ -638,7 +646,7 @@ export function startReload(e) {
   e.reloading = true; e.reloadStart = now; e.reloadEnd = now + rt; e.reloadWeapon = e.weapon;
   if (e.rlStop) e.rlStop();
   e.cycStop?.(); // reloading works the pump or bolt itself
-  e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon], e.isPlayer ? 0 : panOf(e.pos));
+  e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon], e.isPlayer ? null : e);
 }
 export function switchWeapon(e, i) {
   if (i === e.weapon || i < 0 || i >= e.guns.length) return;
@@ -696,7 +704,7 @@ export function tryFire(e) {
     e.cycStop = sfxShot(w.id, 1, { sup: w.sup, by: e, mine: true, cycle: e.ammo[e.weapon] > 0 });
     e.pitch = clamp(e.pitch + w.kick * rand(0.7, 1.1), -1.45, 1.45); e.yaw += w.kick * rand(-0.35, 0.35);
     vm.kick = Math.min(1, vm.kick + (w.id === 0 || w.id === 3 ? 0.35 : 1)); if (!w.sup && !melee) vm.flashUntil = now + 0.045;
-  } else sfxShot(w.id, distVol(e.pos), { sup: w.sup, by: e, pan: panOf(e.pos) });
+  } else sfxShot(w.id, distVol(e.pos), { sup: w.sup, by: e });
   if (!melee && e.ammo[e.weapon] <= 0) startReload(e);
   return true;
 }
@@ -705,10 +713,9 @@ function hitscan(shooter, o, d, w, muzzle, acc) {
   const melee = w.kind === 'melee', pad = melee ? 0.3 : 0;
   let best = rayWorld(o, d, w.range), target = null, zone = null, aimHit = null;
   for (const t of ents) {
-    if (t === shooter || !t.alive || t.drop || (game === 'zombies' && !t.zombie && !shooter.zombie) || sameTeam(t, shooter)) continue; // no friendly fire
-    const k = poseK(t);
+    if (t === shooter || !t.alive || aboard(t) || (game === 'zombies' && !t.zombie && !shooter.zombie) || sameTeam(t, shooter)) continue; // no friendly fire
     for (const [y, r, z] of HITS) {
-      const th = raySphere(o, d, _h.set(t.pos.x, t.pos.y + y * k, t.pos.z), r + pad);
+      const th = raySphere(o, d, hitC(t, y, _h), r + pad);
       if (th !== null && th < best) { best = th; target = t; zone = z; }
     }
   }
@@ -733,7 +740,7 @@ function hitscan(shooter, o, d, w, muzzle, acc) {
   return hit;
 }
 export function damage(t, amt, src, wname, head, pt) {
-  if (t.remote || !t.alive || t.drop || now < t.protectUntil) return;
+  if (t.remote || !t.alive || aboard(t) || now < t.protectUntil) return;
   if (t.knock) { // already down: it comes off the knock bar, and whoever finishes them gets the kill
     const k = t.knock; k.hp -= amt; t.flash = 0.12;
     if (pt) bleed(pt);
@@ -778,6 +785,7 @@ function kill(t, src, wname, head) {
   bodyC(t, _b); bleed(_b, true, 1);
   corpse(t, self ? null : src);
   if (t.mesh) t.mesh.visible = false;
+  if (t.drop) { t.drop = null; setCanopy(t, false); if (t.isPlayer) hideSelf(); } // shot out of the sky
   if (oneLife()) { dropAll(t); t.useT = null; }
   t.respawnAt = (t.isPlayer && game === 'zombies') || oneLife() ? Infinity : now + (t.isPlayer ? 4 : 3); // zombies: back next wave
   if (t.isPlayer) {
@@ -931,7 +939,7 @@ function updateNades(dt) {
       const wall = rayWorld(prev, dir, len);
       n.pos.addScaledVector(dir, Math.min(wall, len));
       let hit = wall < len;
-      if (!hit) for (const t of ents) if (t.alive && !t.drop && t !== n.owner && bodyC(t, _b).distanceTo(n.pos) < 0.9) { hit = true; break; }
+      if (!hit) for (const t of ents) if (t.alive && !aboard(t) && t !== n.owner && bodyC(t, _b).distanceTo(n.pos) < 0.9) { hit = true; break; }
       n.m.position.copy(n.pos); n.m.lookAt(_h.copy(n.pos).add(n.vel));
       puff(prev, { color: 0xc4c0b8, size: 0.9, life: 0.9, rise: 0.3, opacity: 0.55 });
       if (hit || now >= n.fuse) { if (hit) n.pos.addScaledVector(dir, -0.2); detonate(n); scene.remove(n.m); nades.splice(i, 1); }
@@ -970,7 +978,7 @@ function appliesHere(t, owner) {
 const blastVol = pos => (state === 'playing' ? clamp(1 - pos.distanceTo(camera.position) / 70, 0.15, 1) : 0);
 function explode(pos, owner, wname, maxDmg, RAD) {
   boom(pos, RAD, floorBelow(pos.x, pos.y + 0.3, pos.z)); burst(pos, [0x3a3a3a, 0x6b6660, 0x2a2724], 14, 10, 0.09, 0.9);
-  sfx.boom(blastVol(pos));
+  sfx.boom(blastVol(pos), pos.clone());
   for (const t of ents) {
     if (!appliesHere(t, owner)) continue;
     bodyC(t, _b); const d = _b.distanceTo(pos);
@@ -988,7 +996,7 @@ function explode(pos, owner, wname, maxDmg, RAD) {
 // stun: anyone in reach and not behind cover moves and turns slowly for a few seconds
 function stunBlast(pos, owner) {
   burst(pos, [0x7fc4ff, 0xffffff, 0x3d6f9e], 10, 7, 0.05, 0.6); puff(pos, { color: 0x9fd0ff, size: 5, life: 0.35, opacity: 0.8, add: true }); puff(pos, { color: 0xb9c6d2, size: 3.5, life: 1.1, rise: 0.6, opacity: 0.6 }); spark(pos, 14);
-  sfx.stun(blastVol(pos));
+  sfx.stun(blastVol(pos), pos.clone());
   for (const t of ents) {
     if (!appliesHere(t, owner)) continue;
     bodyC(t, _b); const d = _b.distanceTo(pos); if (d > 8) continue;
@@ -1001,7 +1009,7 @@ function stunBlast(pos, owner) {
 
 function flashBlast(pos, owner) {
   burst(pos, [0xffffff, 0xfff6d0], 6, 8, 0.05, 0.4); puff(pos, { color: 0xffffff, size: 7, life: 0.25, opacity: 1, add: true }); puff(pos, { color: 0xd8d8d4, size: 3, life: 1, rise: 0.7, opacity: 0.6 }); spark(pos, 16);
-  sfx.flash(blastVol(pos));
+  sfx.flash(blastVol(pos), pos.clone());
   for (const t of ents) {
     if (!appliesHere(t, owner)) continue;
     eyePos(t, _o); const d = _o.distanceTo(pos); if (d > 22) continue;
@@ -1356,14 +1364,14 @@ const _sd = new V3(), _so = new V3();
 function spillSpot(x, y, z, k, n, a0 = 0, r0 = 1) {
   const a = a0 + (n > 1 ? (k / n) * Math.PI * 2 : 0), dx = -Math.sin(a), dz = -Math.cos(a);
   const d = Math.max(0.2, Math.min(r0, rayWorld(_so.set(x, y + 0.4, z), _sd.set(dx, 0, dz), r0 + 0.5) - 0.45));
-  const px = x + dx * d, pz = z + dz * d;
-  return [px, floorBelow(px, y + 0.6, pz), pz];
+  const under = floorBelow(x, y + 0.6, z); // not off a ledge or down a stairwell: closer in, then
+  for (const q of [d, d * 0.5, 0]) { const px = x + dx * q, pz = z + dz * q, py = floorBelow(px, y + 0.6, pz); if (py > under - 0.6 || !q) return [px, py, pz]; }
 }
 function addItem(id, spec, x, y, z, fx = x, fz = z) {
   if (CH.byId.has(id)) return;
   const it = { id, ...spec, x, y, z, fx, fz, born: now, ph: Math.random() * 6, ...itemMesh(spec) };
   CH.items.push(it); CH.byId.set(id, it);
-  if (CH.items.length > 140) takeItem(CH.items[0], true);
+  if (CH.items.length > 140) takeItem(CH.items.find(o => o.kind !== 'gun') || CH.items[0], true); // too much on the ground: the oldest ammo, heal or kit goes, so no chest is left without its gun
 }
 export function takeItem(it, quiet) {
   scene.remove(it.mesh); CH.byId.delete(it.id);
@@ -1376,7 +1384,7 @@ export function openChest(i, by, fromNet) {
   if (fromNet && SUPPLY.state !== 'off' && (c ? c.falling : i === CH.list.length && !SUPPLY.crate)) { SUPPLY.pendingOpen = true; return; }
   if (!c || c.open || c.falling) return;
   c.open = true; c.beam.visible = false; c.trims.forEach(m => { m.material = chestSpent; });
-  if (state === 'playing') sfx.chest(by === player ? 1 : distVol(c.mesh.position));
+  if (state === 'playing') sfx.chest(by === player ? 1 : distVol(c.mesh.position), c.mesh.position);
   const loot = chestLoot(i);
   loot.forEach((it, k) => { const [x, y, z] = spillSpot(c.x, c.y, c.z, 0, 1, c.rot + (k - (loot.length - 1) / 2) * 0.75, 1.3); addItem('c' + i + ':' + k, it, x, y, z, c.x, c.z); });
   if (!fromNet && mode === 'online') netEvent('c', i);
@@ -1926,6 +1934,7 @@ export function tick(t) {
   if (state === 'lobby') updateLobby();
   updateInv(); updateTouch(); updateDebug(); updateHitDebug();
   if (mode === 'online') netSend(false);
+  listen(camera);
 
   // big maps: the sun's shadow box follows the camera (snapped, so shadows don't shimmer)
   if (LIMIT > 40) { const sx = Math.round(camera.position.x / 4) * 4, sz = Math.round(camera.position.z / 4) * 4; sun.position.copy(SUN_AT); sun.position.x += sx; sun.position.z += sz; sun.target.position.set(sx, 0, sz); }
@@ -1942,7 +1951,7 @@ if (location.hostname === 'localhost') window.__spud = { quality: () => Q, info:
   CH, FLIGHT, useKey, loadModel, MODELS, setHitDebug, HITS, startHeal, get LIMIT() { return LIMIT; },
   applyRemote: (id, s, seat) => applyRemote(id, s, seat), renderLobbyUI: () => renderLobbyUI(), enterLobby: () => enterLobby(),
   camAt: (x, y, z, tx, ty, tz) => { camHold = true; camera.position.set(x, y, z); camera.lookAt(tx, ty, tz); }, boxes, STAIRS, PADS, SPAWNS, startGame, toMenu: () => toMenu(), get game() { return game; }, get state() { return state; }, get now() { return now; },
-  kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow(),
+  hitC, eyePos, WEAPONS, kill: (t, by = player) => kill(t, by, "Pistol", false), damage: (t, n, by) => damage(t, n, by, "SMG", false), actionOf, nearKnocked, squadmates: () => squadmates(), winnerNow: () => winnerNow(),
   boom: (t, n) => damage(t, n, null, 'Frag', false), throws: e => { e.frags = 1; e.nadeReady = 0; throwNade(e); return nades.at(-1)?.type; },
   newBrSeed, chestLoot, addItem, decItems, encItems, dropGun, currentSpread, startReload, openChest };
 applyQuality();

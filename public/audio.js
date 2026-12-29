@@ -43,15 +43,15 @@ export function wind(k) {
   if (k <= 0) { air.s.stop(t + 0.8); air = null; }
 }
 // the blimp's two engines: a loop that swells, brightens and turns with you as it goes by. d: metres from the camera (null when
-// it isn't there); pan: -1 left .. 1 right; aboard: riding it. Coming closer it sounds a little higher, going away lower
+// it isn't there); from: the blimp; aboard: riding it. Coming closer it sounds a little higher, going away lower
 const HEAR = 260;
-let eng = null;
-export function blimpSound(d, pan = 0, aboard = false) {
+let eng = null; const seat = { pos: null, inside: false };
+export function blimpSound(d, from = null, aboard = false) {
   if (!ac || (!eng && (d == null || d >= HEAR))) return;
   const t = ac.currentTime;
   if (d == null) { eng.stop(0.5); eng = null; return; }
   if (!eng) {
-    eng = play('blimp', { v: 0.004, low: 600, pan: 0.001, loop: true }); if (!eng) return; // not loaded yet
+    eng = play('blimp', { v: 0.004, low: 600, from: from && Object.assign(seat, { pos: from.position }), loop: true }); if (!eng) return; // not loaded yet
     eng.src.loopStart = 0.2; eng.src.loopEnd = 7.2; eng.d = d; eng.t = t; eng.v = 0; // the file repeats after exactly 7 s, with spare at both ends
   }
   const near = Math.max(0, 1 - d / HEAR), dt = t - eng.t;
@@ -59,7 +59,7 @@ export function blimpSound(d, pan = 0, aboard = false) {
   eng.gain.gain.setTargetAtTime(aboard ? 0.7 : 0.65 * near * near, t, 0.15);
   eng.filter.frequency.setTargetAtTime(aboard ? 5000 : 350 + 6500 * near ** 3, t, 0.15);
   eng.src.playbackRate.setTargetAtTime(aboard ? 1 : 340 / (340 + Math.max(-60, Math.min(60, eng.v))), t, 0.2);
-  eng.pan?.pan.setTargetAtTime(aboard ? 0 : pan * near, t, 0.1);
+  seat.inside = aboard; // riding it, it's all round you
 }
 function tone(freq, dur, vol, type = 'square', to, at = 0) {
   if (!ac || muted || vol <= 0.005) return null;
@@ -82,22 +82,22 @@ function madeShot(wi, v) {
 const GUN = ['smg', 'shotgun', 'sniper', 'ar'], BODY = [0.9, 1, 1, 0.85], TAIL = [0.5, 0.75, 0.9, 0.55], FAR = [1.7, 2.1, 2.7, 1.9], tails = new WeakMap();
 const wob = () => 0.97 + Math.random() * 0.06; // about 3% up or down in pitch
 // wi: weapon index; v: loudness, 1 for my own gun and up to 0.7 for someone else's, less with distance (distVol).
-// sup: suppressed; pan: -1 left .. 1 right; by: who fired; mine: my own gun; cycle: work the pump or bolt after it.
+// sup: suppressed; by: who fired, and where it's heard from; mine: my own gun, in my own ears; cycle: work the pump or bolt after it.
 // Returns stop(), for the pump or bolt if I switch or reload first
-export function sfxShot(wi, v, { sup = false, pan = 0, by = null, mine = false, cycle = false } = {}) {
+export function sfxShot(wi, v, { sup = false, by = null, mine = false, cycle = false } = {}) {
   if (!ac || muted || v <= 0.005) return () => {};
-  const far = mine ? 0 : Math.max(0, 1 - v / 0.7), name = 'gun-' + GUN[wi], low = far > 0.12 ? 16000 * 0.06 ** far : 0, rate = wob();
+  const far = mine ? 0 : Math.max(0, 1 - v / 0.7), name = 'gun-' + GUN[wi], low = far > 0.12 ? 16000 * 0.06 ** far : 0, rate = wob(), from = mine ? null : by;
   if (wi >= 4) {
-    const rec = 'gun-' + (wi === 4 ? 'rpg' : 'knife'), p = wi === 4 && far > 0.55 && play('gun-rpg-far', { v: v * 1.2, rate, pan }) || play(rec, { v: v * 0.85, rate, pan, low });
+    const rec = 'gun-' + (wi === 4 ? 'rpg' : 'knife'), p = wi === 4 && far > 0.55 && play('gun-rpg-far', { v: v * 1.2, rate, from }) || play(rec, { v: v * 0.85, rate, from, low });
     if (!p) madeShot(wi, v); return () => {};
   }
-  const body = play(name + (sup ? '-sup' : ''), { v: v * BODY[wi] * (sup ? 0.62 : 1 - 0.6 * far), rate, pan, low });
+  const body = play(name + (sup ? '-sup' : ''), { v: v * BODY[wi] * (sup ? 0.62 : 1 - 0.6 * far), rate, from, low });
   if (!body) madeShot(wi, sup ? v * 0.35 : v);
   else {
     if (by) tails.get(by)?.stop(0.05);
-    const t = sup ? play('gun-sup-tail', { v: v * 0.4, rate, pan, low }) : play(name + '-tail', { v: v * TAIL[wi] * (1 - 0.4 * far), rate, pan, low: low && low * 0.7 });
+    const t = sup ? play('gun-sup-tail', { v: v * 0.4, rate, from, low }) : play(name + '-tail', { v: v * TAIL[wi] * (1 - 0.4 * far), rate, from, low: low && low * 0.7 });
     if (by && t) tails.set(by, t);
-    if (!sup && far > 0.25) { const f = play(name + '-far', { v: v * FAR[wi] * Math.min(1, (far - 0.25) / 0.4), rate, pan }); if (f && by) { const s = t; tails.set(by, { stop: q => { s?.stop(q); f.stop(q * 2); } }); } }
+    if (!sup && far > 0.25) { const f = play(name + '-far', { v: v * FAR[wi] * Math.min(1, (far - 0.25) / 0.4), rate, from }); if (f && by) { const s = t; tails.set(by, { stop: q => { s?.stop(q); f.stop(q * 2); } }); } }
   }
   // the pump comes back and goes home with the hands on screen (viewmodel.js: 0.16 to 0.62 s after the shot), the bolt likewise
   const work = !cycle ? [] : wi === 1 ? [['pumpBack', 0.29], ['pumpFwd', 0.5]] : wi === 2 ? [['boltUp', 0.28], ['boltBack', 0.38], ['boltFwd', 0.53], ['boltDown', 0.655]] : [];
@@ -125,9 +125,9 @@ const RL = {
 // the made clicks are short and narrow-band, so they get lost next to gunfire at the same level: all of them get this boost
 const RL_GAIN = 2.5, REC_GAIN = 0.85;
 // list: [step, when] with `when` times `dur` in seconds; gap: seconds until the next shell cuts this one off. Returns stop()
-function steps(list, dur, v, { pan = 0, low = 0, rate = 1, gap = 0 } = {}) {
+function steps(list, dur, v, { from = null, low = 0, rate = 1, gap = 0 } = {}) {
   const on = list.flatMap(([k, at]) => {
-    const r = ready('gun-' + REC[k]) ? play('gun-' + REC[k], { v: v * REC_GAIN * (0.9 + Math.random() * 0.2), at: at * dur, rate: rate * wob(), pan, low, dur: k === 'shell' ? gap : 0 }) : null;
+    const r = ready('gun-' + REC[k]) ? play('gun-' + REC[k], { v: v * REC_GAIN * (0.9 + Math.random() * 0.2), at: at * dur, rate: rate * wob(), from, low, dur: k === 'shell' ? gap : 0 }) : null;
     return r ? [() => r.stop(0.03)] : RL[k](at * dur, v * RL_GAIN).filter(Boolean).map(s => () => { try { s.stop(); } catch (e) {} });
   });
   return () => { for (const f of on) f(); };
@@ -141,13 +141,13 @@ const RELOADS = [
   [['magOut', 0.17], ['magIn', 0.59], ['catch', 0.81]],                    // AR
   [['tube', 0.58], ['latch', 0.76]],                                       // RPG
 ];
-// wi: weapon index; dur: reload seconds; v: loudness; shells: how many go in (shotgun); pan: -1 left .. 1 right. Returns stop(),
+// wi: weapon index; dur: reload seconds; v: loudness; shells: how many go in (shotgun); from: who's reloading, null for me. Returns stop(),
 // for when the reload is cut short (a weapon switch, a heal)
-export function sfxReload(wi, dur, v = 1, shells = 4, pan = 0) {
+export function sfxReload(wi, dur, v = 1, shells = 4, from = null) {
   if (!ac || muted || v <= 0.02) return () => {};
   const n = Math.max(1, Math.min(8, shells)), list = wi === 1 ? [...Array(n).keys()].map(i => ['shell', 0.1 + 0.72 * (i + 0.42) / n]).concat([['pumpBack', 0.88], ['pumpFwd', 0.945]]) : RELOADS[wi];
   if (!list) return () => {};
-  return steps(list, dur, v, { pan, low: v < 0.6 ? 2500 + 12000 * v : 0, rate: wi === 2 ? 0.92 : 1, gap: 0.72 * dur / n + 0.08 });
+  return steps(list, dur, v, { from, low: v < 0.6 ? 2500 + 12000 * v : 0, rate: wi === 2 ? 0.92 : 1, gap: 0.72 * dur / n + 0.08 });
 }
 // ---------- everything but guns ----------
 // made sounds: only heard until the recordings have loaded
@@ -177,7 +177,8 @@ const made = {
 const rec = (name, v, o = {}) => play(name, { ...o, v, rate: (o.rate || 1) * (0.96 + Math.random() * 0.08) });
 const AIR = 0.4, SLIDE = { grass: 'slide-soft', sand: 'slide-soft', snow: 'slide-soft', gravel: 'slide-gravel' }; // stone, wood and metal: slide-hard
 let healing = null;
-// v: loudness, from distance and how fast they move; ground: what's underfoot (footing.js), grass if not given
+// v: loudness, from distance and how fast they move; ground: what's underfoot (footing.js), grass if not given;
+// from: who or where in the world it comes from, nothing for your own
 export const sfx = {
   hit: () => rec('ui-hit', 0.36) || made.hit(),
   head: () => rec('ui-head', 0.4) || made.head(),
@@ -186,25 +187,25 @@ export const sfx = {
   ping: () => rec('ping', 0.4) || made.ping(),
   pingEnemy: () => rec('ping-enemy', 0.42) || made.pingEnemy(),
   // near and far are different recordings: the blast itself up close, a dull roll from across the map, some of each between
-  boom: v => {
-    const near = Math.max(0, Math.min(1, (v - 0.4) / 0.4)), a = near > 0 && rec('boom', 1.2 * v * Math.sqrt(near), { low: near < 1 ? 900 + 9000 * near : 0 });
-    const b = near < 1 && rec('boom-far', 1.1 * v * Math.sqrt(1 - near)); if (!a && !b) made.boom(v);
+  boom: (v, from) => {
+    const near = Math.max(0, Math.min(1, (v - 0.4) / 0.4)), a = near > 0 && rec('boom', 1.2 * v * Math.sqrt(near), { from, low: near < 1 ? 900 + 9000 * near : 0 });
+    const b = near < 1 && rec('boom-far', 1.1 * v * Math.sqrt(1 - near), { from }); if (!a && !b) made.boom(v);
   },
-  stun: v => rec('stun', 0.85 * v, { low: v < 0.7 ? 1000 + 9000 * v : 0 }) || made.stun(v),
-  flash: v => { if (!rec('flash', v, { low: v < 0.7 ? 1000 + 9000 * v : 0 })) return made.flash(v); if (v > 0.6) rec('ring', 0.1 * (v - 0.6), { at: 0.05 }); }, // your ears ring if it went off near you
-  chest: (v = 1) => rec('chest', 0.42 * v) || made.chest(v),
+  stun: (v, from) => rec('stun', 0.85 * v, { from, low: v < 0.7 ? 1000 + 9000 * v : 0 }) || made.stun(v),
+  flash: (v, from) => { if (!rec('flash', v, { from, low: v < 0.7 ? 1000 + 9000 * v : 0 })) return made.flash(v); if (v > 0.6) rec('ring', 0.1 * (v - 0.6), { at: 0.05 }); }, // your ears ring if it went off near you
+  chest: (v = 1, from) => rec('chest', 0.42 * v, { from }) || made.chest(v),
   pick: () => rec('pick', 0.3) || made.pick(),
   // run: a sprint comes down harder and lower, with your kit shifting on you
-  step: (v = 1, ground = 'grass', run = false) => { if (!rec('step-' + ground, 0.24 * v, { rate: run ? 0.93 : 1 })) return made.step(v); if (run) rec('gear', 0.15 * v); },
+  step: (v = 1, ground = 'grass', run = false, from) => { if (!rec('step-' + ground, 0.24 * v, { from, rate: run ? 0.93 : 1 })) return made.step(v); if (run) rec('gear', 0.15 * v, { from }); },
   land: (v = 1, ground = 'grass') => { if (!rec('land', 0.32 * v)) return made.land(v); rec('step-' + ground, 0.2 * v, { rate: 0.9 }); },
-  crash: (v = 1) => rec('crash', 0.38 * v) || made.crash(v), // something heavy and metal: a tractor into a wall, a crate landing
+  crash: (v = 1, from) => rec('crash', 0.38 * v, { from }) || made.crash(v), // something heavy and metal: a tractor into a wall, a crate landing
   heal: () => rec('heal', 0.45) || made.heal(),
   // the work of a heal, spread over the time it takes; healing(null) breaks it off
   healing: (kind, secs) => { if (healing) healing.stop(0.08); healing = kind ? play(kind, { v: 0.36, rate: (kind === 'medkit' ? 5 : 2.2) / secs }) : null; },
   // out of the blimp's door into the slipstream
   jump: () => rec('blimp-jump', 0.42) || made.toss(),
   // the supply crate let go high above: a clunk, then its parachute filling. v: loudness, from distance
-  release: (v = 1) => { rec('crash', 0.3 * v, { low: 900 + 3000 * v, rate: 1.25 }); rec('glider', 0.45 * v, { low: 1200 + 4000 * v, at: 0.5 }); },
+  release: (v = 1, from) => { rec('crash', 0.3 * v, { from, low: 900 + 3000 * v, rate: 1.25 }); rec('glider', 0.45 * v, { from, low: 1200 + 4000 * v, at: 0.5 }); },
   glider: () => rec('glider', 0.35) || made.glider(),
   pad: () => rec('pad', 0.5) || made.pad(),
   toss: (pin = true) => { if (!rec('toss', 0.26, { at: pin ? 0.07 : 0 })) return made.toss(); if (pin) rec('pin', 0.22); },

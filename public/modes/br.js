@@ -13,7 +13,7 @@ import { botHost, net, num, r2 } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
 import { HALF, LIMIT, SPAWNS } from '../world.js';
 import {
-  angDiff, camera, CH, chestMesh, damage, distVol, ents, grav, mode, moveEntity, now, oneLife, openChest, panOf, pick, player, poseSoldier, rayWorld, scene,
+  angDiff, camera, CH, chestMesh, damage, distVol, ents, grav, mode, moveEntity, now, oneLife, openChest, pick, player, poseSoldier, rayWorld, scene,
   settings, state, tick
 } from '../game.js';
 
@@ -134,7 +134,7 @@ export function updateFlight() {
 // its engines, from wherever you are; aboard, the camera hangs behind it, so they stay steady as you look around
 function hearBlimp(m) {
   if (state !== 'playing' || !m.visible) return blimpSound(null);
-  blimpSound(m.position.distanceTo(camera.position), panOf(m.position), !!(player.drop && player.drop.stage === 'ride'));
+  blimpSound(m.position.distanceTo(camera.position), m, !!(player.drop && player.drop.stage === 'ride'));
 }
 
 // ---------- battle royale: the supply drop ----------
@@ -177,7 +177,7 @@ function spawnCrate() {
   const y0 = FLIGHT.y - 5, gy = floorBelow(SUPPLY.x, y0, SUPPLY.z);
   const c = { i: CH.list.length, x: SUPPLY.x, y: y0, z: SUPPLY.z, gy, rot: 0, open: false, claim: null, supply: true, falling: true };
   chestMesh(c); CH.list.push(c); SUPPLY.crate = c;
-  if (state === 'playing') sfx.release(clamp(1 - c.mesh.position.distanceTo(camera.position) / 260, 0, 1));
+  if (state === 'playing') sfx.release(clamp(1 - c.mesh.position.distanceTo(camera.position) / 260, 0, 1), c.mesh.position);
   c.mesh.scale.setScalar(1.4);
   c.beam.material = lootBeam(0xff8a3c, 1, 1).material; c.beam.scale.set(0.5, 45, 0.5); c.beam.visible = false;
   c.chute = cargoChute(); c.mesh.add(c.chute);
@@ -207,7 +207,7 @@ export function updateSupply(dt) {
     sway(c.chute, now);
     if (c.y <= c.gy) {
       c.falling = false; c.mesh.rotation.z = 0; c.mesh.remove(c.chute); c.beam.visible = true;
-      if (state === 'playing') sfx.crash(distVol(c.mesh.position));
+      if (state === 'playing') sfx.crash(distVol(c.mesh.position), c.mesh.position);
       if (S.pendingOpen) openChest(c.i, null, true); // someone else's screen already opened it
     }
   }
@@ -255,7 +255,7 @@ function openGlider(e) {
 }
 export const LOOT_WINDOW = 25; // seconds after landing that a bot ignores other bots (unless one shoots it); players are fair game
 function land(e) {
-  e.drop = null; setCanopy(e, false); e.landedAt = now; e.hurtBy = null;
+  e.drop = null; setCanopy(e, false); e.landedAt = now;
   if (e.mesh) e.mesh.visible = true;
   if (e.isPlayer) { sfx.land(0.8, underfoot(e.pos)); sfx.slide(); }
 }

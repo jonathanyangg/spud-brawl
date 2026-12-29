@@ -6,7 +6,7 @@ import { sfxShot } from './audio.js';
 import { V3, clamp, rand } from './util.js';
 import {
   DROP_ST, FLIGHT, HEAL_KEYS, LOOT_WINDOW, _f, _h, _o, angDiff, botArm, botDrop, botLoot, botThrow, botSquads, cfg, squadBotCount, distVol, ents, eyePos, fwdVec, grip, headC, moveEntity,
-  idOf, isUp, muzzleOf, newEntity, now, oneLife, panOf, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, soldierMesh, squadsOn,
+  idOf, isUp, muzzleOf, newEntity, now, oneLife, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, soldierMesh, squadsOn,
   startHeal, startReload, startRevive, state, storm, teams, teamsOn, tracer, tryFire, versus
 } from './game.js';
 import { botHost, cleanName, net, num, quiet, r2, remoteDrop, remoteReload } from './netsync.js';
@@ -293,7 +293,7 @@ function botShotFx(b) {
   b.shotAt = now; if (!b.hush) b.firedAt = now; // the recoil, and a red dot
   eyePos(b, _o); fwdVec(b.yaw, b.pitch, _f);
   tracer(muzzleOf(b), _o.clone().addScaledVector(_f, rayWorld(_o, _f, w.range)), false);
-  sfxShot(w.id, distVol(b.pos), { sup: !!b.su, by: b, pan: panOf(b.pos) });
+  sfxShot(w.id, distVol(b.pos), { sup: !!b.su, by: b });
 }
 export function removeNetBot(b) {
   scene.remove(b.mesh); net.bots.delete(b.peer);

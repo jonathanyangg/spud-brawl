@@ -803,7 +803,15 @@ if (chromium) {
         const key = (t, c) => document.dispatchEvent(new KeyboardEvent(t, { code: c })), light = () => p.res.light, drops = [], stand = (x, z) => { p.pos.set(x, 0, z); p.vel.set(0, 0, 0); }, [cx, cz] = [s.SPAWNS[0][0], s.SPAWNS[0][1]]; stand(cx, cz); s.step(30);
         p.res = { light: 90, shells: 0, heavy: 0, rockets: 0 }; p.weapon = 0; s.CH.items.length = 0; key('keydown', 'KeyF'); key('keyup', 'KeyF'); drops.push(light(), s.CH.items.length);
         const at = p.pos.clone(), it = s.CH.items[0]; s.ents.forEach(e => { if (e !== p) e.alive = false; }); s.step(40); drops.push(light()); it.x += 9; s.step(2); it.x -= 9; p.pos.copy(at); s.step(4); drops.push(light());
-        s.boom(p, 50); return { menu, start, loot, guns, sent, bad, big, drops, hp: p.hp, nade: s.throws(p) };
+        // out of the blimp you can be shot, falling or gliding; aboard you can't, and the dead don't stay up there
+        const foe = s.ents.find(e => e.ai), sky = {}; for (const stage of ['ride', 'fall', 'glide']) {
+          Object.assign(foe, { alive: true, hp: 100, armor: 0, protectUntil: 0, drop: { stage, at: 0 } }); foe.pos.set(p.pos.x + 12, 40, p.pos.z); foe.yaw = 0.7; foe.pitch = 0; p.pos.y = 40; p.crouch = 0;
+          const m = s.hitC(foe, 1.25, foe.pos.clone()), o = s.eyePos(p), d = m.sub(o).normalize(); p.yaw = Math.atan2(-d.x, -d.z); p.pitch = Math.asin(d.y); p.guns = [s.WEAPONS[3]]; p.ammo = [30]; p.weapon = 0; p.nextShot = 0; p.reloading = false; p.onGround = true; p.vel.set(0, 0, 0); s.tryFire(p); sky[stage] = foe.hp < 100; }
+        s.kill(foe, p); sky.after = foe.drop; p.pos.copy(at);
+        // open every chest at once: more than the ground can hold, and still every gun is there
+        s.newBrSeed('full'); s.startGame(); p.protectUntil = 0; p.drop = null; p.pos.set(500, 0, 500); for (let k = 0; k < 40; k++) s.addItem('junk' + k, { kind: 'ammo', type: 'light', qty: 30 }, 0, 0, 0); s.CH.list.forEach(c => s.openChest(c.i, p)); for (let k = 0; k < 140; k++) s.addItem('more' + k, { kind: 'ammo', type: 'light', qty: 30 }, 0, 0, 0);
+        const gunsLeft = s.CH.list.every(c => s.CH.items.some(i => i.kind === 'gun' && i.id.startsWith('c' + c.i + ':'))); p.pos.copy(at);
+        s.boom(p, 50); return { sky, gunsLeft, menu, start, loot, guns, sent, bad, big, drops, hp: p.hp, nade: s.throws(p) };
       });
       assert.deepEqual(q.errors, [], 'no page errors'); await q.context().close(); return out;
     };
@@ -814,6 +822,7 @@ if (chromium) {
     assert.equal(fresh.guns[0].reload, +brGun(3, 2, 2).reload.toFixed(4), 'no perk speeds a reload'); assert.deepEqual(fresh.guns[0].g.att, ['sup', 'vert', 'holo']);
     assert.deepEqual([fresh.guns[1].rar, fresh.guns[1].att], [3, ['sup', 'vert', 'holo', 'ext']], 'a kit adds the next part');
     assert.deepEqual(fresh.sent, [{ kind: 'gun', w: 3, r: 4, b: 3, qty: 7 }, { kind: 'kit', qty: 1 }]); assert.deepEqual(fresh.bad, [], 'guns that cannot exist are dropped'); assert.equal(fresh.big[0].qty, 30, 'no more rounds than its magazine');
+    assert.deepEqual(fresh.sky, { ride: false, fall: true, glide: true, after: null }, 'you can be shot out of the sky, but not on the blimp'); assert.ok(fresh.gunsLeft, 'no chest loses its gun when a lot is on the ground');
     assert.deepEqual(fresh.drops, [60, 1, 60, 90], 'a dropped pack stays down until you come back for it');
     console.log('battle royale fairness ok');
 

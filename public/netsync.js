@@ -9,7 +9,7 @@ import { applyLook } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
   CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bleed, bodyC, cfg, corpse, damage, decItems, distVol,
-  endGame, ents, game, gunGameStep, hostPeer, idOf, mode, muzzleOf, nearestZombie, newEntity, now, oneLife, openChest, outOfMatch, panOf, readyHere, player, poseSoldier, prog,
+  endGame, ents, game, gunGameStep, hostPeer, idOf, mode, muzzleOf, nearestZombie, newEntity, now, oneLife, openChest, outOfMatch, readyHere, player, poseSoldier, prog,
   refreshVM, resetBR, resetZombies, respawn, revProg, revived, scene, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
 } from './game.js';
@@ -176,7 +176,7 @@ function handleNetEvent(r, e) {
   if (type === 's') {
     const from = muzzleOf(r);
     for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false);
-    sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos), { sup: !!r.su, by: r, pan: panOf(r.pos) });
+    sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos), { sup: !!r.su, by: r });
     r.shotAt = now;
     if (!r.hush && WEAPONS[e[2] | 0]?.kind !== 'melee') r.firedAt = now; // a red dot for a moment
   } else if (type === 'h') {
@@ -213,7 +213,7 @@ function handleNetEvent(r, e) {
     // one of the host's bots threw or fired it: theirs, so its blast hurts and credits like the bot's
     const who = (typeof e[9] === 'string' && e[9] && r.peer === net.host && net.bots.get(e[9])) || r;
     spawnNade(pos, new V3(v(e[5]), v(e[6]), v(e[7])), who, t);
-    if (t === 'rocket') sfxShot(4, distVol(who.pos), { by: who, pan: panOf(who.pos) });
+    if (t === 'rocket') sfxShot(4, distVol(who.pos), { by: who });
   } else if (type === 'c') {
     openChest(e[2] | 0, r, true);
   } else if (type === 'pk') {
@@ -234,11 +234,11 @@ const wname = i => WNAMES[clamp(i | 0, 0, WNAMES.length - 1)];
 // someone else started a reload (rl: its length in seconds): play it where they stand
 export function remoteReload(r, rl) {
   const on = r.alive && Number.isFinite(rl) && rl > 0;
-  if (on && !r.rlOn) sfxReload(r.weapon, clamp(rl, 0.3, 6), distVol(r.pos) * 0.9, 4, panOf(r.pos));
+  if (on && !r.rlOn) sfxReload(r.weapon, clamp(rl, 0.3, 6), distVol(r.pos) * 0.9, 4, r);
   if (on && !r.rlOn) { r.rlAt = now; r.rlLen = clamp(rl, 0.3, 6); }
   r.rlOn = on;
 }
-// someone else's drop stage (0 on the ground, then ride, fall, glide): hidden on the blimp, canopy while gliding, can't be hit
+// someone else's drop stage (0 on the ground, then ride, fall, glide): hidden and safe on the blimp, canopy while gliding
 export function remoteDrop(r, v) {
   const st = DROP_ST[clamp(v | 0, 0, 3)];
   r.drop = st ? { stage: st } : null;
@@ -247,7 +247,7 @@ export function remoteDrop(r, v) {
 }
 function remoteDied(r, k, wname, head) {
   r.alive = false; r.mesh.visible = false;
-  bodyC(r, _b); bleed(_b, true, 1);
+  bodyC(r, _b); r.drop = null; setCanopy(r, false); bleed(_b, true, 1);
   corpse(r, k);
   addFeed(k, r, wname, head);
   if (k === player && state === 'playing') { player.kills++; gunGameStep(player); sfx.kill(); toast(`Eliminated <em></em>`, r.name, head); awardKill(wname, head, r); netSend(true); }
