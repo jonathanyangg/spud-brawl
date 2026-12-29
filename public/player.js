@@ -43,6 +43,7 @@ export function softLock() {
 // the inventory frees the mouse and takes it back. Both take the browser a moment, so opening and closing quickly could cross
 // over: `freeing` says the mouse coming loose is ours, not you pressing Esc to pause
 let freeing = false;
+let lockedAt = -1e9; // when the mouse was last caught
 export function letGo(...acts) { for (const a of acts) keys[binds[a]] = false; }
 export function freeMouse() { if (document.pointerLockElement) { freeing = true; document.exitPointerLock(); } }
 export function takeMouse(tries = 8) {
@@ -234,7 +235,7 @@ export function initInput() {
     oneLife,
   });
   document.addEventListener('pointerlockchange', () => {
-    locked = document.pointerLockElement === canvas;
+    locked = document.pointerLockElement === canvas; if (locked) lockedAt = performance.now();
     if (locked) { plWorks = true; if (state === 'paused') setState('playing'); if (invOpen) freeMouse(); } // caught late: the inventory needs the mouse
     else if (freeing) { freeing = false; if (!invOpen) takeMouse(); }
     else if (state === 'playing' && !invOpen && player.alive) { setState('paused'); } // dead: the mouse is free for the death screen buttons
@@ -242,7 +243,9 @@ export function initInput() {
   document.addEventListener('pointerlockerror', () => { if (!quietLock && plWorks !== true) plWorks = false; });
   document.addEventListener('mousemove', e => {
     if (state === 'playing' && MM.big && locked) { moveMapCursor(e.movementX, e.movementY); return; } // the full map's cursor, not the view
-    if (state !== 'playing' || !player.alive) return;
+    if (state !== 'playing' || !player.alive || invOpen) return; // the browser takes a moment to let go of the mouse: none of that turns the view
+    // just caught again: some browsers report the cursor's jump back to the middle as one huge move
+    const since = performance.now() - lockedAt; if (locked && (since < 40 || (since < 400 && Math.hypot(e.movementX, e.movementY) > 180))) return;
     if (locked || (plWorks === false && e.buttons)) {
       const s = settings.sens * 0.0022 * (zoomed ? camera.fov / settings.fov * settings.adsSens : 1) * (now < player.stunUntil ? 0.4 : 1);
       player.yaw -= e.movementX * s; player.pitch = clamp(player.pitch - e.movementY * s, -1.45, 1.45);

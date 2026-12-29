@@ -823,6 +823,9 @@ if (chromium) {
       await q.goto(`http://localhost:${PORT}/`); await q.waitForFunction(() => window.__spud?.state === 'menu');
       let r = await q.evaluate(async () => {
         const s = __spud, p = s.player, G = await import('/game.js'), $ = id => document.getElementById(id), names = () => p.guns.map(g => g.name), tile = i => document.querySelector(`[data-inv=g${i}]`); s.startGame(); s.step(2);
+        // the mouse coming loose as the inventory opens doesn't turn the view
+        const look = () => [p.yaw, p.pitch].join(), nudge = () => { const e = new MouseEvent('mousemove', { bubbles: true, buttons: 1 }); Object.defineProperty(e, 'movementX', { value: 90 }); Object.defineProperty(e, 'movementY', { value: 40 }); document.dispatchEvent(e); };
+        G.openInv(); const v0 = look(); nudge(); window.__still = look() === v0; G.closeInv(false);
         const before = names(), held = p.guns[p.weapon].name; G.openInv(); tile(1).dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' })); const tip = $('invTip').innerText.replace(/\s+/g, ' ');
         tile(1).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true })); const kept = names();
         window.__bk = { before, held, tip, kept }; return window.__bk;
@@ -835,6 +838,7 @@ if (chromium) {
       await drag(await mid(0), await mid(1), () => q.keyboard.up('KeyW')); const stuck = await held(), after = await names(); await drag(await mid(0), [640, 60]); const out = await names();
       r = { ...r, after, out, ...await q.evaluate(async () => { const s = __spud, p = s.player, G = await import('/game.js'), names = () => p.guns.map(g => g.name), still = p.guns[p.weapon].name, open = G.invOpen;
         G.closeInv(); for (let i = 0; i < 3; i++) { G.openInv(); G.closeInv(); } await new Promise(d => setTimeout(d, 600)); const state = s.state; G.respawn(p); const back = names(); s.startGame(); return { still, open, state, back, next: names(), hidden: document.getElementById('inv').hidden }; }) };
+      assert.ok(await q.evaluate(() => window.__still), 'the view holds still while the inventory is open');
       assert.ok(slid, 'you can slide with the inventory open'); assert.equal(stuck, '', 'a key let go of while dragging a gun is let go of'); assert.ok(r.open, 'a drag does not close it'); assert.equal(r.state, 'playing', 'opening and closing it fast does not pause');
       assert.match(r.tip, /Damage .*Fire rate .*Magazine .*Range /, 'hovering a gun shows its numbers'); assert.deepEqual(r.kept, r.before, 'right click drops nothing');
       assert.deepEqual([r.after, r.out, r.back], [swapped, swapped, swapped], 'a swap sticks, and dragging out drops nothing'); assert.equal(r.still, r.held, 'the gun in your hands stays there');
