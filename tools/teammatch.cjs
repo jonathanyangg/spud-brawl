@@ -1,4 +1,5 @@
-// Private relay with two clients by default, three for --late. Also supports --dom and --bots.
+// Two clients by default, three for --late or --pair. Use --jitter with
+// --late or --dom --stall to vary delivery delay without reordering frames.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -17,13 +18,26 @@ async function main() {
     async function connect(peer) {
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
-      await page.addInitScript(() => {
+      await page.addInitScript(jitter => {
         localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'depot', game: 'tdm' });
         window.requestAnimationFrame = () => 0;
         window.WebSocket = class extends WebSocket {
           constructor(url) { super(url); window.dropRelay = () => this.close(); }
+          set onmessage(fn) {
+            if (!jitter) { super.onmessage = fn; return; }
+            let i = 0, due = 0;
+            super.onmessage = e => {
+              const now = performance.now();
+              due = Math.max(due + 2, now + [150, 20, 90, 40][i++ % 4]);
+              setTimeout(() => {
+                if (this.readyState !== 1) return;
+                if (JSON.parse(e.data).rh === 1) window.refs = (window.refs || 0) + 1;
+                fn(e);
+              }, Math.ceil(due - now));
+            };
+          }
         };
-      });
+      }, process.argv.includes('--jitter'));
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
       await page.evaluate(async ({ id, mode }) => {
         const { net, settings, player } = __spud;
@@ -97,10 +111,12 @@ async function main() {
       await host.evaluate(() => qa.net.room.control({ t: 'lead', k: 'driver03' }));
       await wait(late, () => qa.net.host === qa.net.myPeer);
       assert.deepEqual(await scores(late), [0, 3]);
+      if (process.argv.includes('--jitter')) assert.ok(await late.evaluate(() => window.refs > 0));
       await guest.evaluate(() => qa.sync.startOnline('teamqa'));
       await wait(late, () => qa.net.remotes.get('driver02')?.kills === 3);
       console.log('Team score after returning scorer joins a new leader', await scores(late));
       assert.deepEqual(await scores(late), [0, 3]);
+      if (process.argv.includes('--jitter')) assert.ok(await late.evaluate(() => window.refs > 0));
       await guest.evaluate(() => { qa.player.kills++; qa.send(); });
       await wait(late, () => qa.net.remotes.get('driver02')?.kills === 4);
       assert.deepEqual(await scores(late), [1, 3], 'one new kill for the new seat');
@@ -160,7 +176,11 @@ async function main() {
       await wait(guest, () => qa.cod.DOM.flags[1]?.v === .45);
       // No new host snapshots during a long render stall. The viewer's
       // private clock must not run down the frozen match interval.
-      if (process.argv.includes('--stall')) await guest.evaluate(() => qa.advance(120));
+      if (process.argv.includes('--stall')) {
+        await guest.evaluate(() => qa.advance(120));
+        assert.deepEqual(await scores(guest), [7, 5], 'no unsanctioned points while host stays connected');
+        assert.equal(await guest.evaluate(() => qa.net.host), 'driver01');
+      }
       await host.evaluate(() => dropRelay());
       await wait(guest, () => qa.net.host === qa.net.myPeer);
       const checkpoint = await guest.evaluate(() => {
