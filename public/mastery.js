@@ -2,10 +2,19 @@
 import { WEAPONS } from './config.js';
 import { CAMOS, LOOKS, camoUnlocked, weaponUnlocked } from './progress.js';
 
-export function masteryGoal(p, kills) {
+export function masteryGoal(p, kills, earned = []) {
   // If no weapon scored, give the player a target for their primary.
   let wi = p.loadout[0];
   for (const { id } of WEAPONS) if (kills[id] > kills[wi]) wi = id;
+  // Gun Game often ties several guns at two kills. Prefer a gun that
+  // actually earned a camo, ignoring the account-wide Nebula badges.
+  for (const { key } of earned) {
+    const match = /^c(\d+)([a-z]+)$/.exec(key);
+    if (match && match[2] !== 'nebula' && kills[wi] && kills[+match[1]] === kills[wi]) {
+      wi = +match[1];
+      break;
+    }
+  }
   return weaponGoal(p, wi);
 }
 
@@ -40,8 +49,8 @@ function followUp(p, goldOnly) {
 
 // The report follows the weapon used. Finishing that weapon can leave
 // unfinished tracks elsewhere, even after the account-wide Nebula unlock.
-export function masteryReport(p, kills) {
-  const focus = masteryGoal(p, kills);
+export function masteryReport(p, kills, earned) {
+  const focus = masteryGoal(p, kills, earned);
   return weaponReport(p, focus, kills[focus.wi]);
 }
 

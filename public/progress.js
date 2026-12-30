@@ -186,9 +186,13 @@ export function capGain(mine, cloud, at, now, owned, pending) {
   // A save between Zombie kills and the end-of-run bonus can be short.
   // Carry only XP already admitted against this weapon history. The lower
   // rate permits waiting, never granting a kill below the full price.
+  // A throttled upload can also be waiting for the wave bonus. Check
+  // eligibility against the submitted gain, but bank only the admitted part.
+  // Keep the full-price requirement for oversized partial histories.
   const partialUpload = xpIn < gain && cost <= gain + prior;
-  const waitingForBonus = xpIn === gain && cost * ZOMBIE_XP_SCALE <= xpIn + prior;
-  if (killsUp && (partialUpload || waitingForBonus) && xpIn + prior > 0) {
+  const waitingForBonus = (xpIn === gain || cost <= SYNC_XP.max) && cost * ZOMBIE_XP_SCALE <= gain + prior;
+  const eligible = partialUpload || waitingForBonus;
+  if (killsUp && eligible && xpIn + prior > 0) {
     deferred = { xp: xpIn + prior, wk: [...mine.wk] };
   } else if (cost === 0 && pending) {
     // Another device can change its loadout before the offline save retries.

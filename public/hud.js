@@ -225,7 +225,7 @@ export function showRewards() {
 function showMastery() {
   $('mastery')?.remove();
   if (game === 'aim') return; // range hits do not count toward camos
-  const { heading, title, summary, target } = masteryReport(prog, matchKills);
+  const { heading, title, summary, target } = masteryReport(prog, matchKills, run.unlocks);
   const card = document.createElement('div');
   card.id = 'mastery';
   card.innerHTML = `<i class="chip" aria-hidden="true"></i>

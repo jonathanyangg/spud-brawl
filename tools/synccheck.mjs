@@ -211,3 +211,19 @@ test('mixed uploads cannot spend any part of the same XP twice', () => {
     assert.ok(r.save.wk.every((n, j) => n >= before.save.wk[j]));
   }
 });
+
+test('a throttled Zombie upload retains only admitted XP until the wave bonus pays full price', () => {
+  const device = save(400, [10], [0]);
+  let r = P.capGain(device, P.newProgress(), now - 10000, now, []);
+  assert.equal(r.save.xp, 100);
+  assert.equal(r.deferred?.xp, 100);
+  assert.equal(r.save.wk[0], 0);
+  r = P.capGain(device, r.save, r.at, now + 30000, [], r.deferred);
+  assert.equal(r.deferred?.xp, 400);
+  assert.equal(r.save.wk[0], 0);
+  device.xp += 600;
+  r = P.capGain(device, r.save, r.at, now + 90000, [], r.deferred);
+  assert.equal(r.save.wk[0], 10);
+  assert.equal(r.deferred, undefined);
+  assert.equal(P.capGain(save(399, [10], [0]), P.newProgress(), now - 10000, now, []).deferred, undefined);
+});

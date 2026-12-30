@@ -63,6 +63,11 @@ async function main() {
       });
     }
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (process.argv.includes('--modes')) {
+      await require('./modecheck.cjs')(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (interrupt) await Promise.race([started, page.waitForTimeout(30000).then(() => { throw Error('Missing profile request'); })]);
     await page.evaluate(async () => {
       const game = await import('/game.js');

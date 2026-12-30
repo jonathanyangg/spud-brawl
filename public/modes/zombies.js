@@ -193,8 +193,8 @@ function endZombies() {
   if (state === 'over') return;
   setState('over');
   $('overTitle').textContent = `Overrun on wave ${Z.wave}`;
-  buildTable($('overTbl'));
   gainXP(P.XP.match + 60 * Z.wave, { match: true });
+  buildTable($('overTbl')); // include the wave bonus in the displayed level
   showOverXp();
   boardRow('zombies', Z.wave, player.kills | 0);
 }

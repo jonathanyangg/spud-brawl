@@ -60,4 +60,12 @@ q.wk.fill(250); q.wh.fill(50);
 assert.equal(masteryReport(q, counts).title, 'All free camos complete');
 assert.deepEqual(masteryReport(q, counts).target.goals, []);
 assert.equal(masteryReport(q, counts).target.camo, 'nebula');
+
+// Gun Game moves on after two kills. The report should follow the gun
+// earning the unlock without letting a shared reward or a lower score win.
+const ladder = newProgress(), tied = [2, 2, 2, 2, 2, 1];
+const earnedCamos = [{ key: 'c2nebula' }, { key: 'c5woodland' }, { key: 'c3crimson' }];
+assert.equal(masteryReport(ladder, tied, earnedCamos).target.wi, 3);
+assert.equal(masteryReport(ladder, tied, earnedCamos.slice(0, 2)).target.wi, 0);
+assert.equal(masteryReport(ladder, ladder.wk, earnedCamos).target.wi, 0);
 console.log('Weapon mastery checks passed');

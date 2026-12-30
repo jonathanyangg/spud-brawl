@@ -793,6 +793,23 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
     assert.equal(over.progress.matches, 1);
     assert.equal(db.get(UA).progress.deferred, undefined);
     assert.deepEqual((await submit(streak)).progress, over.progress);
+    // A near-empty XP bucket can split even the pre-bonus upload.
+    db.get(UA).progress = { ...P.newProgress(), at: Date.now() - 10000 };
+    const split = { ...streak, xp: 400, matches: 0 };
+    const part = await submit(split);
+    assert.equal(part.kept, 'capped');
+    assert.ok(part.progress.xp >= 100 && part.progress.xp < 400);
+    assert.equal(part.progress.wk[1], 0);
+    assert.equal(db.get(UA).progress.deferred.xp, part.progress.xp);
+    assert.ok(!('deferred' in part.progress));
+    db.get(UA).progress.at -= 60000;
+    assert.equal((await submit(split)).progress.wk[1], 0);
+    assert.equal(db.get(UA).progress.deferred.xp, 400);
+    db.get(UA).progress.at -= 60000;
+    const paid = await submit({ ...streak, xp: 1000 });
+    assert.equal(paid.progress.wk[1], 10);
+    assert.equal(paid.progress.camo[1], 'woodland');
+    assert.equal(db.get(UA).progress.deferred, undefined);
     db.get(UA).progress = previous;
   }
 
