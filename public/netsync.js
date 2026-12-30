@@ -56,6 +56,7 @@ export function netSend(force) {
     a: state === 'playing' && p.alive ? 1 : 0, dd: p.alive ? 0 : 1, hp: Math.ceil(p.hp), k: p.kills, d: p.deaths, ev: net.ev,
     cr: r2(p.crouch), sl: r2(p.slideK), tm: p.team, dr: p.drop ? DROP_ST.indexOf(p.drop.stage) : 0,
     bt: botHost() ? botState() : undefined, sto: botHost() && oneLife() ? stormState() : undefined, tsc: botHost() && teamsOn() ? teamScore() : undefined,
+    th: botHost() && game === 'tdm' ? teams.humans.history() : undefined,
     sk: prog.uniform, cm: prog.camo[p.guns[p.weapon].id], lv: P.level(prog), su: quiet(p.guns[p.weapon]), lb: state === 'lobby' ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
     vh: p.vehicle && p.alive ? [...vehicleState(p.vehicle), p.vehicle.parkRev] : undefined,
     vp: game === 'br' ? parkedState(net.myPeer, botHost()) : undefined,
@@ -121,6 +122,7 @@ export function leaveRoom() {
   resetZombies();
 }
 function removeRemote(r) {
+  if (game === 'tdm' && r.m === net.m) teams.humans.remember(r.peer);
   releaseDriver(r); scene.remove(r.mesh); net.remotes.delete(r.peer);
   const i = ents.indexOf(r); if (i >= 0) ents.splice(i, 1);
   scoresChanged(); if (state !== 'menu') updateScoreTop();
@@ -168,6 +170,7 @@ export function applyRemote(id, s, seat) {
   if (id === net.host && !botHost() && r.m === net.m) {
     syncBots(s.bt); if (oneLife()) syncStorm(s.sto); if (game === 'dom') syncDom(s.dom);
     net.tscore = Array.isArray(s.tsc) ? [Math.max(0, s.tsc[0] | 0), Math.max(0, s.tsc[1] | 0)] : null;
+    if (game === 'tdm' && s.th) teams.humans.sync(s.th, net.tscore);
   }
   const alive = s.a === 1;
   if (alive && !r.alive) { r.alive = true; r.pos.copy(r.target); r.yaw = r.tyaw; r.mesh.visible = true; poseSoldier(r, 0); }

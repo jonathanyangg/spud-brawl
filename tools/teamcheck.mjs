@@ -33,3 +33,35 @@ test('replaying or delaying a presence never scores an extra kill', () => {
     }
   }
 });
+
+test('a late host keeps departed kills on the original team across multiple takeovers', () => {
+  const original = teamTally();
+  original.observe('peer1', 1, 3);
+  assert.equal(original.history(), undefined);
+  original.remember('peer1');
+  const next = teamTally();
+  next.sync(original.history(), [0, 3]);
+  next.observe('peer1', 0, 3);
+  next.observe('peer1', 0, 4);
+  next.sync(original.history(), [0, 3]);
+  assert.deepEqual(next.total, [1, 3]);
+  const last = teamTally();
+  last.observe('peer1', 0, 4);
+  last.sync(next.history(), [1, 3]);
+  last.sync(next.history(), [1, 3]);
+  assert.deepEqual(last.total, [1, 3]);
+});
+
+test('invalid or excessive history is ignored and records are bounded', () => {
+  const t = teamTally();
+  t.sync([null, ['a', 1, 0], ['peer1', -1, 1], ['peer2', 999, 0], ['peer3', 1, 1], ['peer4', 1, 1]], [1, 1]);
+  assert.deepEqual(t.total, [1, 1]);
+  for (let i = 0; i < 200; i++) {
+    t.observe('test' + i, 1, 1);
+    t.remember('test' + i);
+  }
+  assert.equal(t.history().length, 100);
+  const before = [...t.total];
+  t.sync([['extra', 2, 0]], [2, 0]);
+  assert.deepEqual(t.total, before);
+});

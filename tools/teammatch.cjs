@@ -1,4 +1,4 @@
-// Two controlled online clients on a private local relay. Run with and without --dom.
+// Private relay with two clients by default, three for --late. Also supports --dom and --bots.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
@@ -14,7 +14,7 @@ async function main() {
     browser = await chromium.launch();
     const errors = [], clients = [];
     const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 });
-    for (const peer of ['driver01', 'driver02']) {
+    async function connect(peer) {
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
       await page.addInitScript(() => {
@@ -38,7 +38,10 @@ async function main() {
       }, { id: peer, mode });
       await wait(page, () => qa.net.status === 'ready');
       clients.push(page);
+      return page;
     }
+    await connect('driver01');
+    await connect('driver02');
     const both = fn => Promise.all(clients.map(fn)), [host, guest] = clients;
     await both(pg => wait(pg, () => qa.net.remotes.size === 1 && qa.net.map === 'depot'));
     await both(pg => pg.evaluate(() => { qa.net.ready = true; qa.send(); __spud.renderLobbyUI(); }));
@@ -55,6 +58,30 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (process.argv.includes('--late')) {
+      await guest.evaluate(() => { qa.player.kills = 3; qa.send(); });
+      await wait(host, () => qa.other().kills === 3);
+      await guest.evaluate(() => qa.net.room.leave());
+      await wait(host, () => !qa.net.remotes.size);
+      await host.evaluate(() => qa.send());
+      const late = await connect('driver03');
+      const m = await host.evaluate(() => qa.net.m);
+      await late.evaluate(m => { if (__spud.state === 'lobby') qa.game.beginMatch(m, false); qa.send(); }, m);
+      await host.evaluate(() => qa.send());
+      await wait(late, () => qa.net.tscore?.[1] === 3);
+      await host.evaluate(() => qa.net.room.control({ t: 'lead', k: 'driver03' }));
+      await wait(late, () => qa.net.host === qa.net.myPeer);
+      assert.deepEqual(await scores(late), [0, 3]);
+      await guest.evaluate(() => qa.sync.startOnline('teamqa'));
+      await wait(late, () => qa.net.remotes.get('driver02')?.kills === 3);
+      console.log('Team score after returning scorer joins a new leader', await scores(late));
+      assert.deepEqual(await scores(late), [0, 3]);
+      await guest.evaluate(() => { qa.player.kills++; qa.send(); });
+      await wait(late, () => qa.net.remotes.get('driver02')?.kills === 4);
+      assert.deepEqual(await scores(late), [1, 3], 'one new kill for the new seat');
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--bots')) {
       await host.evaluate(async () => {
         const { makeBot } = await import('/bots.js');
