@@ -157,10 +157,52 @@ export function gainXP(xp, opts) {
   const r = P.award(prog, xp, opts);
   const wi = opts?.kill?.w;
   if (WEAPONS[wi]) matchKills[wi]++;
-  run.xp += xp; run.unlocks.push(...r.unlocks);
+  run.xp += xp; run.unlocks.push(...r.earned);
   saveProgress(); updateProfile();
-  if (opts?.match) showMastery();
   return r;
+}
+// Attach actions only to the free weapon camos earned in this match.
+// Account sync can change ownership while this screen is open, so check again on click.
+export function showRewards() {
+  const list = $('overUnlocks');
+  list.replaceChildren();
+  const buttons = [];
+  for (const { key, label } of run.unlocks) {
+    const item = document.createElement('li');
+    list.append(item);
+    const match = /^c(\d+)([a-z]+)$/.exec(key);
+    if (!match || !P.camoUnlocked(prog, +match[1], match[2])) {
+      item.textContent = label;
+      continue;
+    }
+    const wi = +match[1], camo = match[2];
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'equipCamo';
+    button.textContent = label;
+    const swatch = document.createElement('i'), action = document.createElement('b');
+    swatch.style.backgroundImage = `url(${lookSwatch(camo)})`;
+    button.prepend(swatch);
+    button.append(action);
+    item.className = 'camoReward';
+    item.append(button);
+    const refresh = () => {
+      const equipped = prog.camo[wi] === camo;
+      button.disabled = equipped || !P.camoUnlocked(prog, wi, camo);
+      action.textContent = equipped ? 'Equipped' : button.disabled ? 'Locked' : 'Equip';
+    };
+    buttons.push(refresh);
+    refresh();
+    button.onclick = () => {
+      if (state !== 'over' || !P.camoUnlocked(prog, wi, camo)) return refresh();
+      prog.camo[wi] = camo;
+      P.looked(prog, key);
+      loadoutChanged();
+      for (const update of buttons) update();
+    };
+  }
+  list.hidden = !run.unlocks.length;
+  showMastery();
 }
 // Keep the current reward visible alongside XP and newly unlocked items.
 function showMastery() {

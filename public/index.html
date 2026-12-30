@@ -220,12 +220,14 @@
     <div class="card">
       <p class="lbl">Match over</p>
       <h2 id="overTitle">You win</h2>
-      <div id="overXp">
-        <div class="xpline"><b id="overGain">+0 XP</b><span id="overLv">Level 1</span></div>
-        <div class="bar"><div id="overBar"></div></div>
-        <ul id="overUnlocks"></ul>
+      <div id="overDetails" tabindex="0" role="region" aria-label="Rewards and scores">
+        <div id="overXp">
+          <div class="xpline"><b id="overGain">+0 XP</b><span id="overLv">Level 1</span></div>
+          <div class="bar"><div id="overBar"></div></div>
+          <ul id="overUnlocks"></ul>
+        </div>
+        <table id="overTbl"></table>
       </div>
-      <table id="overTbl"></table>
       <p class="readyMsg" id="overReady" hidden></p>
       <div class="actions">
         <button class="btn" id="againBtn" type="button">Play again</button>

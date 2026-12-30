@@ -220,6 +220,17 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{f
 #board{background:rgba(5,9,13,.45);pointer-events:none}
 #overXp{display:flex;flex-direction:column;gap:.7rem}.xpline{display:flex;justify-content:space-between}#overGain{color:var(--y);font-weight:600;font-size:max(15px,1.9rem)}#overBar{height:100%;background:var(--bl)}#overXp .bar{height:3px}#overUnlocks{display:flex;flex-wrap:wrap;gap:.6rem}#overUnlocks li{background:rgba(34,70,97,.7);color:#fff;padding:.4rem 1.2rem}
 #over{background:rgba(4,8,12,.6)}
+#overUnlocks{align-items:center}
+#overUnlocks .camoReward{padding:0;order:-1}
+.equipCamo{display:flex;align-items:center;gap:.8rem;min-height:36px;padding:4px 1rem 4px 5px;background:#1b394e;box-shadow:inset 0 0 0 1px #5289a8}
+.equipCamo i{width:26px;height:26px;background-size:cover}
+.equipCamo b{color:var(--ah);font-weight:600;letter-spacing:.05em;text-transform:uppercase;font-size:max(11px,1.15rem)}
+.equipCamo:enabled:hover,.equipCamo:focus-visible{background:#295875;outline:1px solid var(--ah)}
+.equipCamo:disabled{box-shadow:none;cursor:default;background:#1f343e}
+#overDetails{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#5c7385 transparent}
+#overDetails:focus-visible{outline:1px solid var(--ah);outline-offset:2px}
+#overTbl{margin-top:1.2rem}
+#over .actions{flex:none}
 #mastery{display:grid;grid-template-columns:auto 1fr minmax(11rem,36%);align-items:center;gap:1.2rem;background:linear-gradient(105deg,#20394b,#14222e);border-left:2px solid var(--bl);padding:.9rem 1.3rem;font-size:max(12px,1.35rem)}
 #mastery .chip{width:5.2rem;height:5.2rem}
 #mastery small{color:var(--ah);text-transform:uppercase;letter-spacing:.13em;font-size:max(10px,1.1rem);font-weight:600}

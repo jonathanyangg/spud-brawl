@@ -58,6 +58,7 @@ import { BUILDS, brGun, gunTitle, nextPart, packGun, partsOf, unpackGun } from '
   for (let i = 0; i < 9; i++) P.award(c, 0, { kill: { w: 1 } });
   r = P.award(c, 0, { kill: { w: 1 } });
   assert.deepEqual(r.unlocks, ['Woodland camo \u00b7 Shotgun']);
+  assert.deepEqual(r.earned, [{ key: 'c1woodland', label: r.unlocks[0] }], 'match reward identifies the weapon without parsing its label');
   assert.ok(P.camoUnlocked(c, 1, 'woodland')); assert.ok(!P.camoUnlocked(c, 0, 'woodland'), 'per gun');
   c.wk[1] = 150; c.wh[1] = 24; assert.ok(!P.camoUnlocked(c, 1, 'crimson')); assert.equal(P.camoNeed(c, 1, 'crimson'), '24/25 headshots');
   c.wh[1] = 25; assert.ok(P.camoUnlocked(c, 1, 'crimson'));

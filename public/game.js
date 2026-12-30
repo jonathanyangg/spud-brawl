@@ -26,7 +26,7 @@ import {
   updateNetStatus, updateRemotes
 } from './netsync.js';
 import {
-  MM, addFeed, awardKill, buildTable, clearBanners, fillLevelBar, fx, gainXP, hitMarker, loadoutChanged, resetRun, run, scoresChanged, setText,
+  MM, addFeed, awardKill, buildTable, clearBanners, fillLevelBar, fx, gainXP, hitMarker, loadoutChanged, resetRun, run, showRewards, scoresChanged, setText,
   toast, toggleBigMap, updateHUD, updateProfile, updateScoreTop
 } from './hud.js';
 import { moveMapCursor, pingAim, pingMap, updatePings } from './ping.js';
@@ -1819,19 +1819,18 @@ export function endGame(winner) {
   const won = winner.isPlayer || (alliesOn() && winner.team === player.team);
   $('overTitle').textContent = winner.isPlayer ? 'You win!' : won ? (squadsOn() ? 'Your squad wins!' : 'Your team wins!') : `${winner.name} wins`;
   endSpec();
-  buildTable($('overTbl'));
   if (won) sfx.kill();
   gainXP(P.XP.match + (won ? P.XP.win : 0), { match: true, win: won, event: game === EVENT.game && won ? EVENT.look : null }); // the event's uniform takes a win
   showOverXp();
+  buildTable($('overTbl')); // include the match bonus in the displayed level
+  $('overDetails').scrollTop = 0;
 }
 export function showOverXp() {
   const lv = P.level(prog);
   $('overGain').textContent = `+${run.xp} XP`;
   $('overLv').textContent = lv > run.startLv ? `Level ${run.startLv} \u2192 ${lv}` : `Level ${lv}`;
   fillLevelBar('overBar');
-  const ul = $('overUnlocks'); ul.textContent = '';
-  for (const u of run.unlocks) { const li = document.createElement('li'); li.textContent = u; ul.append(li); }
-  ul.hidden = !run.unlocks.length;
+  showRewards();
 }
 export function toMenu() {
   leaveRoom(); mode = 'bots'; game = 'ffa'; stopAim(); fx.flash = 0; updateNetStatus();

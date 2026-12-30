@@ -192,7 +192,7 @@ export function award(p, xp, { kill, match, win, event } = {}) {
   if (event) p.ev = cleanEv([...(p.ev || []), event]);
   const got = [...unlockLabels(p)].filter(([k]) => !before.has(k)), unlocks = got.map(([, v]) => v);
   p.news = [...new Set([...p.news, ...got.map(([k]) => k)])]; p.fresh = p.news.length;
-  return { levelUp: level(p) > lvl ? level(p) : null, unlocks };
+  return { levelUp: level(p) > lvl ? level(p) : null, unlocks, earned: got.map(([key, label]) => ({ key, label })) };
 }
 
 // ---------- what's new: marked in the menus until you look at it ----------
