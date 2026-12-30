@@ -90,7 +90,7 @@ export function updatePings() {
   const sd = show ? supplyStatus() : null, list = [...pings];
   if (sd) list.push(['supply', { x: sd.x, y: sd.y + (sd.landed ? 3 : 1), z: sd.z, supply: sd }]);
   for (const [who, el] of els) if (!list.some(([w]) => w === who)) { el.remove(); els.delete(who); }
-  if (!show) return;
+  if (!show || !list.length) return;
   const W = layer.clientWidth, H = layer.clientHeight, me = player.alive ? player : spec.who || player;
   for (const [who, p] of list) {
     let el = els.get(who);

@@ -14,7 +14,7 @@ import { masteryGoal } from './mastery.js';
 import { lookSwatch } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
-  AIM, CH, alliesOn, FLIGHT, SUPPLY, Z, actionOf, supplyStatus, binds, brAlive, camera, carries, currentSpread, dressVM, ents, fixSlots, flightT, game, gunsFor, host, isUp, knifeFull,
+  AIM, CH, alliesOn, FLIGHT, SUPPLY, Z, actionOf, supplyStatus, binds, brAlive, camera, carries, currentSpread, dressVM, ents, fixSlots, flightT, game, gunsFor, isUp, knifeFull,
   kitNo, lootName, nadesOn, nearChest, nearGun, nearKnocked, now, oneLife, player, prog, rarCss, rayWorld, refreshVM, sameTeam, saveProgress, scoreLimit, slotIdx,
   spec, squadmates, settings, squadsOn, state, storm, stormText, teamScore, teamsOn, versus, zLeft, zoomed
 } from './game.js';
@@ -93,7 +93,7 @@ function shown() {
   ammo[weapon] = Math.max(0, v[1] | 0); if (at) res[at] = Math.max(0, v[2] | 0);
   return { hp: e.hp, guns, weapon, ammo, res, heals: { bandage: Math.max(0, v[3] | 0), medkit: Math.max(0, v[4] | 0) }, frags: Math.max(0, v[5] | 0), isPlayer: true };
 }
-export function updateHUD(dt) {
+export function updateHUD(dt, viewportHeight) {
   const p = player, v = shown(), w = v.guns[v.weapon], hp = clamp(v.hp || 0, 0, 100), H = $('hpbox');
   setText('hpnum', String(Math.ceil(hp))); $('hpbar').style.width = hp + '%'; H.classList.toggle('hurt', hp < 100); H.classList.toggle('low', hp < 35);
   // the gun in your hands: its picture and name (battle royale: in its rarity's colour), and what's left in it
@@ -132,7 +132,7 @@ export function updateHUD(dt) {
   }
   $('scope').hidden = !(zoomed && w.scope && p.alive && camera.fov < 40);
   // crosshair gap matches the real spread cone
-  const px = (host.clientHeight / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const px = (viewportHeight / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
   $('cross').style.setProperty('--gap', (3 + currentSpread(p) * px).toFixed(1) + 'px');
   if (txtCache.get('xhair') !== settings.xhair) { txtCache.set('xhair', settings.xhair); $('cross').style.setProperty('--xc', XHAIR[settings.xhair] || '#fff'); }
   $('cross').style.opacity = zoomed || !p.alive || p.drop ? 0 : 1;

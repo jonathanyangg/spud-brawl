@@ -142,11 +142,12 @@ initVM(vmScene);
 let sizeKey = '', frameNo = 0;
 function resize() {
   const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, Q.px);
-  const key = w + 'x' + h + '@' + dpr; if (key === sizeKey) return; sizeKey = key;
+  const key = w + 'x' + h + '@' + dpr; if (key === sizeKey) return h; sizeKey = key;
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
   camera.aspect = vmCam.aspect = w / h;
   camera.updateProjectionMatrix(); vmCam.updateProjectionMatrix();
+  return h;
 }
 addEventListener('resize', resize);
 // quality.js says how much to draw; this puts it into effect (step: Auto has stepped down, so keep its choice)
@@ -1908,7 +1909,7 @@ function menuWarm(t) {
   if (warm > 0) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
 }
 export function tick(t, draw = true) {
-  resize();
+  const viewportHeight = resize();
   if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
   const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
@@ -1942,7 +1943,7 @@ export function tick(t, draw = true) {
   if (showVM && healing) poseHeal(player.useT, now, dt);
   else if (showVM) poseVM({ dt, now, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
-  if (state !== 'menu' && state !== 'lobby') { updateHUD(dt); updateCodHud(); }
+  if (state !== 'menu' && state !== 'lobby') { updateHUD(dt, viewportHeight); updateCodHud(); }
   updateSnow(dt);
   updatePings();
   if (state === 'lobby') updateLobby();
