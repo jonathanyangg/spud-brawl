@@ -2,6 +2,7 @@
 // Pass --delay for 120 ms outgoing latency or --legacy for a pre-update sender.
 // Pass --suspend to hold the leader and then its successor open without sending frames.
 // Add --miss to drop a sniper confirmation. With --suspend this also changes runners.
+// Add --retry to lose the next admission and the following peer snapshot.
 // Add --last-alive to disconnect the sole surviving teammate before defeat.
 // On a snapshot integration branch use --compact or --mixed to verify wire formats.
 // Uses only an isolated local relay. No accounts, public rooms or paid services.
@@ -47,7 +48,7 @@ async function main() {
         }
       }
       page.on('pageerror', e => errors.push(e.message));
-      await page.addInitScript(({ ms, jsonOnly }) => {
+      await page.addInitScript(({ ms, jsonOnly, retry }) => {
         window.delayMs = ms;
         localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'depot' });
         // Simulate losing the host connection without calling leaveRoom.
@@ -62,7 +63,13 @@ async function main() {
             super(address);
             this.addEventListener('message', e => {
               if (typeof e.data !== 'string') window.binarySeen = true;
+              else if (window.breakAt?.[0] === JSON.parse(e.data).t) {
+                window.breakAt.shift();
+                e.stopImmediatePropagation();
+                this.close();
+              }
               else if (window.missWave && JSON.parse(e.data).pr?.ev?.some(a => a[1] === 'zx' && a[5] === window.missWave)) {
+                if (retry) window.breakAt = ['room', 'p'];
                 window.missWave = 0;
                 e.stopImmediatePropagation();
                 this.close();
@@ -72,7 +79,7 @@ async function main() {
           }
         };
         window.requestAnimationFrame = () => 0;
-      }, { ms: delay, jsonOnly: id === 1 && mixed });
+      }, { ms: delay, jsonOnly: id === 1 && mixed, retry: process.argv.includes('--retry') });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
       await page.evaluate(async id => {
         const game = await import('/game.js'), sync = await import('/netsync.js');
@@ -232,6 +239,7 @@ async function main() {
       await wait(partner, () => qa.net.remotes.size === 0);
       await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
       await wait(leader, () => !__spud.Z.byId.has(1));
+      if (process.argv.includes('--retry')) assert.deepEqual(await leader.evaluate(() => window.breakAt), []);
       assert.equal(await leader.evaluate(() => qa.player.kills), 1, 'recover a missed wave confirmation');
     }
     await wait(leader, () => qa.player.kills === 1);

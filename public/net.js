@@ -43,8 +43,12 @@ export function joinRoom(code, id, key, opts, { onPeer, onLeave, onStatus, onRoo
     };
     ws.onclose = () => {
       if (dead) return;
-      admitted = false;
-      onLeave(null); // everyone; they come back from the server's snapshot on reconnect
+      // The relay sends room before peers. A failed handshake has no
+      // peers to remove and must not clear the previous recovery snapshot.
+      if (admitted) {
+        admitted = false;
+        onLeave(null);
+      }
       onStatus('connecting');
       // Spread out reconnects after a server restart.
       const backoff = Math.min(5000, 500 * 2 ** tries++);

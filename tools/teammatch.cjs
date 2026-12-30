@@ -1,5 +1,6 @@
 // --credit checks a remote camo unlock and staggered replay. Add --miss
 // to lose the first kill confirmation during a real socket reconnect.
+// Add --retry to interrupt recovery before admission and before the first peer.
 // Two clients by default, three for --late, --pair or --dom --succession. Use --jitter with
 // --late or --dom --stall to vary delivery delay without reordering frames.
 const assert = require('node:assert/strict');
@@ -20,16 +21,23 @@ async function main() {
     async function connect(peer) {
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
-      await page.addInitScript(jitter => {
+      await page.addInitScript(({ jitter, retry }) => {
         localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'depot', game: 'tdm' });
         window.requestAnimationFrame = () => 0;
         window.WebSocket = class extends WebSocket {
           constructor(url) { super(url); window.dropRelay = () => this.close(); }
           set onmessage(fn) {
             const receive = e => {
+              if (this.readyState !== 1) return;
+              if (window.breakAt?.[0] === JSON.parse(e.data).t) {
+                window.breakAt.shift();
+                this.close();
+                return;
+              }
               if ((window.missDeath || window.missBot) && JSON.parse(e.data).pr?.ev?.some(a =>
                 a[1] === (window.missBot ? 'bx' : 'x') && a[0] > (window.missedSeq || 0))) {
                 window.missedSeq = JSON.parse(e.data).pr.ev.at(-1)[0];
+                if (retry) window.breakAt = ['room', 'p'];
                 window.missBot = false;
                 window.missDeath = false;
                 this.close();
@@ -50,7 +58,7 @@ async function main() {
             };
           }
         };
-      }, process.argv.includes('--jitter'));
+      }, { jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
       await page.evaluate(async ({ id, mode }) => {
         const { net, settings, player } = __spud;
@@ -109,6 +117,7 @@ async function main() {
       }, bid);
       await wait(guest, id => qa.net.status === 'ready' && qa.net.bots.get(id)?.deaths === 1 &&
         qa.net.bots.get(id).alive, bid);
+      if (process.argv.includes('--retry')) assert.deepEqual(await guest.evaluate(() => window.breakAt), []);
       const stats = () => guest.evaluate(() => [qa.player.kills, __spud.prog.wk[2], __spud.prog.wh[2]]);
       assert.deepEqual(await stats(), [1, 10, 1], 'recover one bot kill without killing its respawn');
       await reconnect(guest, host);
@@ -150,6 +159,7 @@ async function main() {
         await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
         await guest.evaluate(() => qa.send());
         await wait(host, () => qa.other().dead);
+        if (process.argv.includes('--retry')) assert.deepEqual(await host.evaluate(() => window.breakAt), []);
         assert.equal(await host.evaluate(() => qa.player.kills), 1, 'missed confirmation recovered');
       } else await shoot();
       await wait(host, () => qa.player.kills === 1);

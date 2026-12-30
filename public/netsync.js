@@ -109,7 +109,9 @@ export function startOnline(code) {
       const runner = game === 'zombies' ? hostPeer() : simulationPeer();
       const wave = id === null && game === 'zombies' ?
         { game, runner, wave: Z.wave, targets: new Set(Z.byId.keys()) } : null;
-      if (id === null) interrupted.clear();
+      // A retry can also fail between admission and the first peer. Keep
+      // the last populated snapshot until peers return or the round ends.
+      if (id === null && (net.remotes.size || state !== 'playing')) interrupted.clear();
       for (const r of [...net.remotes.values()]) {
         if (id !== null && r.peer !== id) continue;
         if (id === null && state === 'playing' && r.m === net.m && !r.lobby) {

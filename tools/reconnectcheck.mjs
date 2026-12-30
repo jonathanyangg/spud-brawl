@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { joinRoom } from '../public/net.js';
 
 function harness(t) {
-  const sockets = [], states = [], timers = new Map(), rooms = [];
+  const sockets = [], states = [], timers = new Map(), rooms = [], leaves = [];
   const originals = ['location','WebSocket','setTimeout','clearTimeout'].map(k => [k, Object.getOwnPropertyDescriptor(globalThis,k)]);
   t.after(() => {
     for (const [k, prev] of originals) {
@@ -23,7 +23,7 @@ function harness(t) {
   globalThis.setTimeout = (fn, ms) => { timers.set(fn, ms); return fn; };
   globalThis.clearTimeout = fn => timers.delete(fn);
   const room = joinRoom('demo', 'test1', crypto.randomUUID(), {}, {
-    onPeer() {}, onLeave() {}, onHost() {}, onRoom: m => rooms.push(m), onStatus: s => states.push(s)
+    onPeer() {}, onLeave: id => leaves.push(id), onHost() {}, onRoom: m => rooms.push(m), onStatus: s => states.push(s)
   });
   function retry(max) {
     assert.equal(timers.size, 1);
@@ -31,7 +31,7 @@ function harness(t) {
     assert.ok(delay >= max * .7 && delay <= max, 'unexpected retry delay ' + delay);
     timers.delete(fn); fn();
   }
-  return { sockets, room, states, rooms, timers, retry };
+  return { sockets, room, states, rooms, timers, retry, leaves };
 }
 
 test('wait for room admission before reporting ready and preserve backoff through half-open joins', t => {
@@ -66,4 +66,25 @@ test('a rejected join never becomes playable or retries', t => {
   ws.open(); ws.receive('busy'); ws.close();
   assert.deepEqual(states, ['connecting', 'busy']);
   assert.equal(timers.size, 0);
+});
+
+test('a failed retry cannot replace the disconnected room with an empty peer list', t => {
+  const { sockets, leaves, retry, room } = harness(t);
+  sockets[0].close();
+  assert.deepEqual(leaves, []);
+  retry(500);
+  sockets[1].open();
+  sockets[1].receive('room');
+  sockets[1].close();
+  assert.deepEqual(leaves, [null]);
+  retry(500);
+  sockets[2].open();
+  sockets[2].close();
+  assert.deepEqual(leaves, [null]);
+  retry(1000);
+  sockets[3].open();
+  sockets[3].receive('room');
+  sockets[3].close();
+  assert.deepEqual(leaves, [null, null]);
+  room.leave();
 });
