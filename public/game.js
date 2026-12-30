@@ -1,6 +1,9 @@
 // Spud Brawl: an arena shooter. The game itself: rendering, physics, combat, loot, matches and the main loop.
 import { chestLight, chestParts, chestSpent } from './chest.js';
 import * as THREE from 'three';
+import { movementGrid } from './nearby.js';
+import { rayWorld } from './cover.js';
+export { rayWorld };
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
 import {
@@ -156,25 +159,6 @@ export function applyQuality(step = false) {
 }
 
 // ---------- geometry helpers ----------
-function rayBox(o, d, b) {
-  let tmin = 0, tmax = Infinity;
-  for (const a of 'xyz') {
-    if (Math.abs(d[a]) < 1e-9) { if (o[a] < b.min[a] || o[a] > b.max[a]) return null; }
-    else {
-      let t1 = (b.min[a] - o[a]) / d[a], t2 = (b.max[a] - o[a]) / d[a];
-      if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
-      if (t1 > tmin) tmin = t1; if (t2 < tmax) tmax = t2;
-      if (tmin > tmax) return null;
-    }
-  }
-  return tmin;
-}
-export function rayWorld(o, d, maxT) {
-  let best = maxT;
-  if (d.y < -1e-6) { const t = -o.y / d.y; if (t < best) best = t; }
-  for (const b of boxes) { const t = rayBox(o, d, b); if (t !== null && t < best) best = t; }
-  return best;
-}
 function raySphere(o, d, c, r) {
   const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
   const b = ox * d.x + oy * d.y + oz * d.z, cc = ox * ox + oy * oy + oz * oz - r * r;
@@ -211,7 +195,12 @@ export const bodyC = (e, out = new V3()) => hitC(e, 1.25, out);
 function overlaps(e, b, h = H * poseK(e)) {
   return e.pos.x + R > b.min.x && e.pos.x - R < b.max.x && e.pos.z + R > b.min.z && e.pos.z - R < b.max.z && e.pos.y + h > b.min.y && e.pos.y < b.max.y;
 }
-export const canStand = e => !boxes.some(b => overlaps(e, b, H));
+let solids;
+function resetSolids() {
+  resetVehicles();
+  solids = movementGrid(boxes);
+}
+export const canStand = e => !solids.at(e.pos).some(b => overlaps(e, b, H));
 // Moon Knives plays in low gravity
 export const grav = () => (game === 'moon' ? G * 0.38 : G);
 export function moveEntity(e, dt) {
@@ -219,7 +208,7 @@ export function moveEntity(e, dt) {
   e.bumped = false;
   for (const ax of ['x', 'z']) {
     e.pos[ax] += e.vel[ax] * dt;
-    for (const b of boxes) {
+    for (const b of solids.resolving(e.pos)) {
       if (!overlaps(e, b)) continue;
       if (b.max.y - e.pos.y <= STEP && e.onGround) { e.pos.y = b.max.y; continue; }
       const c = (b.min[ax] + b.max[ax]) / 2;
@@ -234,13 +223,13 @@ export function moveEntity(e, dt) {
   // rate, out of the blimp) can move more than a thin floor's thickness in one frame, which used to drop you through it
   if (e.vel.y < 0) {
     let top = -Infinity;
-    for (const b of boxes) {
+    for (const b of solids.at(e.pos)) {
       if (b.max.y > y0 + 0.001 || b.max.y <= e.pos.y || b.max.y <= top) continue;
       if (e.pos.x + R > b.min.x && e.pos.x - R < b.max.x && e.pos.z + R > b.min.z && e.pos.z - R < b.max.z) top = b.max.y;
     }
     if (top > -Infinity) { e.pos.y = top; e.vel.y = 0; e.onGround = true; }
   }
-  for (const b of boxes) {
+  for (const b of solids.at(e.pos)) {
     if (!overlaps(e, b)) continue;
     if (e.vel.y <= 0 && e.pos.y > b.max.y - 0.7) { e.pos.y = b.max.y; e.vel.y = 0; e.onGround = true; }
     else if (e.vel.y > 0) { e.pos.y = b.min.y - H * poseK(e) - 0.001; e.vel.y = 0; }
@@ -249,7 +238,7 @@ export function moveEntity(e, dt) {
   // the top): step out sideways the shortest way. Left inside, the camera sat in the box and the view glitched through it
   for (let pass = 0; pass < 3; pass++) {
     let moved = false;
-    for (const b of boxes) {
+    for (const b of solids.resolving(e.pos)) {
       if (!overlaps(e, b)) continue;
       const px = [b.min.x - R - 0.001 - e.pos.x, b.max.x + R + 0.001 - e.pos.x], pz = [b.min.z - R - 0.001 - e.pos.z, b.max.z + R + 0.001 - e.pos.z];
       const dx = Math.abs(px[0]) < Math.abs(px[1]) ? px[0] : px[1], dz = Math.abs(pz[0]) < Math.abs(pz[1]) ? pz[0] : pz[1];
@@ -1662,7 +1651,7 @@ function updateLoot(dt) {
 }
 export function resetBR() {
   newBrSeed();
-  resetFlight(); resetLoot(); resetSupply(); resetStorm(); resetVehicles(); hideSelf();
+  resetFlight(); resetLoot(); resetSupply(); resetStorm(); resetSolids(); hideSelf();
   MM.at = 0;
 }
 
@@ -1730,7 +1719,7 @@ export function setLook(name) {
 }
 export function setMap(name) {
   if (name === currentMap) return;
-  loadMap(scene, name); setLook(mapLook); resetVehicles();
+  loadMap(scene, name); setLook(mapLook); resetSolids();
   for (const n of nades) scene.remove(n.m); nades.length = 0;
   for (const pl of piles) clearPile(pl); piles.length = 0;
 }
