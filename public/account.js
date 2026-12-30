@@ -92,11 +92,10 @@ function signedOut(msg) {
 async function loadMe() {
   me = await api('/api/me');
   if (!synced) {
-    // first sync this page load: the save with more XP wins, on both sides
+    // Higher XP picks the loadout. The server also retains weapon milestones.
     const r = await api('/api/progress', { progress: prog });
-    // capped: the cloud took only part of this device's XP; keep playing from ours, the cloud catches up over time
-    if (r.kept === 'capped') P.setOwned(prog, me.owned);
-    else Object.assign(prog, P.loadProgress(JSON.stringify(r.progress), me.owned));
+    const accepted = P.loadProgress(JSON.stringify(r.progress), me.owned);
+    Object.assign(prog, r.kept === 'capped' ? P.restoreCapped(prog, accepted, me.owned) : accepted);
     synced = true;
     if (r.kept === 'cloud') say('Loaded your cloud save.');
   } else P.setOwned(prog, me.owned);

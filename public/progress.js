@@ -148,9 +148,21 @@ export function setOwned(p, owned) {
 // Cloud save merge: keep the save with more XP; a tie keeps a (the newer edit, e.g. a loadout change).
 export const mergeProgress = (a, b) => (b.xp > a.xp ? b : a);
 
+// The server sometimes accepts only part of the device's progress. Keep
+// unsynced play on this device while restoring milestones already in the cloud.
+// Never combine XP or trust the device's cached ownership of shop items.
+export function restoreCapped(mine, cloud, owned) {
+  const higher = (list, other) => list.map((n, i) => Math.max(n, other[i]));
+  return loadProgress(JSON.stringify({
+    ...mine, wk: higher(mine.wk, cloud.wk), wh: higher(mine.wh, cloud.wh),
+    matches: Math.max(mine.matches, cloud.matches), wins: Math.max(mine.wins, cloud.wins),
+    ev: unionEv(mine, cloud)
+  }), owned);
+}
+
 // The cloud can't trust a save's XP (the game runs on the player's machine), so it limits how fast it can grow:
 // a bucket that fills at perMin XP a minute of real time, up to max (a first sync gets a full bucket).
-// Kill, match and win counts can't outrun the XP that got in either (a kill is worth at least XP.kill).
+// The server budgets kill, match and win increases against the XP it accepted.
 export const SYNC_XP = { perMin: 600, max: 30000 };
 // mine, cloud: cleaned saves (cloud null on a first sync); at: when the cloud's bucket was last drawn on (ms, or none);
 // owned: the account's shop items. Returns { save, capped, at }: save is mine itself when nothing had to change.
@@ -158,16 +170,23 @@ export function capGain(mine, cloud, at, now, owned) {
   const base = cloud || newProgress();
   const budget = Number.isFinite(at) && at <= now ? Math.min(SYNC_XP.max, (SYNC_XP.perMin * (now - at)) / 60000) : SYNC_XP.max;
   const gain = Math.max(0, mine.xp - base.xp), xpIn = Math.min(gain, Math.floor(budget));
-  const sum = a => a.reduce((t, v) => t + v, 0);
-  const killsUp = sum(mine.wk) - sum(base.wk) > xpIn / XP.kill;
-  const matchesUp = mine.matches - base.matches > xpIn / XP.match, winsUp = mine.wins - base.wins > xpIn / XP.win;
-  const next = now - ((budget - xpIn) * 60000) / SYNC_XP.perMin; // what's left in the bucket stays for next time
-  if (xpIn === gain && !killsUp && !matchesUp && !winsUp) return { save: mine, capped: false, at: next };
-  const o = { ...mine, xp: base.xp + xpIn };
-  if (killsUp) { o.wk = base.wk; o.wh = base.wh; }
-  if (matchesUp) o.matches = base.matches + Math.floor(xpIn / XP.match);
-  if (winsUp) o.wins = base.wins + Math.floor(xpIn / XP.win);
-  return { save: loadProgress(JSON.stringify(o), owned), capped: true, at: next }; // unlocks checked again at the lower numbers
+  // Different devices can be ahead on different weapons. Count only positive
+  // deltas against the XP budget. Losing stats elsewhere cannot fund a camo.
+  const added = mine.wk.map((kills, i) => Math.max(0, kills - base.wk[i]));
+  const killsUp = added.reduce((sum, n) => sum + n, 0) > xpIn / XP.kill;
+  const wk = base.wk.map((n, i) => killsUp ? n : n + added[i]);
+  const wh = base.wh.map((n, i) => Math.max(n, Math.min(mine.wh[i], n + (wk[i] - base.wk[i]))));
+  const matches = Math.max(base.matches, Math.min(mine.matches, base.matches + Math.floor(xpIn / XP.match)));
+  const wins = Math.max(base.wins, Math.min(mine.wins, base.wins + Math.floor(xpIn / XP.win)));
+  const next = now - ((budget - xpIn) * 60000) / SYNC_XP.perMin;
+  const capped = xpIn < gain || killsUp || matches < mine.matches || wins < mine.wins ||
+    wh.some((n, i) => n < mine.wh[i]);
+  // Restoring a cloud milestone isn't a cap. The client should install the
+  // merged result and keep the winning device's valid loadout choices.
+  if (!capped && matches === mine.matches && wins === mine.wins &&
+      wk.every((n, i) => n === mine.wk[i] && wh[i] === mine.wh[i])) return { save: mine, capped, at: next };
+  const o = { ...mine, xp: base.xp + xpIn, wk, wh, matches, wins };
+  return { save: loadProgress(JSON.stringify(o), owned), capped, at: next };
 }
 
 function unlockLabels(p) {

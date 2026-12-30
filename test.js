@@ -658,6 +658,29 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
   assert.notEqual(r.json.kept, 'cloud'); assert.deepEqual(r.json.progress.ev, ['frostfest'], 'a winning save without it keeps it'); assert.deepEqual(db.get(UA).progress.ev, ['frostfest']);
   assert.ok(!('at' in r.json.progress) && !('at' in (await call(AP, 'GET', '/api/me', { token: 'tok-a' })).json.progress), 'at is never sent back');
 
+  // A second device is ahead on another weapon. Repeating the sync must
+  // not double-count shared kills or let old stats fund a different camo.
+  {
+    const previous = db.get(UA).progress;
+    const cloud = P.newProgress();
+    cloud.xp = 32000; cloud.wk[0] = 250; cloud.wh[0] = 50;
+    db.get(UA).progress = cloud;
+    const submit = async progress => (await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress } })).json;
+    const second = P.newProgress();
+    second.xp = 33000; second.wk[1] = 10; second.camo[1] = 'woodland';
+    const merged = await submit(second);
+    assert.equal(merged.kept, 'yours');
+    assert.ok(P.camoUnlocked(merged.progress, 0, 'gold'));
+    assert.equal(merged.progress.camo[1], 'woodland');
+    assert.deepEqual((await submit(second)).progress, merged.progress);
+    assert.deepEqual((await submit(cloud)).progress, merged.progress);
+    second.wk[2] = 250; second.wh[2] = 50; second.camo[2] = 'gold';
+    assert.equal((await submit(second)).kept, 'capped');
+    assert.deepEqual(db.get(UA).progress.wk.slice(0, 3), [250, 10, 0]);
+    assert.equal(db.get(UA).progress.camo[2], 'factory');
+    db.get(UA).progress = previous;
+  }
+
   // daily spin: server picks, once per 24h, and two clicks at once only pay once
   r = await call(AP, 'POST', '/api/spin', { token: 'tok-a' });
   assert.equal(r.status, 200); const w = r.json.reward;
@@ -874,12 +897,19 @@ if (chromium) {
     await b.fill('#acctEmail', 'b@example.com'); await b.click('#acctSend');
     await b.waitForFunction(() => /Check b@example.com/.test(document.getElementById('acctMsg').textContent));
     assert.deepEqual(otp.at(-1), { body: { email: 'b@example.com', create_user: true }, redirect: `http://localhost:${AP}/`, apikey: 'anon-key' });
-    Object.assign(db.get(UB), { coins: 700, last_spin: null, owned: [] });
+    const saved = P.newProgress(), guest = P.newProgress();
+    saved.xp = 1000; saved.wk[0] = 10;
+    guest.xp = 2000; guest.wk[1] = 10; guest.camo[1] = 'woodland';
+    await b.evaluate(p => localStorage.setItem('spudbrawl-progress', JSON.stringify(p)), guest);
+    Object.assign(db.get(UB), { coins: 700, last_spin: null, owned: [], progress: saved });
     await b.goto('about:blank'); // the link opens as a fresh page load
     await b.goto(`http://localhost:${AP}/#access_token=tok-b&refresh_token=r-b&expires_in=3600&token_type=bearer&type=magiclink`);
     await signedIn();
     await b.waitForFunction(() => document.getElementById('acctCoins').textContent === '700 coins');
     assert.equal(await b.evaluate(() => location.hash), '', 'tokens cleared from the address bar');
+    await b.waitForFunction(() => __spud.prog.wk[0] === 10 && __spud.prog.wk[1] === 10);
+    assert.equal(await b.evaluate(() => __spud.prog.camo[1]), 'woodland');
+    assert.deepEqual(db.get(UB).progress.wk.slice(0, 2), [10, 10]);
     assert.equal(await b.textContent('#acctEmailOut'), 'b@example.com');
     assert.equal(await b.isVisible('#coinBtn'), true, 'coin packs shown with Stripe configured');
     await b.click('#coinBtn'); assert.equal(await b.locator('#coinPacks button').count(), 3); assert.equal(await b.isVisible('#coinTest'), true);
@@ -895,6 +925,7 @@ if (chromium) {
 
     db.get(UB).coins = Math.max(coinsNow, 600);
     await b.reload(); await signedIn();
+    assert.equal(await b.evaluate(() => __spud.prog.camo[1]), 'woodland', 'equipped after reload');
     await b.click('#tab-op');
     await b.click('#ui [data-key="hazard"]'); await b.click('#armBuy');
     await b.waitForFunction(() => /bought and equipped/.test(document.getElementById('say').textContent));
@@ -902,6 +933,7 @@ if (chromium) {
     assert.ok(db.get(UB).owned.includes('hazard'));
     assert.equal(await b.getAttribute('#ui [data-key="hazard"]', 'aria-pressed'), 'true');
     await b.waitForTimeout(4500); // the batched cloud push
+    assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).wk.slice(0, 2)), [10, 10]);
     assert.equal(db.get(UB).progress.uniform, 'hazard', 'equipped look saved to the cloud');
 
     await b.click('#me'); await b.click('#acctOutBtn');
