@@ -522,12 +522,22 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   const open = (id, extra = '') => new Promise((res, rej) => { const ws = new WebSocket(`${base}?room=kickme&id=${id}&key=${keyOf(id)}${extra}`); ws.msgs = []; ws.on('message', d => ws.msgs.push(JSON.parse(d))); ws.on('close', () => { ws.closed = true; }); ws.on('open', () => res(ws)); ws.on('error', rej); });
   const lead = await open('klead1', '&game=ffa&map=island'), them = await open('kthem1'), other = await open('kother1'); await tick();
   assert.equal(lead.msgs.find(m => m.t === 'room').map, 'depot', 'Spud Island is battle royale only');
-  lead.send(JSON.stringify({ t: 'set', map: 'island' })); await tick();
-  assert.equal(lead.msgs.filter(m => m.t === 'room').at(-1).map, 'depot', 'the leader cannot pick it for free-for-all');
-  lead.send(JSON.stringify({ t: 'set', game: 'br', map: 'island' })); await tick();
-  assert.equal(lead.msgs.filter(m => m.t === 'room').at(-1).map, 'island', 'battle royale can play it');
-  lead.send(JSON.stringify({ t: 'set', game: 'tdm' })); await tick();
-  assert.equal(lead.msgs.filter(m => m.t === 'room').at(-1).map, 'depot', 'leaving battle royale moves off it');
+  // Each settings request yields one room update, even for a rejected map.
+  // Check that specific response instead of racing the previous room state.
+  async function changeRoom(settings) {
+    const previous = lead.msgs.length;
+    lead.send(JSON.stringify({ t: 'set', ...settings }));
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline) {
+      const room = lead.msgs.slice(previous).find(m => m.t === 'room');
+      if (room) return [room.game, room.map];
+      await tick();
+    }
+    assert.fail('No room update for ' + JSON.stringify(settings));
+  }
+  assert.deepEqual(await changeRoom({ map: 'island' }), ['ffa', 'depot'], 'the leader cannot pick it for free-for-all');
+  assert.deepEqual(await changeRoom({ game: 'br', map: 'island' }), ['br', 'island'], 'battle royale can play it');
+  assert.deepEqual(await changeRoom({ game: 'tdm' }), ['tdm', 'depot'], 'leaving battle royale moves off it');
   other.send(JSON.stringify({ t: 'kick', k: 'kthem1' })); await tick();
   assert.ok(!them.closed, 'only the leader kicks');
   lead.send(JSON.stringify({ t: 'kick', k: 'kthem1' })); await tick();
