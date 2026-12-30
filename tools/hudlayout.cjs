@@ -23,9 +23,22 @@ async function main() {
       localStorage.spudbrawl = JSON.stringify({ mode: 'bots', map: 'depot', quality: 'low', game: 'ffa' });
     });
     await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
-    await page.evaluate(() => __spud.startGame());
+    await page.evaluate(async () => {
+      __spud.startGame();
+      const game = await import('/game.js');
+      window.clockMs = 1e6; window.hostReads = 0;
+      for (const key of ['clientWidth', 'clientHeight']) {
+        const get = Object.getOwnPropertyDescriptor(Element.prototype, key).get;
+        Object.defineProperty(game.host, key, { get() { hostReads++; return get.call(this); } });
+      }
+    });
+    const waitSize = (width, height) => page.waitForFunction(([w, h]) => {
+      const canvas = document.querySelector('#game canvas');
+      return canvas.width === w && canvas.height === h;
+    }, [width, height], { polling: 100, timeout: 15000 });
     for (const [width, height] of [[640, 360], [390, 844], [1280, 720]]) {
       await page.setViewportSize({ width, height });
+      await waitSize(width, height);
       const result = await page.evaluate(async () => {
         const game = await import('/game.js'), ping = await import('/ping.js');
         const layer = document.getElementById('pings'), cross = document.getElementById('cross');
@@ -34,8 +47,12 @@ async function main() {
           const get = Object.getOwnPropertyDescriptor(Element.prototype, key).get;
           Object.defineProperty(layer, key, { configurable: true, get() { reads++; return get.call(this); } });
         }
-        game.tick(0, false);
-        game.tick(0, false);
+        const { keys } = await import('/player.js');
+        keys[game.binds.scope] = innerHeight > innerWidth;
+        hostReads = 0;
+        for (let i = 0; i < 8; i++) game.tick(clockMs += 20, false);
+        const measurements = hostReads;
+        if (game.zoomed !== keys[game.binds.scope]) throw Error('Wrong aim state');
         const empty = reads;
         const px = game.host.clientHeight / 2 / Math.tan(game.camera.fov * Math.PI / 360);
         const expected = (3 + game.currentSpread(game.player) * px).toFixed(1) + 'px';
@@ -47,13 +64,28 @@ async function main() {
         reads = 0;
         ping.pings.get('me').at -= 10;
         ping.updatePings();
-        return { empty, gap, expected, visible, cleared: !layer.querySelector('.ping'), expiryReads: reads };
+        return { measurements, empty, gap, expected, visible, cleared: !layer.querySelector('.ping'), expiryReads: reads };
       });
+      assert.equal(result.measurements, 0);
       assert.equal(result.gap, result.expected);
       assert.ok(result.visible && result.cleared);
       assert.equal(result.empty + result.expiryReads, 0);
       console.log(width, height, result.gap, 'ping and expiry passed');
     }
+    // Resize the host without a window resize, then simulate a visibility
+    // restore before the next observer callback.
+    await page.evaluate(() => { document.getElementById('game').style.width = '840px'; });
+    await waitSize(840, 720);
+    await page.evaluate(async () => {
+      const game = await import('/game.js');
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+      document.dispatchEvent(new Event('visibilitychange'));
+      game.host.style.width = '960px';
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false });
+      document.dispatchEvent(new Event('visibilitychange'));
+      delete document.hidden;
+      if (game.camera.aspect !== 960 / 720 || game.canvas.width !== 960) throw Error('Resume size stale');
+    });
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

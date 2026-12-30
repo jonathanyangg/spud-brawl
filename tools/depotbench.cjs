@@ -7,8 +7,14 @@ const { once } = require('node:events');
 const assert = require('node:assert/strict');
 
 // Append --cpu to measure gameplay updates excluding drawing and readback.
+// --pace uses actual browser frames without a blocking readback. Add --headed
+// on a laptop. Check the reported renderer before interpreting the result.
 async function main() {
+  const layout = process.argv.includes('--layout');
+  const pace = process.argv.includes('--pace');
   const cpu = process.argv.includes('--cpu');
+  assert.ok(!layout || cpu, 'Use --cpu --layout for a paired layout comparison');
+  assert.ok(!(pace && cpu), "Choose either --pace or --cpu");
   const width = Number(process.argv[2] || 640);
   const quality = process.argv[3] || 'low';
   const count = Number(process.argv[4] || 30);
@@ -22,17 +28,44 @@ async function main() {
       once(server.stdout, 'data'),
       once(server, 'exit').then(() => { throw Error('Benchmark server failed to start'); })
     ]);
-    browser = await chromium.launch();
+    browser = await chromium.launch({ headless: !process.argv.includes('--headed') });
+    if (layout) {
+      // Reverse order on the second pair. Only compare matching replays.
+      let reference;
+      for (const sync of [true, false, false, true]) {
+        const { replay, medianMs, p95Ms } = await run(sync);
+        if (reference) assert.ok(JSON.stringify(reference) === JSON.stringify(replay), 'Replay diverged');
+        reference = replay;
+        console.log(sync ? 'per-frame' : 'observer', { medianMs, p95Ms, checkpoints: replay.length });
+      }
+    } else await run(false);
+  } finally {
+    await browser?.close();
+    server.kill();
+  }
+
+  async function run(sync) {
     const page = await browser.newPage({ viewport: { width, height: Math.round(width * 9 / 16) } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.addInitScript(quality => {
+    await page.addInitScript(({ quality, cpu }) => {
+      // Sample decoding races the simulation and changes the random draws
+      // for sound variations. Exclude audio only from the CPU comparison.
+      if (cpu) window.AudioContext = window.webkitAudioContext = undefined;
       localStorage.spudbrawl = JSON.stringify({ quality, mode: 'bots', map: 'depot', game: 'ffa', bots: 11 });
+      window.nextFrame = requestAnimationFrame.bind(window);
       window.requestAnimationFrame = () => 0;
       let seed = 42;
       window.resetSeed = () => { seed = 42; };
       Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    }, quality);
+    }, { quality, cpu });
+    if (layout) await page.route('**/game.js', async route => {
+      const response = await route.fetch();
+      const source = await response.text();
+      const marker = "typeof ResizeObserver === 'function'";
+      assert.ok(source.includes(marker));
+      await route.fulfill({ response, body: source.replace(marker, String(!sync)) });
+    });
     await page.goto('http://localhost:28772/', { timeout: 120000 });
     await page.waitForFunction(() => __spud.MODELS.pending === 0, null, { polling: 200, timeout: 90000 });
     await page.evaluate(async () => {
@@ -46,14 +79,40 @@ async function main() {
     });
     await page.waitForFunction(() => __spud.MODELS.pending === 0 &&
       bench.world.children.every(o => !o.material?.userData.tile || o.material.map), null, { polling: 200, timeout: 90000 });
-    const result = await page.evaluate(({ count, cpu }) => {
+    const result = await page.evaluate(async ({ count, cpu, pace, layout }) => {
+      const replay = [];
+      const keys = layout && (await import('/player.js')).keys;
       const { game } = bench;
       const gl = game.canvas.getContext('webgl2'), pixel = new Uint8Array(4);
       const samples = [], draws = [], triangles = [];
       resetSeed();
       let time = 1e6; // Same floating-point steps regardless of page load time.
-      __spud.camAt(7, 1.62, -3, 0, 1.65, -9);
+      // updatePlayer replaces the camera on every tick. Place the player
+      // at the viewpoint so that the view survives the next gameplay update.
+      if (!cpu) {
+        const p = __spud.player;
+        p.pos.set(7, 0, -3); p.vel.set(0, 0, 0); p.yaw = Math.atan2(7, 6); p.pitch = 0;
+      }
+      let previous;
+      const frame = () => new Promise(resolve => nextFrame(resolve));
       for (let i = cpu ? -120 : -8; i < count; i++) {
+        if (pace) {
+          const t = await frame();
+          if (document.hidden) throw Error('Benchmark tab was hidden');
+          if (i >= 0) {
+            samples.push(t - previous);
+            const info = __spud.info();
+            draws.push(info.calls); triangles.push(info.triangles);
+          }
+          previous = t;
+          game.tick(t);
+          continue;
+        }
+        if (layout) {
+          keys[game.binds.fwd] = i >= 0 && i % 120 < 40;
+          keys[game.binds.scope] = i >= 0 && i % 120 >= 60;
+          if (i % 30 === 0) replay.push(__spud.ents.map(e => [...e.pos.toArray(), e.kills, e.hp]));
+        }
         const start = performance.now();
         game.tick(time += 1000 / 60, !cpu);
         // Include GPU completion, independent of headless frame scheduling.
@@ -67,22 +126,24 @@ async function main() {
       const percentile = (values, p) => values.sort((a, b) => a - b)[Math.ceil(values.length * p) - 1];
       const debug = gl.getExtension('WEBGL_debug_renderer_info');
       return {
+        replay,
         renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : 'unknown',
         buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], soldiers: __spud.ents.length,
         state: __spud.state, medianMs: +percentile(samples, .5).toFixed(2), p95Ms: +percentile(samples, .95).toFixed(2),
+        ...(pace ? { averageFps: +(1000 * count / samples.reduce((a,b) => a + b)).toFixed(1),
+          over33ms: samples.filter(t => t > 33.5).length, over50ms: samples.filter(t => t > 50).length } : {}),
         ...(cpu ? { kills: __spud.ents.map(e => e.kills), positions: __spud.ents.map(e => e.pos.toArray().map(n => +n.toFixed(2))) } :
           { medianCalls: percentile(draws, .5), medianTriangles: percentile(triangles, .5) }),
         glError: gl.getError()
       };
-    }, { count, cpu });
-    console.log({ quality, cpu, count, ...result });
+    }, { count, cpu, pace, layout });
+    if (!layout) console.log({ quality, cpu, pace, count, ...result });
     assert.equal(result.glError, 0);
     assert.equal(result.state, 'playing');
     assert.equal(result.soldiers, 12);
     assert.deepEqual(errors, []);
-  } finally {
-    await browser?.close();
-    server.kill();
+    await page.close();
+    return result;
   }
 }
 main().catch(e => { console.error(e.message.split('?')[0]); process.exitCode = 1; });

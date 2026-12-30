@@ -139,10 +139,16 @@ const vmLight = new THREE.DirectionalLight(0xffffff, VM_KEY); vmLight.position.s
 { const pm = new THREE.PMREMGenerator(renderer); vmScene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; vmScene.environmentIntensity = 0.3; pm.dispose(); } // something for the metal to reflect
 initVM(vmScene);
 
-let sizeKey = '', frameNo = 0;
+// Reading client dimensions after HUD writes can force synchronous layout.
+// Keep the last measured CSS size until the game container changes. Window
+// events also cover orientation changes and restoration before observer delivery.
+let viewWidth = 0, viewHeight = 0, viewRatio = 0, frameNo = 0;
+const sizeObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null;
+sizeObserver?.observe(host);
 function resize() {
   const w = host.clientWidth || innerWidth, h = host.clientHeight || innerHeight, dpr = Math.min(devicePixelRatio || 1, Q.px);
-  const key = w + 'x' + h + '@' + dpr; if (key === sizeKey) return h; sizeKey = key;
+  if (viewWidth === w && viewHeight === h && viewRatio === dpr) return h;
+  viewWidth = w; viewHeight = h; viewRatio = dpr;
   renderer.setPixelRatio(dpr);
   renderer.setSize(w, h, false);
   camera.aspect = vmCam.aspect = w / h;
@@ -150,10 +156,12 @@ function resize() {
   return h;
 }
 addEventListener('resize', resize);
+addEventListener('pageshow', resize);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) resize(); });
 // quality.js says how much to draw; this puts it into effect (step: Auto has stepped down, so keep its choice)
 export function applyQuality(step = false) {
   if (!step) setQuality(settings.quality);
-  settleFrames(); sizeKey = ''; resize();
+  settleFrames(); viewRatio = 0; resize();
   if (sun.shadow.mapSize.x !== Q.shadow) { sun.shadow.mapSize.set(Q.shadow, Q.shadow); sun.shadow.map?.dispose(); sun.shadow.map = null; }
   renderer.shadowMap.autoUpdate = Q.every === 1; renderer.shadowMap.needsUpdate = true;
   surfaceDetail(Q.maps); setLook(scene.userData.look || null);
@@ -1909,7 +1917,7 @@ function menuWarm(t) {
   if (warm > 0) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
 }
 export function tick(t, draw = true) {
-  const viewportHeight = resize();
+  if (!sizeObserver || viewRatio !== Math.min(devicePixelRatio || 1, Q.px)) resize();
   if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
   const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
@@ -1943,7 +1951,7 @@ export function tick(t, draw = true) {
   if (showVM && healing) poseHeal(player.useT, now, dt);
   else if (showVM) poseVM({ dt, now, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
-  if (state !== 'menu' && state !== 'lobby') { updateHUD(dt, viewportHeight); updateCodHud(); }
+  if (state !== 'menu' && state !== 'lobby') { updateHUD(dt, viewHeight); updateCodHud(); }
   updateSnow(dt);
   updatePings();
   if (state === 'lobby') updateLobby();
