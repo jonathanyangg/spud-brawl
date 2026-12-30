@@ -228,7 +228,7 @@ export function awardKill(wname, head, victim) {
   const w = WNAMES.indexOf(wname), p = player;
   p.streak++;
   let xp = P.XP.kill + (head ? P.XP.head : 0) + (w >= WEAPONS.length ? P.XP.frag : 0) + P.XP.streak * clamp(p.streak - 1, 0, 5);
-  if (game === 'zombies') xp = Math.round(xp * 0.4); // zombies come in crowds
+  if (game === 'zombies') xp = Math.round(xp * P.ZOMBIE_XP_SCALE); // zombies come in crowds
   const medals = game === 'zombies' || game === 'aim' ? [] : killMedals(victim, wname, head);
   for (const [name, bonus] of medals) { xp += bonus; medal(name, bonus); }
   const r = gainXP(xp, { kill: { w, head } });

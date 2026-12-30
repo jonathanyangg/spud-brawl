@@ -566,6 +566,7 @@ const UA = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', UB = 'bbbbbbbb-bbbb-4bbb-8bbb
 const USERS = { 'tok-a': { id: UA, email: 'a@example.com' }, 'tok-b': { id: UB, email: 'b@example.com' } };
 const db = new Map(), purchases = new Set(), otp = [], scores = new Map(); // scores: uid:board -> row
 // Mirrors supabase/schema.sql: each rpc is one atomic step (JS is single-threaded, so it really is)
+let beforeProgressWrite;
 const mock = createServer(async (req, res) => {
   const u = new URL(req.url, 'http://x'), chunks = []; for await (const c of req) chunks.push(c);
   const body = chunks.length ? JSON.parse(Buffer.concat(chunks)) : null;
@@ -586,7 +587,14 @@ const mock = createServer(async (req, res) => {
     const id = (u.searchParams.get('id') || '').replace('eq.', '');
     if (req.method === 'GET') return out(200, db.has(id) ? [db.get(id)] : []);
     if (req.method === 'POST') { if (!db.has(body.id)) db.set(body.id, { coins: 0, last_spin: null, owned: [], progress: null }); return out(201); }
-    if (req.method === 'PATCH') { Object.assign(db.get(id), body); return out(204); }
+    if (req.method === 'PATCH') {
+      if (beforeProgressWrite) await beforeProgressWrite();
+      const row = db.get(id), rev = row.progress?.revision;
+      if (req.headers.prefer !== 'return=representation' || u.searchParams.get('select') !== 'id') return out(400, {});
+      if (u.searchParams.get('progress->>revision') !== (rev == null ? 'is.null' : 'eq.' + rev)) return out(200, []);
+      Object.assign(row, body);
+      return out(200, [{ id }]);
+    }
   }
   if (u.pathname === '/rest/v1/scores' && req.method === 'GET') {
     const board = (u.searchParams.get('board') || '').replace('eq.', ''), uid = (u.searchParams.get('user_id') || '').replace('eq.', '');
@@ -658,6 +666,7 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
   assert.notEqual(r.json.kept, 'cloud'); assert.deepEqual(r.json.progress.ev, ['frostfest'], 'a winning save without it keeps it'); assert.deepEqual(db.get(UA).progress.ev, ['frostfest']);
   assert.ok(!('at' in r.json.progress) && !('at' in (await call(AP, 'GET', '/api/me', { token: 'tok-a' })).json.progress), 'at is never sent back');
 
+  assert.ok(!('revision' in (await call(AP, 'GET', '/api/me', { token: 'tok-a' })).json.progress));
   // A second device is ahead on another weapon. Repeating the sync must
   // not double-count shared kills or let old stats fund a different camo.
   {
@@ -666,6 +675,39 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
     cloud.xp = 32000; cloud.wk[0] = 250; cloud.wh[0] = 50;
     db.get(UA).progress = cloud;
     const submit = async progress => (await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress } })).json;
+    // Pause a real request just before its UPDATE and let another device finish.
+    const race = (slow, fast) => {
+      beforeProgressWrite = async () => {
+        beforeProgressWrite = null;
+        assert.equal((await submit(fast)).kept, 'yours');
+      };
+      return submit(slow);
+    };
+    db.get(UA).progress = null;
+    const stale = await race({ xp: 100, revision: 'client' }, { xp: 1000, wk: [10] });
+    assert.equal(stale.kept, 'cloud');
+    assert.equal(stale.progress.xp, 1000);
+    assert.equal(stale.progress.wk[0], 10);
+    const firstRev = db.get(UA).progress.revision;
+    assert.ok(firstRev && firstRev !== 'client');
+    const event = await race({ xp: 0, ev: ['frostfest'] }, { xp: 2000, wk: [20] });
+    assert.equal(event.progress.xp, 2000);
+    assert.deepEqual(db.get(UA).progress.ev, ['frostfest']);
+    assert.notEqual(db.get(UA).progress.revision, firstRev);
+    const ahead = await race({ xp: 4000 }, { xp: 3000, wk: [30] });
+    assert.equal(ahead.progress.wk[0], 30);
+    assert.deepEqual(ahead.progress.ev, ['frostfest']);
+    assert.ok(!('revision' in ahead.progress));
+    let attempts = 0;
+    beforeProgressWrite = () => { db.get(UA).progress.revision = 'winner-' + ++attempts; };
+    const progress = { xp: 5000 };
+    const conflict = await call(AP, 'POST', '/api/progress', { token: 'tok-a', body: { progress } });
+    beforeProgressWrite = null;
+    assert.equal(conflict.status, 409);
+    assert.equal(attempts, 4);
+    assert.equal(db.get(UA).progress.xp, 4000);
+    assert.equal((await submit(progress)).progress.xp, 5000);
+    db.get(UA).progress = cloud;
     const second = P.newProgress();
     second.xp = 33000; second.wk[1] = 10; second.camo[1] = 'woodland';
     const merged = await submit(second);
@@ -701,6 +743,25 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
     assert.deepEqual(complete.progress.ev, ['frostfest']);
     assert.equal(db.get(UA).progress.deferred, undefined);
     assert.deepEqual((await submit(long)).progress, complete.progress);
+    // The XP paid during a Zombie streak must survive duplicate saves
+    // until the wave bonus can cover the full cost of those same kills.
+    db.get(UA).progress = null;
+    const streak = P.newProgress();
+    streak.wk[1] = 10; streak.xp = 400; streak.camo[1] = 'woodland';
+    for (let i = 0; i < 2; i++) {
+      const mid = await submit(streak);
+      assert.equal(mid.kept, 'capped');
+      assert.equal(mid.progress.wk[1], 0);
+      assert.equal(db.get(UA).progress.deferred.xp, 400);
+    }
+    streak.xp += P.XP.match + 60 * 10;
+    streak.matches++;
+    const over = await submit(streak);
+    assert.equal(over.kept, 'yours');
+    assert.equal(over.progress.camo[1], 'woodland');
+    assert.equal(over.progress.matches, 1);
+    assert.equal(db.get(UA).progress.deferred, undefined);
+    assert.deepEqual((await submit(streak)).progress, over.progress);
     db.get(UA).progress = previous;
   }
 
@@ -969,6 +1030,40 @@ if (chromium) {
     await b.evaluate(() => localStorage.setItem('spudbrawl-auth', JSON.stringify({ access_token: 'stale', refresh_token: 'used', expires_at: 1 })));
     await b.reload(); await profile(); await b.waitForFunction(() => /session ended/.test(document.getElementById('acctMsg').textContent));
     assert.equal(await b.isVisible('#acctOut'), true);
+    // A lower-XP guest has independent progress. Switch accounts, change
+    // local stats during the first POST and recover both saves after reload.
+    const beforeSwitch = structuredClone(db.get(UB).progress);
+    const independent = P.newProgress();
+    independent.xp = 1000; independent.wk[2] = 10; independent.camo[2] = 'woodland';
+    await b.evaluate(p => localStorage.setItem('spudbrawl-progress', JSON.stringify(p)), independent);
+    const other = P.newProgress();
+    other.xp = 5000; other.wk[0] = 50;
+    db.get(UA).progress = other;
+    let syncCalls = 0;
+    await b.route('**/api/progress', async route => {
+      syncCalls++;
+      if (syncCalls === 1) return route.fulfill({ status: 409, json: {} });
+      const response = await route.fetch();
+      if (syncCalls === 2) await b.evaluate(() => { __spud.prog.xp += 100; __spud.prog.wk[2]++; });
+      await route.fulfill({ response });
+    });
+    await b.goto('about:blank');
+    await b.goto(`http://localhost:${AP}/#access_token=tok-a&refresh_token=r-b&expires_in=3600&token_type=bearer&type=magiclink`);
+    await signedIn();
+    assert.equal(syncCalls, 3);
+    await b.unroute('**/api/progress');
+    assert.equal(await b.evaluate(() => __spud.prog.xp), 5000);
+    assert.equal(db.get(UA).progress.wk[2], 0);
+    assert.equal(await b.locator('#localCopies button').count(), 0);
+    await b.click('#acctOutBtn');
+    await b.reload(); await profile();
+    await b.click('#localCopies button');
+    assert.deepEqual(await b.evaluate(() => [__spud.prog.xp, __spud.prog.wk[2], __spud.prog.camo[2], __spud.prog.owned]), [1100, 11, 'woodland', []]);
+    await b.reload(); await profile();
+    assert.equal(await b.evaluate(() => __spud.prog.xp), 1100);
+    await b.click('#localCopies button');
+    assert.equal(await b.evaluate(() => __spud.prog.xp), 5000);
+    assert.deepEqual(db.get(UB).progress, beforeSwitch, 'the other account is untouched');
     assert.deepEqual(b.errors, [], 'no page errors');
     console.log('browser (accounts on) ok');
   } finally { await browser.close(); }

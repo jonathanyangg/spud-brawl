@@ -2,7 +2,7 @@
 // Nothing here trusts the client: the caller's Supabase token is checked on every call, rewards and prices are
 // decided here, and every write uses the service-role key through atomic Postgres functions (supabase/schema.sql).
 // With no env vars set, /api/config says so and every other route answers 503; the game runs as before.
-import { randomBytes, randomInt } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { loadProgress, mergeProgress, capGain, unionEv } from './public/progress.js';
 import { pickSpin, spinState, SPIN_COOLDOWN_MS, COIN_PACKS, packById, buyCheck } from './public/economy.js';
 import { BOARDS, BOARD_TOP, scoreCheck, boardName } from './public/boards.js';
@@ -72,8 +72,16 @@ async function profile(uid) {
 const spinInfo = lastSpin => { const s = spinState(lastSpin, Date.now()); return { spinReady: s.ready, nextSpin: s.next }; };
 // stored progress, cleaned with the same rules the client uses; owned always comes from the profile, never the save
 const cleanSave = (progress, owned) => loadProgress(JSON.stringify(progress ?? null), owned);
-// Both the XP bucket timestamp and deferred kill budget stay server-side.
-const forStorage = ({ owned, ...save }, at, deferred) => ({ ...save, at, deferred });
+// Only server writes carry a revision. Null and older saves upgrade on first write.
+// Let Postgres check the previous revision in the UPDATE, even across servers.
+async function storeProgress(id, previous, { owned, ...save }, at, deferred) {
+  const filter = previous?.revision == null ? 'is.null' : 'eq.' + encodeURIComponent(previous.revision);
+  const rows = await sb(`/rest/v1/profiles?id=eq.${id}&progress->>revision=${filter}&select=id`, {
+    method: 'PATCH', prefer: 'return=representation',
+    body: { progress: { ...save, at, deferred, revision: randomUUID() } }
+  });
+  return rows?.length === 1;
+}
 
 // ---------- leaderboards ----------
 // Scores come from the player's own game, so this is a light check: a signed-in player, a possible score, a run token
@@ -113,17 +121,26 @@ const routes = {
   // cloud save, both ways: send yours, get back whichever has more XP (and the cloud keeps that one).
   // XP comes from the player's game, so it can only climb so fast (capGain); kept: 'capped' when yours got trimmed
   'POST /api/progress': async (req, user) => {
-    const body = await readJson(req), p = await profile(user.id);
-    const mine = cleanSave(body.progress, p.owned), cloud = p.progress ? cleanSave(p.progress, p.owned) : null;
-    const ev = unionEv(mine, cloud); // event looks from either side are kept whichever save wins
-    if (cloud && mergeProgress(mine, cloud) === cloud) {
-      if (ev.length > cloud.ev.length) { cloud.ev = ev; await sb(`/rest/v1/profiles?id=eq.${user.id}`, { method: 'PATCH', body: { progress: forStorage(cloud, p.progress?.at, p.progress?.deferred) }, prefer: 'return=minimal' }); }
-      return { progress: cloud, kept: 'cloud' };
+    const body = await readJson(req);
+    // A competing device may have consumed XP or unlocked a look since the
+    // read. Always recompute the whole merge against the winning write.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const p = await profile(user.id);
+      const mine = cleanSave(body.progress, p.owned), cloud = p.progress ? cleanSave(p.progress, p.owned) : null;
+      const ev = unionEv(mine, cloud);
+      if (cloud && mergeProgress(mine, cloud) === cloud) {
+        if (ev.length === cloud.ev.length) return { progress: cloud, kept: 'cloud' };
+        cloud.ev = ev;
+        if (await storeProgress(user.id, p.progress, cloud, p.progress.at, p.progress.deferred))
+          return { progress: cloud, kept: 'cloud' };
+      } else {
+        const r = capGain(mine, cloud, p.progress?.at, Date.now(), p.owned, p.progress?.deferred);
+        const save = { ...r.save, ev };
+        if (await storeProgress(user.id, p.progress, save, Math.round(r.at), r.deferred))
+          return { progress: save, kept: r.capped ? 'capped' : 'yours' };
+      }
     }
-    const r = capGain(mine, cloud, p.progress?.at, Date.now(), p.owned, p.progress?.deferred), at = r.at, capped = r.capped;
-    const save = ev.length > r.save.ev.length ? { ...r.save, ev } : r.save;
-    await sb(`/rest/v1/profiles?id=eq.${user.id}`, { method: 'PATCH', body: { progress: forStorage(save, Math.round(at), r.deferred) }, prefer: 'return=minimal' });
-    return { progress: save, kept: capped ? 'capped' : 'yours' };
+    throw new HttpError(409, 'Another device is saving. Try again shortly.');
   },
   'POST /api/spin': async (req, user) => {
     const p = await profile(user.id), st = spinInfo(p.last_spin);

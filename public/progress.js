@@ -8,6 +8,7 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const N = WEAPONS.length;
 
 export const MAX_LEVEL = 55;
+export const ZOMBIE_XP_SCALE = 0.4;
 export const XP = { kill: 100, head: 50, frag: 50, streak: 50, match: 200, win: 500 };
 export const xpToNext = level => 400 + 200 * level;
 export function levelInfo(xp) {
@@ -182,7 +183,12 @@ export function capGain(mine, cloud, at, now, owned, pending) {
   const prior = continues ? pending.xp : 0;
   const killsUp = cost > xpIn + prior;
   let deferred;
-  if (killsUp && xpIn < gain && cost <= gain + prior && xpIn + prior > 0) {
+  // A save between Zombie kills and the end-of-run bonus can be short.
+  // Carry only XP already admitted against this weapon history. The lower
+  // rate permits waiting, never granting a kill below the full price.
+  const partialUpload = xpIn < gain && cost <= gain + prior;
+  const waitingForBonus = xpIn === gain && cost * ZOMBIE_XP_SCALE <= xpIn + prior;
+  if (killsUp && (partialUpload || waitingForBonus) && xpIn + prior > 0) {
     deferred = { xp: xpIn + prior, wk: [...mine.wk] };
   } else if (cost === 0 && pending) {
     // Another device can change its loadout before the offline save retries.

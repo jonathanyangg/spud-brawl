@@ -21,13 +21,15 @@ function loadSession() { try { const s = JSON.parse(localStorage.getItem(AUTH_KE
 function saveSession(s) { session = s; try { if (s) localStorage.setItem(AUTH_KEY, JSON.stringify(s)); else localStorage.removeItem(AUTH_KEY); } catch (e) {} }
 const authFetch = (path, init = {}) => fetch(cfg.supabaseUrl + path, { ...init, headers: { apikey: cfg.supabaseAnonKey, 'content-type': 'application/json', ...init.headers } });
 // one refresh at a time: Supabase rotates the refresh token on every use
-let refreshing = null;
+let refreshing = null, accountEpoch = 0;
 const refresh = () => (refreshing ||= doRefresh().finally(() => { refreshing = null; }));
 async function doRefresh() {
   if (!session) return false;
+  const current = session;
   try {
     const r = await authFetch('/auth/v1/token?grant_type=refresh_token', { method: 'POST', body: JSON.stringify({ refresh_token: session.refresh_token }) });
-    if (r.ok) { const s = await r.json(); saveSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at || Date.now() / 1000 + (s.expires_in || 3600) }); return true; }
+    if (session !== current) return false;
+    if (r.ok) { const s = await r.json(); if (session !== current) return false; saveSession({ access_token: s.access_token, refresh_token: s.refresh_token, expires_at: s.expires_at || Date.now() / 1000 + (s.expires_in || 3600) }); return true; }
     if (r.status >= 400 && r.status < 500) signedOut('Your session ended. Sign in again.'); // refresh token revoked or used up
   } catch (e) {}
   return false;
@@ -38,10 +40,19 @@ async function token() {
 }
 // call our own /api with the access token; one retry after a refresh if the token was stale
 async function api(path, body, retried) {
-  const t = await token(); if (!t) throw new Error('Sign in first');
+  const epoch = accountEpoch;
+  const checkAccount = () => { if (epoch !== accountEpoch) throw new Error('Account changed'); };
+  const t = await token();
+  checkAccount();
+  if (!t) throw new Error('Sign in first');
   const r = await fetch(path, { method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${t}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
-  if (r.status === 401 && !retried && await refresh()) return api(path, body, true);
+  checkAccount();
+  if (r.status === 401 && !retried && await refresh()) {
+    checkAccount();
+    return api(path, body, true);
+  }
   const out = await r.json().catch(() => ({}));
+  checkAccount();
   if (r.status === 401) signedOut('Your session ended. Sign in again.');
   if (!r.ok) throw Object.assign(new Error(out.error || 'Something went wrong, try again'), { status: r.status, data: out });
   return out;
@@ -52,6 +63,7 @@ function takeRedirect() {
   if (!h.has('access_token') && !h.has('error_description')) return false;
   history.replaceState(null, '', location.pathname + location.search); // keep tokens out of the address bar and history
   if (h.get('access_token') && h.get('refresh_token')) {
+    accountEpoch++;
     saveSession({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token'), expires_at: +h.get('expires_at') || Date.now() / 1000 + (+h.get('expires_in') || 3600) });
   } else say(`Sign-in link failed: ${h.get('error_description')}. Send a new one.`);
   return true;
@@ -83,33 +95,108 @@ async function signOut() {
 }
 function signedOut(msg) {
   const had = !!me || !!session;
+  clearTimeout(pushT); pushT = 0;
+  accountEpoch++;
   saveSession(null); me = null; synced = false;
   if (prog.owned.length) { P.setOwned(prog, []); hooks.onProgress(); } // shop looks belong to the account
   if (had) { render(); if (msg) say(msg); }
 }
 
 // ---------- profile and cloud save ----------
+// A lower-XP save can contain independent weapon milestones. Keep those
+// locally, with no account inventory, instead of adding totals across devices.
+const COPIES = 'spudbrawl-local-copies';
+const localCopy = p => P.loadProgress(JSON.stringify(p), []);
+function preserveLocal(p) {
+  const copies = JSON.parse(localStorage.getItem(COPIES) || '[]');
+  const copy = localCopy(p);
+  if (!copies.some(c => JSON.stringify(c) === JSON.stringify(copy)))
+    localStorage.setItem(COPIES, JSON.stringify([...copies, copy]));
+}
+function renderCopies() {
+  const list = $('localCopies');
+  list.replaceChildren();
+  list.hidden = true;
+  if (session || me) return;
+  try {
+    const copies = JSON.parse(localStorage.getItem(COPIES) || '[]');
+    const active = JSON.stringify(localCopy(prog));
+    for (const raw of copies) {
+      const copy = localCopy(raw);
+      if (JSON.stringify(copy) === active) continue;
+      const kills = copy.wk.reduce((sum, n) => sum + n, 0);
+      const button = el('button', 'btn', `Load local save · ${copy.xp} XP · ${kills} kills`);
+      button.type = 'button';
+      button.onclick = () => {
+        if (me || session) return;
+        try { preserveLocal(prog); }
+        catch { say('Could not back up your current save. Free some browser storage first.'); return; }
+        Object.assign(prog, localCopy(copy));
+        hooks.onProgress(); render();
+        say('Local save loaded. Your previous save is available here too.');
+      };
+      list.append(button);
+      list.hidden = false;
+    }
+  } catch { say('Could not read local backups.'); }
+}
 async function loadMe() {
-  me = await api('/api/me');
+  const epoch = accountEpoch;
+  const profile = await api('/api/me');
+  if (!session) return;
   if (!synced) {
-    // Higher XP picks the loadout. The server also retains weapon milestones.
-    const r = await api('/api/progress', { progress: prog });
-    const accepted = P.loadProgress(JSON.stringify(r.progress), me.owned);
-    Object.assign(prog, r.kept === 'capped' ? P.restoreCapped(prog, accepted, me.owned) : accepted);
-    synced = true;
-    if (r.kept === 'cloud') say('Loaded your cloud save.');
-  } else P.setOwned(prog, me.owned);
+    // A match or loadout edit can happen during the round trip. Resubmit the
+    // latest snapshot instead of replacing newer local play with a stale reply.
+    for (let attempt = 0; ; attempt++) {
+      if (epoch !== accountEpoch) return;
+      const snapshot = JSON.stringify(prog);
+      let r;
+      try { r = await api('/api/progress', { progress: JSON.parse(snapshot) }); }
+      catch (e) {
+        if (e.status !== 409 || attempt >= 2) throw e;
+        await new Promise(resolve => setTimeout(resolve, 300 * (attempt + 1)));
+        continue;
+      }
+      if (!session) return;
+      if (snapshot !== JSON.stringify(prog)) {
+        if (attempt >= 2) throw new Error('Local progress changed. Reload after the match to sync.');
+        continue;
+      }
+      const accepted = P.loadProgress(JSON.stringify(r.progress), profile.owned);
+      if (r.kept === 'cloud') {
+        const independent = prog.wk.some((n, i) => n > accepted.wk[i] || prog.wh[i] > accepted.wh[i]) ||
+          prog.matches > accepted.matches || prog.wins > accepted.wins || prog.bestAim > accepted.bestAim;
+        if (independent) {
+          try { preserveLocal(prog); }
+          catch { throw new Error('Free some browser storage to keep your local progress before syncing.'); }
+        }
+        say(independent ? 'Cloud save loaded. Sign out to recover your local save.' : 'Loaded your cloud save.');
+      }
+      Object.assign(prog, r.kept === 'capped' ? P.restoreCapped(prog, accepted, profile.owned) : accepted);
+      break;
+    }
+  } else P.setOwned(prog, profile.owned);
+  me = profile;
   hooks.onProgress(); render();
+  synced = true;
 }
 // game.js calls this after every local save; pushes are batched
 export function progressSaved() {
   if (!me || !synced) return;
   clearTimeout(pushT); pushT = setTimeout(push, 4000);
 }
-function push(keepalive = false) {
+function push(keepalive = false, retry = true) {
   clearTimeout(pushT); pushT = 0;
   if (!me || !synced || !session) return;
-  if (!keepalive) { api('/api/progress', { progress: prog }).catch(() => {}); return; } // refreshes the token if it expired
+  if (!keepalive) {
+    const current = me;
+    api('/api/progress', { progress: prog }).catch(e => {
+      if (current !== me || pushT || e.status !== 409) return;
+      if (retry) pushT = setTimeout(() => push(false, false), 2000);
+      else say('Another device is saving. Progress saved locally.');
+    });
+    return;
+  }
   // the page is closing: no time to refresh, send what we have and let it outlive the page
   fetch('/api/progress', { method: 'POST', keepalive: true, headers: { authorization: `Bearer ${session.access_token}`, 'content-type': 'application/json' }, body: JSON.stringify({ progress: prog }) }).catch(() => {});
 }
@@ -130,6 +217,7 @@ async function checkout(pack, btn) {
 
 // ---------- UI ----------
 function render() {
+  renderCopies();
   $('acctOut').hidden = !!me; $('acctIn').hidden = !me; hooks.changed?.();
   if (!me) return;
   $('acctName').textContent = hooks.name() || 'Soldier';
