@@ -643,7 +643,7 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
     assert.equal((await call(AP, m, path, { token, body: m === 'POST' ? {} : undefined })).status, 401, `${m} ${path} needs a real token (${token})`);
   }
   let r = await call(AP, 'GET', '/api/me', { token: 'tok-a' });
-  assert.deepEqual(r.json, { email: 'a@example.com', coins: 0, owned: [], spinReady: true, nextSpin: r.json.nextSpin, progress: null }, 'profile made on first call');
+  assert.deepEqual(r.json, { id: UA, email: 'a@example.com', coins: 0, owned: [], spinReady: true, nextSpin: r.json.nextSpin, progress: null }, 'profile made on first call');
 
   // cloud save: more XP wins both ways; shop looks you don't own are dropped; owned is never stored in the save
   const mine = P.newProgress(); mine.xp = 1000; mine.uniform = 'hazard'; mine.owned = ['hazard'];
@@ -1017,7 +1017,7 @@ if (chromium) {
     assert.ok(db.get(UB).owned.includes('hazard'));
     assert.equal(await b.getAttribute('#ui [data-key="hazard"]', 'aria-pressed'), 'true');
     await b.waitForTimeout(4500); // the batched cloud push
-    assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).wk.slice(0, 2)), [10, 10]);
+    assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).wk.slice(0, 2)), [0, 10], 'account play leaves the guest slot intact');
     assert.equal(db.get(UB).progress.uniform, 'hazard', 'equipped look saved to the cloud');
 
     await b.click('#me'); await b.click('#acctOutBtn');
@@ -1026,6 +1026,8 @@ if (chromium) {
     // an expired session refreshes itself on load (rotating the refresh token); a dead one signs out
     await b.evaluate(() => localStorage.setItem('spudbrawl-auth', JSON.stringify({ access_token: 'stale', refresh_token: 'r-b', expires_at: 1 })));
     await b.reload(); await signedIn();
+    assert.equal(await b.evaluate(() => __spud.prog.uniform), 'hazard', 'a guest tie cannot unequip a purchase');
+    assert.equal(db.get(UB).progress.uniform, 'hazard');
     assert.deepEqual(await b.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-auth'))).then(s => [s.access_token, s.refresh_token]), ['tok-b', 'r-b2']);
     await b.evaluate(() => localStorage.setItem('spudbrawl-auth', JSON.stringify({ access_token: 'stale', refresh_token: 'used', expires_at: 1 })));
     await b.reload(); await profile(); await b.waitForFunction(() => /session ended/.test(document.getElementById('acctMsg').textContent));
@@ -1034,6 +1036,7 @@ if (chromium) {
     // local stats during the first POST and recover both saves after reload.
     const beforeSwitch = structuredClone(db.get(UB).progress);
     const independent = P.newProgress();
+    independent.ev = ['frostfest'];
     independent.xp = 1000; independent.wk[2] = 10; independent.camo[2] = 'woodland';
     await b.evaluate(p => localStorage.setItem('spudbrawl-progress', JSON.stringify(p)), independent);
     const other = P.newProgress();
@@ -1044,7 +1047,10 @@ if (chromium) {
       syncCalls++;
       if (syncCalls === 1) return route.fulfill({ status: 409, json: {} });
       const response = await route.fetch();
-      if (syncCalls === 2) await b.evaluate(() => { __spud.prog.xp += 100; __spud.prog.wk[2]++; });
+      if (syncCalls === 2) await b.evaluate(async () => {
+        __spud.prog.xp += 100; __spud.prog.wk[2]++;
+        (await import('/game.js')).saveProgress();
+      });
       await route.fulfill({ response });
     });
     await b.goto('about:blank');
@@ -1055,14 +1061,25 @@ if (chromium) {
     assert.equal(await b.evaluate(() => __spud.prog.xp), 5000);
     assert.equal(db.get(UA).progress.wk[2], 0);
     assert.equal(await b.locator('#localCopies button').count(), 0);
-    await b.click('#acctOutBtn');
-    await b.reload(); await profile();
-    await b.click('#localCopies button');
-    assert.deepEqual(await b.evaluate(() => [__spud.prog.xp, __spud.prog.wk[2], __spud.prog.camo[2], __spud.prog.owned]), [1100, 11, 'woodland', []]);
-    await b.reload(); await profile();
+    assert.deepEqual(db.get(UA).progress.ev, ['frostfest']);
+    const peer = await b.context().newPage();
+    await peer.goto(`http://localhost:${AP}/api/config`);
+    await peer.evaluate(() => localStorage.removeItem('spudbrawl-auth'));
+    await b.waitForSelector('#acctOut:not([hidden])');
     assert.equal(await b.evaluate(() => __spud.prog.xp), 1100);
-    await b.click('#localCopies button');
-    assert.equal(await b.evaluate(() => __spud.prog.xp), 5000);
+    await peer.close();
+    await b.reload(); await profile();
+    assert.deepEqual(await b.evaluate(() => [__spud.prog.xp, __spud.prog.wk[2], __spud.prog.camo[2], __spud.prog.owned]), [1100, 11, 'woodland', []]);
+    assert.equal(await b.locator('#localCopies button').count(), 0, 'no account data in guest backups');
+    // Older local recovery copies still work and remain distinguishable.
+    await b.evaluate(p => localStorage.setItem('spudbrawl-local-copies', JSON.stringify([p, { ...p, matches: 1 }])), independent);
+    await b.reload(); await profile();
+    const copies = b.locator('#localCopies button');
+    assert.equal(new Set(await copies.allTextContents()).size, 2);
+    await copies.first().click();
+    assert.equal(await b.evaluate(() => __spud.prog.xp), 1000);
+    await b.locator('#localCopies button').filter({ hasText: '1100 XP' }).click();
+    assert.equal(await b.evaluate(() => __spud.prog.xp), 1100);
     assert.deepEqual(db.get(UB).progress, beforeSwitch, 'the other account is untouched');
     assert.deepEqual(b.errors, [], 'no page errors');
     console.log('browser (accounts on) ok');

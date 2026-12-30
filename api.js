@@ -116,7 +116,7 @@ async function leaderboard(req, res, url) {
 const routes = {
   'GET /api/me': async (req, user) => {
     const p = await profile(user.id);
-    return { email: user.email, coins: p.coins, owned: p.owned, ...spinInfo(p.last_spin), progress: p.progress ? cleanSave(p.progress, p.owned) : null };
+    return { id: user.id, email: user.email, coins: p.coins, owned: p.owned, ...spinInfo(p.last_spin), progress: p.progress ? cleanSave(p.progress, p.owned) : null };
   },
   // cloud save, both ways: send yours, get back whichever has more XP (and the cloud keeps that one).
   // XP comes from the player's game, so it can only climb so fast (capGain); kept: 'capped' when yours got trimmed
@@ -128,7 +128,7 @@ const routes = {
       const p = await profile(user.id);
       const mine = cleanSave(body.progress, p.owned), cloud = p.progress ? cleanSave(p.progress, p.owned) : null;
       const ev = unionEv(mine, cloud);
-      if (cloud && mergeProgress(mine, cloud) === cloud) {
+      if (cloud && (mergeProgress(mine, cloud) === cloud || (body.guestImport === true && mine.xp === cloud.xp))) {
         if (ev.length === cloud.ev.length) return { progress: cloud, kept: 'cloud' };
         cloud.ev = ev;
         if (await storeProgress(user.id, p.progress, cloud, p.progress.at, p.progress.deferred))

@@ -61,10 +61,10 @@ try {
   };
   server = createServer(handleApi).listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const submit = async progress => {
+  const submit = async (progress, guestImport = false) => {
     const r = await http('http://127.0.0.1:' + server.address().port + '/api/progress', {
       method: 'POST', headers: { authorization: 'Bearer ' + randomUUID(), 'content-type': 'application/json' },
-      body: JSON.stringify({ progress }), signal: AbortSignal.timeout(10000)
+      body: JSON.stringify({ progress, guestImport }), signal: AbortSignal.timeout(10000)
     });
     assert.equal(r.status, 200);
     const result = await r.json();
@@ -96,6 +96,11 @@ try {
   assert.equal(latest.xp, 6300);
   assert.equal(latest.wk[0], 50);
   assert.deepEqual(latest.ev, ['frostfest']);
+  const tied = await submit({ xp: latest.xp, wk: [50], camo: ['woodland'] }, true);
+  assert.equal(tied.kept, 'cloud');
+  assert.equal(tied.progress.camo[0], 'factory');
+  const edited = await submit({ xp: latest.xp, wk: [50], camo: ['woodland'] });
+  assert.equal(edited.progress.camo[0], 'woodland');
   console.log('PostgreSQL and PostgREST concurrent saves ok');
 } finally {
   globalThis.fetch = http;

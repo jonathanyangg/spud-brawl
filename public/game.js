@@ -21,6 +21,7 @@ import { brGun, gunTitle, nextPart, packGun, partNames, rollBuild, styleName, un
 import { ATTACH } from './attachments.js';
 import { applyLook } from './skins.js';
 import { drawFront, frontState, frontUp, profileChanged } from './front.js';
+import { readGuest } from './device-progress.js';
 import { boards, initAccount, postScore, progressSaved, startRun } from './account.js';
 import { $, V3, clamp, rand } from './util.js';
 import { byId, navPoint, setupBots, stairWaypoint, updateBot, updateRoster } from './bots.js';
@@ -77,10 +78,8 @@ try { Object.assign(settings, JSON.parse(localStorage.getItem('spudbrawl') || '{
 setQuality(settings.quality); surfaceDetail(Q.maps); // before the first map is built, so it only fetches what this device will draw
 export function saveSettings() { try { localStorage.setItem('spudbrawl', JSON.stringify(settings)); } catch (e) {} }
 // progression (XP, unlocks, loadout) is saved per browser, separately from settings
-const PROGRESS_KEY = 'spudbrawl-progress';
-let progRaw = null; try { progRaw = localStorage.getItem(PROGRESS_KEY); } catch (e) {}
-export const prog = P.loadProgress(progRaw);
-export function saveProgress() { try { localStorage.setItem(PROGRESS_KEY, JSON.stringify(prog)); } catch (e) {} progressSaved(); } // progressSaved: cloud copy, if signed in
+export const prog = readGuest();
+export function saveProgress() { progressSaved(prog); }
 // an easter egg, on in every mode: this callsign hits 1.5x as hard (guns and frags)
 const isMuted = name => String(name || '').trim().toLowerCase() === 'amimutted';
 export const binds = { ...DEFAULT_BINDS };
