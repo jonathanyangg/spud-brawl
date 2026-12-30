@@ -10,6 +10,8 @@ import { XHAIR, profileChanged } from './front.js';
 import { touchUI } from './touch.js';
 import { sfx } from './audio.js';
 import * as P from './progress.js';
+import { masteryGoal } from './mastery.js';
+import { lookSwatch } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
   AIM, CH, alliesOn, FLIGHT, SUPPLY, Z, actionOf, supplyStatus, binds, brAlive, camera, carries, currentSpread, dressVM, ents, fixSlots, flightT, game, gunsFor, host, isUp, knifeFull,
@@ -149,12 +151,35 @@ export function updateHUD(dt) {
 
 // ---------- XP and unlocks ----------
 export const run = { xp: 0, unlocks: [], startLv: 1 }; // this match, for the Match over screen
-export function resetRun() { clearPings(); run.xp = 0; run.unlocks = []; run.startLv = P.level(prog); }
+const matchKills = WEAPONS.map(() => 0);
+export function resetRun() { matchKills.fill(0); clearPings(); run.xp = 0; run.unlocks = []; run.startLv = P.level(prog); }
 export function gainXP(xp, opts) {
   const r = P.award(prog, xp, opts);
+  const wi = opts?.kill?.w;
+  if (WEAPONS[wi]) matchKills[wi]++;
   run.xp += xp; run.unlocks.push(...r.unlocks);
   saveProgress(); updateProfile();
+  if (opts?.match) showMastery();
   return r;
+}
+// Keep the current reward visible alongside XP and newly unlocked items.
+function showMastery() {
+  $('mastery')?.remove();
+  if (game === 'aim') return; // range hits do not count toward camos
+  const { wi, camo, goals } = masteryGoal(prog, matchKills);
+  const weapon = WEAPONS[wi].name, n = matchKills[wi];
+  const title = goals.length ? P.LOOKS[camo].name : 'Free camos complete';
+  const summary = camo === 'nebula' ? 'Earn Gold on three weapons'
+    : n ? `${weapon} · ${n} ${n === 1 ? 'kill' : 'kills'} this match` : weapon;
+  const card = document.createElement('div');
+  card.id = 'mastery';
+  card.innerHTML = `<i class="chip" aria-hidden="true"></i>
+    <div><small>${goals.length ? 'Next camo' : 'Weapon mastery'}</small><b>${title}</b><span>${summary}</span></div>
+    <div class="targets">${goals.map(([label, count, total]) =>
+      `<div><span>${label}</span><b>${count} / ${total}</b></div><div class="bar"><i style="width:${100 * count / total}%"></i></div>`
+    ).join('')}</div>`;
+  card.firstElementChild.style.backgroundImage = `url(${lookSwatch(camo)})`;
+  $('overXp').append(card);
 }
 // victim: who went down (for medals: revenge, longshot)
 export function awardKill(wname, head, victim) {
