@@ -404,52 +404,58 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   const shot = await open('hitroom', 'shoot2'), tgt = await open('hitroom', 'targ3'); await tick();
   const bots = [[7, 'Bot', -1, 10, 0, 0, 0, 0, 3, 1], [8, 'Down', -1, 0, 0, 5, 0, 0, 3, 0]];
   const pres = (p, ev, extra = {}) => JSON.stringify({ v: 1, p, dd: 0, lb: 0, ev, ...extra });
-  host.send(pres([0, 0, 0], [], { bt: bots }));
-  tgt.send(pres([300, 0, 0], [])); await tick();
-  const hitsFrom = (ws, k) => ws.msgs.filter(m => m.t === 'p' && m.k === k).at(-1)?.pr.ev.map(e => e[0]) ?? [];
-  let ev = [[1, 'h', 'targ3', 40, 0, SG, '']]; // 300 m away with a shotgun
-  shot.send(pres([0, 0, 0], ev)); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], 'a shotgun hit from 300 m is dropped');
-  tgt.send(pres([20, 0, 0], [])); await tick();
-  ev = [...ev, [2, 'h', 'targ3', 40, 0, SG, '']];
-  shot.send(pres([0, 0, 0], ev)); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [2], 'from 20 m it goes through, and the dropped one stays dropped');
-  ev = [...ev, [3, 'h', 'targ3', 5000, 1, AR, '']];
-  shot.send(pres([0, 0, 0], ev)); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [2], 'more than one shot can do');
-  ev = [...ev, ...Array.from({ length: 30 }, (_, i) => [4 + i, 'h', 'targ3', 70, 1, AR, ''])];
-  shot.send(pres([0, 0, 0], ev)); await tick();
-  const got = hitsFrom(tgt, 'shoot2');
-  assert.ok(got.length > 3 && got.length < 31, `the AR's fire rate caps damage per second (${got.length - 1} of 30 kept)`);
-  shot.send(pres([0, 0, 0], [], { dd: 1 })); await tick();
-  shot.send(pres([0, 0, 0], [[40, 'h', 'targ3', 10, 0, AR, '']], { dd: 1 })); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], 'no hits while you are dead');
-  shot.send(pres([0, 0, 0], [[41, 'h', 'targ3', 10, 0, AR, 'b7']])); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], "only the host's game shoots for bots");
-  host.send(pres([0, 0, 0], [], { dd: 1, bt: bots })); await tick();
-  host.send(pres([0, 0, 0], [[1, 'h', 'targ3', 10, 0, AR, 'b7'], [2, 'h', 'targ3', 10, 0, AR, 'b8'], [3, 'h', 'b7', 10, 0, AR, '']], { dd: 1, bt: bots })); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'hhost1'), [1], "the host's live bot still shoots while the host is down; a downed bot and the dead host don't");
-  // no shooter position: no range check, so no hit
-  const ZW = WNAMES.indexOf('Zombie');
-  // Check the actual forwarded frame, including when the server stripped
-  // every hit. A fixed sleep can leave us reading the previous empty ring.
-  async function positionHit(seq, p, damage = 10, weapon = AR) {
+  // Wait for the exact forwarded presence, even when filtering leaves an
+  // empty event ring. A timer alone can read the previous shot instead.
+  let frameNumber = 0;
+  async function forward(sender, recipient, id, raw) {
+    const tag = ++frameNumber;
     const frame = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
-        tgt.off('message', receive);
-        reject(new Error('Missing position test frame ' + seq));
+        recipient.off('message', receive);
+        reject(new Error('Missing hit test frame ' + tag + ' from ' + id));
       }, 3000);
       function receive(data) {
         const m = JSON.parse(data);
-        if (m.t !== 'p' || m.k !== 'shoot2' || m.pr.testFrame !== seq) return;
+        if (m.t !== 'p' || m.k !== id || m.pr.testFrame !== tag) return;
         clearTimeout(timer);
-        tgt.off('message', receive);
-        resolve(m.pr.ev.map(e => e[0]));
+        recipient.off('message', receive);
+        resolve();
       }
-      tgt.on('message', receive);
+      recipient.on('message', receive);
     });
-    shot.send(pres(p, [[seq, 'h', 'targ3', damage, 0, weapon, '']], { testFrame: seq }));
-    return frame;
+    sender.send(JSON.stringify({ ...JSON.parse(raw), testFrame: tag }));
+    await frame;
+  }
+  await forward(host, tgt, 'hhost1', pres([0, 0, 0], [], { bt: bots }));
+  await forward(tgt, shot, 'targ3', pres([300, 0, 0], []));
+  const hitsFrom = (ws, k) => ws.msgs.filter(m => m.t === 'p' && m.k === k).at(-1)?.pr.ev.map(e => e[0]) ?? [];
+  let ev = [[1, 'h', 'targ3', 40, 0, SG, '']]; // 300 m away with a shotgun
+  await forward(shot, tgt, 'shoot2', pres([0, 0, 0], ev));
+  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], 'a shotgun hit from 300 m is dropped');
+  await forward(tgt, shot, 'targ3', pres([20, 0, 0], []));
+  ev = [...ev, [2, 'h', 'targ3', 40, 0, SG, '']];
+  await forward(shot, tgt, 'shoot2', pres([0, 0, 0], ev));
+  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [2], 'from 20 m it goes through, and the dropped one stays dropped');
+  ev = [...ev, [3, 'h', 'targ3', 5000, 1, AR, '']];
+  await forward(shot, tgt, 'shoot2', pres([0, 0, 0], ev));
+  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [2], 'more than one shot can do');
+  ev = [...ev, ...Array.from({ length: 30 }, (_, i) => [4 + i, 'h', 'targ3', 70, 1, AR, ''])];
+  await forward(shot, tgt, 'shoot2', pres([0, 0, 0], ev));
+  const got = hitsFrom(tgt, 'shoot2');
+  assert.ok(got.length > 3 && got.length < 31, `the AR's fire rate caps damage per second (${got.length - 1} of 30 kept)`);
+  await forward(shot, tgt, 'shoot2', pres([0, 0, 0], [], { dd: 1 }));
+  await forward(shot, tgt, 'shoot2', pres([0, 0, 0], [[40, 'h', 'targ3', 10, 0, AR, '']], { dd: 1 }));
+  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], 'no hits while you are dead');
+  await forward(shot, tgt, 'shoot2', pres([0, 0, 0], [[41, 'h', 'targ3', 10, 0, AR, 'b7']]));
+  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], "only the host's game shoots for bots");
+  await forward(host, tgt, 'hhost1', pres([0, 0, 0], [], { dd: 1, bt: bots }));
+  await forward(host, tgt, 'hhost1', pres([0, 0, 0], [[1, 'h', 'targ3', 10, 0, AR, 'b7'], [2, 'h', 'targ3', 10, 0, AR, 'b8'], [3, 'h', 'b7', 10, 0, AR, '']], { dd: 1, bt: bots }));
+  assert.deepEqual(hitsFrom(tgt, 'hhost1'), [1], "the host's live bot still shoots while the host is down; a downed bot and the dead host don't");
+  // no shooter position: no range check, so no hit
+  const ZW = WNAMES.indexOf('Zombie');
+  async function positionHit(seq, p, damage = 10, weapon = AR) {
+    await forward(shot, tgt, 'shoot2', pres(p, [[seq, 'h', 'targ3', damage, 0, weapon, '']]));
+    return hitsFrom(tgt, 'shoot2');
   }
   assert.deepEqual(await positionHit(50, undefined), [], 'a hit with no position is dropped');
   assert.deepEqual(await positionHit(51, [0, 'x', 0]), [], 'and with a broken one');
@@ -457,13 +463,13 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   assert.deepEqual(await positionHit(53, [0, 0, 0], 100, ZW), [], 'a Zombie hit in free-for-all is dropped');
   for (const s of [host, shot, tgt]) s.close();
   const zh = await open('zroom', 'zhost1', 'yard', 'zombies'), zv = await open('zroom', 'zvic2'); await tick();
-  zv.send(pres([2, 0, 0], [])); await tick();
-  zh.send(pres([0, 0, 0], [[1, 'h', 'zvic2', 25, 0, ZW, '']])); await tick();
+  await forward(zv, zh, 'zvic2', pres([2, 0, 0], []));
+  await forward(zh, zv, 'zhost1', pres([0, 0, 0], [[1, 'h', 'zvic2', 25, 0, ZW, '']]));
   assert.deepEqual(hitsFrom(zv, 'zhost1'), [1], 'a zombie bite in Zombies goes through');
-  zh.send(pres([0, 0, 0], [[1, 'h', 'zvic2', 25, 0, ZW, ''], ...Array.from({ length: 60 }, (_, i) => [2 + i, 'h', 'zvic2', 35, 0, ZW, ''])])); await tick();
+  await forward(zh, zv, 'zhost1', pres([0, 0, 0], [[1, 'h', 'zvic2', 25, 0, ZW, ''], ...Array.from({ length: 60 }, (_, i) => [2 + i, 'h', 'zvic2', 35, 0, ZW, ''])]));
   const bites = hitsFrom(zv, 'zhost1');
   assert.ok(bites.length > 20 && bites.length < 61, `a flood of bites on one player is cut off (${bites.length} of 61 kept)`);
-  zh.send(pres([0, 0, 0], [[70, 'h', 'zvic2', 101, 0, ZW, '']])); await tick();
+  await forward(zh, zv, 'zhost1', pres([0, 0, 0], [[70, 'h', 'zvic2', 101, 0, ZW, '']]));
   assert.deepEqual(hitsFrom(zv, 'zhost1'), [], 'and one bite is never more than 100');
   for (const s of [zh, zv]) s.close();
   console.log('hit checks ok');
