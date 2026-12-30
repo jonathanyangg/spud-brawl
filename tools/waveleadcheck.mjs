@@ -66,3 +66,38 @@ test('keep the final score authoritative and discard expired assignments on rema
   assert.equal(room.wave, null);
   assert.deepEqual(second.messages.at(-1), { t: 'wave', wave: null });
 });
+
+test('Domination requires compatible peers and a synchronized substitute', () => {
+  const { room, leader, second, third } = fixture();
+  room.game = 'dom';
+  for (const p of [leader, second, third]) p.pres.dh = 1;
+  assert.equal(chooseRunner(room, WAVE_TIMEOUT), null);
+  third.pres.ds = 1;
+  second.pres.dh = 0;
+  assert.equal(chooseRunner(room, WAVE_TIMEOUT), null);
+  second.pres.dh = 1;
+  updateRunner(room, WAVE_TIMEOUT);
+  assert.deepEqual(room.wave, { id: 'third', match: 2 });
+  assert.equal(room.peers.keys().next().value, 'leader');
+  third.pres.ds = 0;
+  const later = WAVE_TIMEOUT * 2;
+  updateRunner(room, later);
+  assert.equal(room.wave.id, 'third', 'no fallback to another sleeping tab');
+  leader.pres.ds = 1;
+  leader.waveFrame = later + 500;
+  updateRunner(room, leader.waveFrame);
+  assert.equal(room.wave, null);
+});
+
+test('Domination keeps a final score, then clears the assignment on rematch', () => {
+  const { room, second } = fixture();
+  room.game = 'dom';
+  for (const p of room.peers.values()) Object.assign(p.pres, { dh: 1, ds: 1 });
+  updateRunner(room, WAVE_TIMEOUT);
+  second.pres.ov = 1;
+  updateRunner(room, 3 * WAVE_TIMEOUT);
+  assert.equal(room.wave.id, 'second');
+  Object.assign(second.pres, { m: 3, ov: 0 });
+  updateRunner(room, 4 * WAVE_TIMEOUT);
+  assert.equal(room.wave, null);
+});

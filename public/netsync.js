@@ -15,7 +15,7 @@ import {
 } from './game.js';
 import { botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
 import { addFeed, awardKill, scoresChanged, toast, updateScoreTop } from './hud.js';
-import { domState, noteKill, perk, remoteStreak, resumeDom, syncDom } from './modes/cod.js';
+import { DOM, domState, noteKill, perk, remoteStreak, resumeDom, syncDom } from './modes/cod.js';
 import { remotePing } from './ping.js';
 import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } from './vehicles.js';
 
@@ -29,7 +29,8 @@ export const net = { room: null, status: '', myPeer: Math.random().toString(36).
   cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
   // key: secret, only ever sent to the server; it proves a reconnect is really us (myPeer is public: every presence carries it)
   key: Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'[b & 63]).join('') };
-export const botHost = () => mode === 'online' && net.host === net.myPeer;
+const simulationPeer = () => game === 'dom' && net.wave?.match === net.m ? net.wave.id : net.host;
+export const botHost = () => mode === 'online' && simulationPeer() === net.myPeer;
 // the leader locks the room while a battle royale is on (newcomers are turned away) and unlocks it after
 export const sendLock = on => { if (mode === 'online' && net.room && net.host === net.myPeer) net.room.control({ t: 'lock', on }); };
 export const myHat = HATS[(Math.random() * HATS.length) | 0];
@@ -63,6 +64,7 @@ export function netSend(force) {
     rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
     kn: p.knock && p.alive ? Math.max(1, Math.ceil(p.knock.hp)) : undefined, rv: p.rev && p.alive ? [idOf(p.rev.who), r2(revProg(p))] : undefined,
     hl: p.useT && p.alive ? [HEAL_KEYS.indexOf(p.useT.type), r2(clamp((now - p.useT.start) / (p.useT.end - p.useT.start), 0, 1))] : undefined,
+    dh: game === 'dom' ? 1 : undefined, ds: game === 'dom' && DOM.pendingTick !== null ? 1 : undefined,
     wh: game === 'zombies' ? 1 : undefined,
     zr: game === 'zombies' ? 1 : undefined,
     z: game === 'zombies' && zHost() ? zombieState() : undefined, iv: oneLife() && p.alive ? invState(p) : undefined,
@@ -81,7 +83,7 @@ export function startOnline(code) {
   net.room = joinRoom(code, net.myPeer, net.key, opts, {
     onPeer: applyRemote,
     onHost: setHost,
-    onWave: wave => { net.wave = wave; },
+    onWave: wave => setHost(net.host, wave),
     onRoom: ({ map, game: g, cfg: c, team, host, wave, pub }) => {
       net.map = map; net.pub = pub !== false;
       const changed = GAMES[g] && g !== 'aim' && g !== game;
@@ -90,7 +92,7 @@ export function startOnline(code) {
       player.team = teamsOn() ? (team === 1 ? 1 : 0) : squadsOn() ? clamp(team | 0, 0, 11) : undefined;
       if (squadsOn()) toast('You are in squad <em></em>', String((player.team | 0) + 1), false);
       player.color = teamsOn() ? TEAM_COLORS[player.team] : myHat;
-      setHost(host); net.wave = wave;
+      setHost(host, wave);
       if (map !== currentMap) setMap(map);
       if (changed || map !== currentMap || net.map !== settings.map) { resetBR(); respawn(player); refreshVM(); }
       scoresChanged(); updateScoreTop(); netSend(true);
@@ -141,7 +143,7 @@ export function applyRemote(id, s, seat) {
     net.remotes.set(id, r); ents.push(r);
     // don't replay events that happened before we arrived
     net.lastSeq.set(id, (Array.isArray(s.ev) ? s.ev : []).reduce((a, e) => Math.max(a, num(e && e[0])), 0));
-    if ((s.m | 0) > net.m && player.kills === 0 && player.deaths === 0) net.m = s.m | 0;
+    if ((s.m | 0) > net.m && player.kills === 0 && player.deaths === 0) setMatch(s.m | 0);
     if (state === 'playing') toast(`<em></em> joined`, name, false);
     updateNetStatus();
   }
@@ -167,7 +169,8 @@ export function applyRemote(id, s, seat) {
   r.team = teamsOn() ? (tm === 0 || tm === 1 ? tm : undefined) : squadsOn() && Number.isInteger(tm) && tm >= 0 && tm < 12 ? tm : undefined;
   r.waveRecovery = s.zr === 1;
   if (game === 'zombies') r.waveSeen = performance.now();
-  if (id === net.host && !botHost() && r.m === net.m) {
+  if (game === 'dom') r.domSeen = performance.now();
+  if (id === simulationPeer() && !botHost() && r.m === net.m) {
     syncBots(s.bt); if (oneLife()) syncStorm(s.sto); if (game === 'dom') syncDom(s.dom);
     net.tscore = Array.isArray(s.tsc) ? [Math.max(0, s.tsc[0] | 0), Math.max(0, s.tsc[1] | 0)] : null;
     if (game === 'tdm' && s.th) teams.humans.sync(s.th, net.tscore);
@@ -218,11 +221,11 @@ function handleNetEvent(r, e) {
     remoteDied(r, k === r ? null : k, wname(e[3]), e[4] === 1);
   } else if (type === 'bx') {
     // one of the host's bots went down
-    const b = r.peer === net.host && net.bots.get('b' + (e[2] | 0));
+    const b = r.peer === simulationPeer() && net.bots.get('b' + (e[2] | 0));
     if (b) remoteDied(b, byId(e[3]), wname(e[4]), e[5] === 1);
   } else if (type === 'kn') {
     // someone went down (them, or one of the host's bots): the feed, and a toast if it was me
-    const v = e[2] === r.peer ? r : r.peer === net.host && typeof e[2] === 'string' ? net.bots.get(e[2]) : null;
+    const v = e[2] === r.peer ? r : r.peer === simulationPeer() && typeof e[2] === 'string' ? net.bots.get(e[2]) : null;
     if (v) { const by = byId(e[3]); addFeed(by, v, wname(e[4]), e[5] === 1, true); if (by === player && state === 'playing') { sfx.kill(); toast('Knocked <em></em>', v.name, e[5] === 1); } }
   } else if (type === 'rv') {
     // a squadmate got me (or, if I run the bots, one of mine) back up
@@ -233,7 +236,7 @@ function handleNetEvent(r, e) {
     const t = NADE_TYPES[clamp(e[8] | 0, 0, NADE_TYPES.length - 1)], v = c => clamp(num(c), -60, 60);
     const nl = LIMIT + 10, pos = new V3(clamp(num(e[2]), -nl, nl), clamp(num(e[3]), -5, 130), clamp(num(e[4]), -nl, nl));
     // one of the host's bots threw or fired it: theirs, so its blast hurts and credits like the bot's
-    const who = (typeof e[9] === 'string' && e[9] && r.peer === net.host && net.bots.get(e[9])) || r;
+    const who = (typeof e[9] === 'string' && e[9] && r.peer === simulationPeer() && net.bots.get(e[9])) || r;
     spawnNade(pos, new V3(v(e[5]), v(e[6]), v(e[7])), who, t);
     if (t === 'rocket') sfxShot(4, distVol(who.pos), { by: who });
   } else if (type === 'c') {
@@ -294,10 +297,16 @@ export function checkWinOnline() {
   const w = winnerNow(); if (w) endGame(w);
 }
 
+// Reconcile local and remote bots when a match-scoped assignment expires.
+export function setMatch(m) {
+  if (game === 'dom') setHost(net.host, net.wave?.match === m ? net.wave : null, m);
+  else net.m = m;
+}
+
 // the server says who runs the bots; if that's now me, I take over the ones I was drawing, as they were
-function setHost(id) {
+function setHost(id, wave = null, match = net.m) {
   const wasHost = botHost();
-  net.wave = null;
+  net.wave = wave; net.m = match;
   net.host = typeof id === 'string' ? id : null;
   if (net.host === net.myPeer && state === 'lobby') net.unlockDue = true; // took the lead in the lobby: unlock when the match is over
   if (wasHost && !botHost()) handOffBots();

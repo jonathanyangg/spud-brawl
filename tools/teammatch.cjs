@@ -161,6 +161,49 @@ async function main() {
       await host.evaluate(() => { qa.player.kills++; qa.send(); qa.send(); });
       await wait(guest, () => qa.other().kills === 4);
       assert.deepEqual(await scores(guest), [4, 2]);
+    } else if (process.argv.includes('--silent')) {
+      // Rendering is controlled. Both sockets stay connected and answer pings.
+      await host.evaluate(async () => {
+        qa.advance(1);
+        const d = qa.cod.DOM;
+        d.flags[0].v = -1; d.flags[0].own = 0;
+        d.score = [7, 5]; d.tickAt = qa.game.now + 1.4;
+        const { makeBot } = await import('/bots.js');
+        makeBot(0, 'normal');
+        qa.send();
+      });
+      await wait(guest, () => qa.cod.DOM.score[0] === 7 && qa.net.bots.size === 1);
+      const transfer = async (active, silent, points) => {
+        await active.waitForTimeout(5300);
+        await active.evaluate(() => qa.send());
+        await wait(active, () => qa.sync.botHost());
+        await wait(silent, () => !qa.sync.botHost());
+        for (const pg of clients) {
+          assert.equal(await pg.evaluate(() => qa.net.host), 'driver01');
+          assert.equal(await pg.evaluate(() => qa.net.status), 'ready');
+        }
+        assert.equal(await silent.evaluate(() => __spud.ents.filter(e => e.ai).length), 0);
+        const before = await active.evaluate(() => {
+          const bots = __spud.ents.filter(e => e.ai).length;
+          qa.net.rosterAt = qa.game.now + .95;
+          qa.advance(10);
+          return [bots, qa.cod.DOM.score[0]];
+        });
+        assert.deepEqual(before, [1, points]);
+        await active.evaluate(() => {
+          qa.net.rosterAt = qa.game.now + .95;
+          qa.advance(14);
+          qa.net.rosterAt = qa.game.now + .95;
+          qa.advance(18);
+          qa.send();
+        });
+        await wait(silent, n => qa.cod.DOM.score[0] === n && qa.net.bots.size === 1, points + 1);
+        for (const pg of clients) assert.deepEqual(await scores(pg), [points + 1, 5]);
+      };
+      await transfer(guest, host, 7);
+      await host.evaluate(() => qa.send());
+      await transfer(host, guest, 8);
+      console.log('Two connected stalls, bot ownership and room authority ok');
     } else {
       await host.evaluate(() => {
         qa.advance(1);

@@ -165,8 +165,9 @@ wss.on('connection', (ws, req) => {
       return;
     }
     // throw out hit reports no real game could make (see hitcheck.js); the rest of the presence goes through as sent
-    const out = filterPresence(o, raw, ws, k => (k === id ? null : peers.get(k)?.pres), peers.values().next().value, now, room.game);
-    if (room.game === 'zombies' && o.v === 1 && Array.isArray(o.p)) {
+    const runner = room.game === 'dom' && room.wave ? peers.get(room.wave.id) : null;
+    const out = filterPresence(o, raw, ws, k => (k === id ? null : peers.get(k)?.pres), runner || peers.values().next().value, now, room.game);
+    if ((room.game === 'zombies' || room.game === 'dom') && o.v === 1 && Array.isArray(o.p)) {
       ws.waveFrame = now;
       updateRunner(room, now);
     }

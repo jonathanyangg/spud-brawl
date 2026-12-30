@@ -183,7 +183,8 @@ function clearMeshes() { // each flag's own parts; the pole and the ring's pictu
   DOM.meshes = null;
 }
 const inZone = (e, f) => Math.abs(e.pos.y - f.y) < 2.5 && Math.hypot(e.pos.x - f.x, e.pos.z - f.z) < DOMC.radius;
-const fighter = e => !e.zombie && (e.team === 0 || e.team === 1) && (e === player ? player.alive && !player.drop : isUp(e));
+// A suspended human cannot keep capturing or contesting a flag indefinitely.
+const fighter = e => !e.zombie && !(e.remote && performance.now() - e.domSeen >= 5000) && (e.team === 0 || e.team === 1) && (e === player ? player.alive && !player.drop : isUp(e));
 export function updateDom(dt) {
   if (!domOn() || state === 'menu' || state === 'lobby') { if (DOM.meshes) clearMeshes(); DOM.map = null; return; }
   if (DOM.map !== currentMap || !DOM.meshes) placeFlags();

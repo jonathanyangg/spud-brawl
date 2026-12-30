@@ -1,5 +1,5 @@
 // WebSocket pongs can continue while a browser suspends game frames.
-// Assign only the wave simulation. Room order, settings and kick privileges
+// Assign only the Zombies or Domination simulation. Room order, settings and kick privileges
 // remain with the actual room leader. The relay never simulates enemies.
 export const WAVE_TIMEOUT = 5000;
 
@@ -20,16 +20,22 @@ export function chooseRunner(room, now) {
   let candidate;
   for (const [id, peer] of peers) {
     if (!inMatch(peer)) continue;
-    if (peer.pres.wh !== 1 || peer.pres.zr !== 1) return null;
+    if (room.game === 'dom') {
+      if (peer.pres.dh !== 1) return null;
+      // A late joiner needs a playable flag snapshot before taking over.
+      if (peer.pres.ds !== 1) continue;
+    } else if (peer.pres.wh !== 1 || peer.pres.zr !== 1) return null;
     if (!candidate && fresh(peer)) candidate = id;
   }
   if (current && fresh(current)) return room.wave ?? null;
+  // Avoid bouncing back to an equally stale owner when every tab sleeps.
+  if (room.game === 'dom' && !candidate && current) return room.wave ?? null;
   if (!candidate || candidate === host) return null;
   return { id: candidate, match };
 }
 
 export function updateRunner(room, now) {
-  if (room.game !== 'zombies') return;
+  if (room.game !== 'zombies' && room.game !== 'dom') return;
   if (now < room.nextWaveCheck) return;
   room.nextWaveCheck = now + 250;
   const next = chooseRunner(room, now);

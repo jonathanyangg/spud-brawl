@@ -27,7 +27,7 @@ import { boards, initAccount, postScore, progressSaved, startRun } from './accou
 import { $, V3, clamp, rand } from './util.js';
 import { byId, navPoint, setupBots, stairWaypoint, updateBot, updateRoster } from './bots.js';
 import {
-  applyRemote, botHost, checkWinOnline, cleanName, cleanRoom, leaveRoom, myHat, net, netEvent, netSend, num, r2, sendLock, startOnline,
+  applyRemote, botHost, checkWinOnline, cleanName, cleanRoom, leaveRoom, myHat, net, netEvent, netSend, num, r2, sendLock, setMatch, startOnline,
   updateNetStatus, updateRemotes
 } from './netsync.js';
 import {
@@ -1803,7 +1803,7 @@ export function beginMatch(m, mine) {
   // Zombie IDs start at one again. Never resend old hits or kill credits
   // alongside a new match number, even if the last packet was missed.
   if (game === 'zombies') net.ev = [];
-  net.m = m; net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
+  setMatch(m); net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
   resetTeamScore(); resetBR(); resetCod(); clearEffects();
   for (const e of ents) if (e.ai) { e.kills = e.deaths = 0; respawn(e); }
