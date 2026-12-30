@@ -120,3 +120,37 @@ test('repeated syncs preserve cloud counts and cannot multiply the accepted XP b
     assert.deepEqual(retry.save, p);
   }
 });
+
+test('deferred weapon progress catches up across multiple capped syncs exactly once', () => {
+  const device = save(75000, [400, 300], [70, 30]);
+  device.camo[0] = 'gold';
+  let r = sync(device, null);
+  assert.equal(r.save.xp, 30000);
+  assert.equal(r.save.wk[0], 0);
+  for (const elapsed of [0, 60, 120]) {
+    r = P.capGain(device, r.save, r.at, now + elapsed * 60000, [], r.deferred);
+    assert.equal(r.save.xp, Math.min(device.xp, 30000 * (1 + elapsed / 60)));
+    assert.equal(r.save.wk[0], elapsed < 120 ? 0 : 400);
+  }
+  assert.equal(r.capped, false);
+  assert.equal(r.deferred, undefined);
+  assert.deepEqual(r.save, device);
+  assert.deepEqual(P.capGain(device, r.save, r.at, now + 7200000, []).save, device);
+});
+
+test('deferred XP cannot be spent on another weapon or supplied by local storage', () => {
+  const first = sync(save(40000, [400], [50]), null);
+  const other = save(40000, [0, 400], [0, 50]);
+  other.deferred = { xp: 30000, wk: other.wk };
+  assert.equal(P.loadProgress(JSON.stringify(other)).deferred, undefined);
+  const r = P.capGain(other, first.save, first.at, now + 3600000, [], first.deferred);
+  assert.equal(r.capped, true);
+  assert.equal(r.save.wk[1], 0);
+  assert.equal(r.deferred, undefined);
+});
+
+test('no unused credit goes to impossible kill counts', () => {
+  const result = sync(save(40000, [401], [0]), null);
+  assert.equal(result.deferred, undefined);
+  assert.equal(result.save.wk[0], 0);
+});

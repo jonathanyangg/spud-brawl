@@ -678,6 +678,29 @@ const AP = P0 + 5; await startServer(AP, { ...MOCK_ENV, RUN_TIME_SCALE: '0.01' }
     assert.equal((await submit(second)).kept, 'capped');
     assert.deepEqual(db.get(UA).progress.wk.slice(0, 3), [250, 10, 0]);
     assert.equal(db.get(UA).progress.camo[2], 'factory');
+    // Only the server carries the XP already admitted for this offline save.
+    db.get(UA).progress = null;
+    const long = P.newProgress();
+    long.xp = 40000; long.wk[0] = 400; long.wh[0] = 50; long.camo[0] = 'gold';
+    long.deferred = { xp: 40000, wk: long.wk };
+    const first = await submit(long);
+    assert.equal(first.kept, 'capped');
+    assert.equal(first.progress.wk[0], 0);
+    assert.ok(!('deferred' in first.progress));
+    assert.equal(db.get(UA).progress.deferred.xp, P.SYNC_XP.max);
+    await submit({ xp: 0, ev: ['frostfest'] });
+    assert.equal(db.get(UA).progress.deferred.xp, P.SYNC_XP.max);
+    const edit = await submit(first.progress);
+    assert.equal(edit.progress.xp, P.SYNC_XP.max);
+    assert.equal(db.get(UA).progress.deferred.xp, P.SYNC_XP.max);
+    db.get(UA).progress.at -= 3600000;
+    const complete = await submit(long);
+    assert.equal(complete.kept, 'yours');
+    assert.equal(complete.progress.wk[0], 400);
+    assert.equal(complete.progress.camo[0], 'gold');
+    assert.deepEqual(complete.progress.ev, ['frostfest']);
+    assert.equal(db.get(UA).progress.deferred, undefined);
+    assert.deepEqual((await submit(long)).progress, complete.progress);
     db.get(UA).progress = previous;
   }
 

@@ -72,8 +72,8 @@ async function profile(uid) {
 const spinInfo = lastSpin => { const s = spinState(lastSpin, Date.now()); return { spinReady: s.ready, nextSpin: s.next }; };
 // stored progress, cleaned with the same rules the client uses; owned always comes from the profile, never the save
 const cleanSave = (progress, owned) => loadProgress(JSON.stringify(progress ?? null), owned);
-// at: when the XP bucket was last drawn on (see capGain); kept with the save, never sent back
-const forStorage = ({ owned, ...save }, at) => ({ ...save, at });
+// Both the XP bucket timestamp and deferred kill budget stay server-side.
+const forStorage = ({ owned, ...save }, at, deferred) => ({ ...save, at, deferred });
 
 // ---------- leaderboards ----------
 // Scores come from the player's own game, so this is a light check: a signed-in player, a possible score, a run token
@@ -117,12 +117,12 @@ const routes = {
     const mine = cleanSave(body.progress, p.owned), cloud = p.progress ? cleanSave(p.progress, p.owned) : null;
     const ev = unionEv(mine, cloud); // event looks from either side are kept whichever save wins
     if (cloud && mergeProgress(mine, cloud) === cloud) {
-      if (ev.length > cloud.ev.length) { cloud.ev = ev; await sb(`/rest/v1/profiles?id=eq.${user.id}`, { method: 'PATCH', body: { progress: forStorage(cloud, p.progress?.at) }, prefer: 'return=minimal' }); }
+      if (ev.length > cloud.ev.length) { cloud.ev = ev; await sb(`/rest/v1/profiles?id=eq.${user.id}`, { method: 'PATCH', body: { progress: forStorage(cloud, p.progress?.at, p.progress?.deferred) }, prefer: 'return=minimal' }); }
       return { progress: cloud, kept: 'cloud' };
     }
-    const r = capGain(mine, cloud, p.progress?.at, Date.now(), p.owned), at = r.at, capped = r.capped;
+    const r = capGain(mine, cloud, p.progress?.at, Date.now(), p.owned, p.progress?.deferred), at = r.at, capped = r.capped;
     const save = ev.length > r.save.ev.length ? { ...r.save, ev } : r.save;
-    await sb(`/rest/v1/profiles?id=eq.${user.id}`, { method: 'PATCH', body: { progress: forStorage(save, Math.round(at)) }, prefer: 'return=minimal' });
+    await sb(`/rest/v1/profiles?id=eq.${user.id}`, { method: 'PATCH', body: { progress: forStorage(save, Math.round(at), r.deferred) }, prefer: 'return=minimal' });
     return { progress: save, kept: capped ? 'capped' : 'yours' };
   },
   'POST /api/spin': async (req, user) => {

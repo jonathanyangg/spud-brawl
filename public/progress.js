@@ -166,14 +166,28 @@ export function restoreCapped(mine, cloud, owned) {
 export const SYNC_XP = { perMin: 600, max: 30000 };
 // mine, cloud: cleaned saves (cloud null on a first sync); at: when the cloud's bucket was last drawn on (ms, or none);
 // owned: the account's shop items. Returns { save, capped, at }: save is mine itself when nothing had to change.
-export function capGain(mine, cloud, at, now, owned) {
+// pending is read from the stored profile only. Never take it from the request.
+export function capGain(mine, cloud, at, now, owned, pending) {
   const base = cloud || newProgress();
   const budget = Number.isFinite(at) && at <= now ? Math.min(SYNC_XP.max, (SYNC_XP.perMin * (now - at)) / 60000) : SYNC_XP.max;
   const gain = Math.max(0, mine.xp - base.xp), xpIn = Math.min(gain, Math.floor(budget));
   // Different devices can be ahead on different weapons. Count only positive
   // deltas against the XP budget. Losing stats elsewhere cannot fund a camo.
   const added = mine.wk.map((kills, i) => Math.max(0, kills - base.wk[i]));
-  const killsUp = added.reduce((sum, n) => sum + n, 0) > xpIn / XP.kill;
+  // When the XP bucket fills partway through a long offline save, the
+  // accepted XP must still count toward that same set of kills on retry.
+  const cost = added.reduce((sum, n) => sum + n, 0) * XP.kill;
+  const continues = pending && Number.isSafeInteger(pending.xp) && pending.xp > 0 &&
+    pending.xp <= base.xp && mine.wk.every((n, i) => n >= pending.wk?.[i]);
+  const prior = continues ? pending.xp : 0;
+  const killsUp = cost > xpIn + prior;
+  let deferred;
+  if (killsUp && xpIn < gain && cost <= gain + prior && xpIn + prior > 0) {
+    deferred = { xp: xpIn + prior, wk: [...mine.wk] };
+  } else if (cost === 0 && pending) {
+    // Another device can change its loadout before the offline save retries.
+    deferred = pending;
+  }
   const wk = base.wk.map((n, i) => killsUp ? n : n + added[i]);
   const wh = base.wh.map((n, i) => Math.max(n, Math.min(mine.wh[i], n + (wk[i] - base.wk[i]))));
   const matches = Math.max(base.matches, Math.min(mine.matches, base.matches + Math.floor(xpIn / XP.match)));
@@ -184,9 +198,9 @@ export function capGain(mine, cloud, at, now, owned) {
   // Restoring a cloud milestone isn't a cap. The client should install the
   // merged result and keep the winning device's valid loadout choices.
   if (!capped && matches === mine.matches && wins === mine.wins &&
-      wk.every((n, i) => n === mine.wk[i] && wh[i] === mine.wh[i])) return { save: mine, capped, at: next };
+      wk.every((n, i) => n === mine.wk[i] && wh[i] === mine.wh[i])) return { save: mine, capped, at: next, deferred };
   const o = { ...mine, xp: base.xp + xpIn, wk, wh, matches, wins };
-  return { save: loadProgress(JSON.stringify(o), owned), capped, at: next };
+  return { save: loadProgress(JSON.stringify(o), owned), capped, at: next, deferred };
 }
 
 function unlockLabels(p) {
