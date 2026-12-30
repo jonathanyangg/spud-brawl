@@ -5,7 +5,68 @@ import * as P from './progress.js';
 export const GUEST_KEY = 'spudbrawl-progress';
 const pendingKey = id => 'spudbrawl-pending-' + id;
 
+export const COPIES = 'spudbrawl-local-copies';
+export const localCopy = p => P.loadProgress(JSON.stringify(p), []);
+export function preserveLocal(p) {
+  const copies = JSON.parse(localStorage.getItem(COPIES) || '[]');
+  const copy = localCopy(p);
+  if (!copies.some(c => JSON.stringify(c) === JSON.stringify(copy)))
+    localStorage.setItem(COPIES, JSON.stringify([...copies, copy]));
+}
+
+// A full local store can still leave room in this tab's session store.
+// Keep only sanitized guest data here, never a signed-in save or inventory.
+const RETRY = 'spudbrawl-guest-retry';
+let pendingGuest;
+function baseline(raw) {
+  return raw === null ? null : JSON.stringify(P.loadProgress(raw, []));
+}
+function recoverTab() {
+  try {
+    const record = JSON.parse(sessionStorage.getItem(RETRY));
+    if (record?.progress && Number.isSafeInteger(record.progress.xp) && record.progress.xp >= 0 &&
+        (record.base == null || typeof record.base === 'string'))
+      pendingGuest = { base: record.base, progress: localCopy(record.progress) };
+  } catch {} // Missing, disabled or malformed session storage.
+}
+export function discardGuestRetry() {
+  pendingGuest = null;
+  try { sessionStorage.removeItem(RETRY); } catch {}
+}
+export function retryGuest() {
+  if (!pendingGuest) return;
+  try {
+    const { base, progress } = pendingGuest;
+    const latest = baseline(localStorage.getItem(GUEST_KEY));
+    if (latest !== null && latest !== base) {
+      // Another tab advanced during the outage. Keep both, never add totals.
+      if (latest !== JSON.stringify(progress)) preserveLocal(progress);
+    } else if (!persist(progress, null)) return;
+    discardGuestRetry();
+  } catch {} // Keep the in-memory copy even when both stores are disabled.
+}
+export function saveGuest(p) {
+  if (!pendingGuest) {
+    if (persist(p, null)) return;
+    let base;
+    try { base = baseline(localStorage.getItem(GUEST_KEY)); } catch {}
+    pendingGuest = { base, progress: localCopy(p) };
+  } else {
+    pendingGuest.progress = localCopy(p);
+    retryGuest();
+  }
+  if (pendingGuest) {
+    try { sessionStorage.setItem(RETRY, JSON.stringify(pendingGuest)); } catch {}
+  }
+}
+
 export function readGuest() {
+  if (pendingGuest === undefined) {
+    pendingGuest = null;
+    recoverTab();
+  }
+  retryGuest();
+  if (pendingGuest) return localCopy(pendingGuest.progress);
   let raw;
   try { raw = localStorage.getItem(GUEST_KEY); }
   catch { return P.newProgress(); }

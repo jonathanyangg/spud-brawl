@@ -1,5 +1,6 @@
 // Guest journey through two score-limit matches using controlled eliminations.
 // --interrupt delays a local mock account and fails guest writes during replay.
+// --prolonged keeps guest storage full through account switching and reload.
 // --first, --final and --all start 20 eliminations short of Gold #1, #3 and #6.
 // --touch drives the UI with actual touch events. No external services.
 const assert = require('node:assert/strict');
@@ -10,7 +11,8 @@ const { chromium } = require('playwright');
 async function main() {
   const stage = ['first', 'final', 'all'].find(k => process.argv.includes('--' + k));
   const touch = process.argv.includes('--touch');
-  const interrupt = process.argv.includes('--interrupt');
+  const prolonged = process.argv.includes('--prolonged');
+  const interrupt = prolonged || process.argv.includes('--interrupt');
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: '28776' } });
   let browser;
   try {
@@ -26,6 +28,14 @@ async function main() {
     await page.addInitScript(() => {
       localStorage.spudbrawl = JSON.stringify({ quality: 'low', game: 'ffa', map: 'depot' });
       window.requestAnimationFrame = () => 0;
+      window.write = Storage.prototype.setItem;
+      window.blockGuest = () => {
+        Storage.prototype.setItem = function (key, value) {
+          if (this === localStorage && key === 'spudbrawl-progress') throw new DOMException('Full', 'QuotaExceededError');
+          return window.write.call(this, key, value);
+        };
+      };
+      if (sessionStorage.full) blockGuest();
     });
     if (stage) {
       assert.ok(!interrupt);
@@ -187,13 +197,10 @@ async function main() {
       if (process.env.CAPTURE_DIR) await page.locator('#over .card').screenshot({ path: `${process.env.CAPTURE_DIR}/reward-${width}.png` });
     }
     if (touch) await page.setViewportSize({ width: 360, height: 740 });
-    if (interrupt) await page.evaluate(() => {
-      window.write = Storage.prototype.setItem;
-      Storage.prototype.setItem = function (key, value) {
-        if (key === 'spudbrawl-progress') throw new DOMException('Full', 'QuotaExceededError');
-        return window.write.call(this, key, value);
-      };
-    });
+    if (interrupt) await page.evaluate(long => {
+      if (long) sessionStorage.full = '1';
+      blockGuest();
+    }, prolonged);
     await click(equip);
     assert.ok(await equip.isDisabled());
     assert.match(await equip.textContent(), /Equipped/);
@@ -205,16 +212,44 @@ async function main() {
     if (interrupt) {
       assert.equal(reads, 1);
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).wk[0]), 20);
-      await page.evaluate(async () => {
-        Storage.prototype.setItem = window.write;
+      const xp = await page.evaluate(() => __spud.prog.xp);
+      await page.evaluate(async long => {
+        if (!long) Storage.prototype.setItem = window.write;
         document.dispatchEvent(new Event('visibilitychange'));
         (await import('/game.js')).toMenu();
-      });
+      }, prolonged);
       await page.waitForFunction(() => __spud.prog.xp === 90000, null, { polling: 100 });
       assert.equal(reads, 2, 'read a fresh account after replay');
       assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['urban', 51]);
+      if (prolonged) {
+        // Reload once while still signed in. The account must not replace
+        // the temporary guest copy, even on a subsequent visibility change.
+        await page.reload({ timeout: 120000 });
+        await page.waitForFunction(() => __spud.prog.xp === 90000, null, { polling: 100 });
+        assert.deepEqual(await page.evaluate(() => {
+          document.dispatchEvent(new Event('visibilitychange'));
+          return [__spud.prog.camo[0], __spud.prog.wk[0]];
+        }), ['urban', 51]);
+      }
       await page.evaluate(() => document.querySelector('#acctOutBtn').click());
       assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['woodland', 40]);
+      if (prolonged) {
+        await page.reload({ timeout: 120000 });
+        const stats = () => page.evaluate(() => {
+          const p = __spud.prog;
+          return [p.xp, p.matches, p.wk[0], p.camo[0], p.owned];
+        });
+        assert.deepEqual(await stats(), [xp, 2, 40, 'woodland', []], 'restore guest after reload while full');
+        await page.evaluate(() => {
+          sessionStorage.removeItem('full');
+          Storage.prototype.setItem = window.write;
+          document.dispatchEvent(new Event('visibilitychange'));
+          dispatchEvent(new Event('pagehide'));
+        });
+        assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).xp), xp);
+        await page.reload({ timeout: 120000 });
+        assert.deepEqual(await stats(), [xp, 2, 40, 'woodland', []], 'flush once when writable');
+      }
     }
     await page.reload({ timeout: 120000 });
     assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0], __spud.prog.matches]), ['woodland', 40, 2]);
@@ -225,7 +260,7 @@ async function main() {
       await page.goto('http://localhost:28776/api/config');
       await page.goto('http://localhost:28776/#room=masterycheck', { timeout: 120000 });
       await page.waitForFunction(() => __spud.state === 'lobby' && __spud.prog.xp === 90000, null, { polling: 100 });
-      assert.equal(reads, 3);
+      assert.equal(reads, prolonged ? 4 : 3);
       assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['urban', 51]);
     }
     assert.deepEqual(errors, []);

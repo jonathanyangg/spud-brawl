@@ -106,3 +106,110 @@ test('a shared save keeps earned camos through migration and a failed rewrite', 
   assert.deepEqual(readGuest(), guest);
   assert.equal(writes, 0);
 });
+
+// Import a new client module to model a same-tab reload without losing the
+// browser's storage partitions. Other tests intentionally have no tab store.
+function tab(t) {
+  const old = Object.getOwnPropertyDescriptor(globalThis, 'sessionStorage');
+  const values = new Map();
+  const session = { getItem: k => values.get(k) ?? null, setItem: (k, v) => values.set(k, v), removeItem: k => values.delete(k) };
+  Object.defineProperty(globalThis, 'sessionStorage', { value: session, configurable: true });
+  t.after(() => {
+    if (old) Object.defineProperty(globalThis, 'sessionStorage', old);
+    else delete globalThis.sessionStorage;
+  });
+  const write = storage.setItem;
+  storage.setItem = () => { throw Error('quota'); };
+  return { session, values, restore() { storage.setItem = write; } };
+}
+let client = 0;
+const reload = () => import('../public/device-progress.js?tab=' + ++client);
+
+test('temporary guest save survives reload, strips inventory and flushes exactly once', async t => {
+  const { values, restore } = tab(t);
+  const first = await reload();
+  first.readGuest();
+  const run = profile().progress;
+  run.wk[1] = 40;
+  run.camo[1] = 'woodland';
+  first.saveGuest(run);
+  run.xp += 300;
+  first.saveGuest(run);
+  assert.equal(values.size, 1);
+  assert.doesNotMatch([...values.values()][0], /hazard|cherry/);
+  const second = await reload();
+  const guest = second.readGuest();
+  assert.deepEqual([guest.xp, guest.wk[1], guest.camo[1], guest.owned], [1300, 40, 'woodland', []]);
+  guest.wk[1] = 0; // installing another profile cannot mutate the pending copy
+  restore();
+  const write = storage.setItem;
+  let writes = 0;
+  storage.setItem = (...args) => { writes++; write(...args); };
+  second.retryGuest();
+  second.retryGuest();
+  assert.equal(writes, 1);
+  assert.equal(values.size, 0);
+  assert.equal((await reload()).readGuest().wk[1], 40);
+});
+
+test('another tab advancing during reload retains both independent runs', async t => {
+  const base = P.newProgress();
+  persist(base, null);
+  const { values, restore } = tab(t);
+  const first = await reload();
+  const run = first.readGuest();
+  run.xp = 700; run.wk[0] = 12; run.camo[0] = 'woodland';
+  first.saveGuest(run);
+  restore();
+  base.xp = 900; base.wk[1] = 14;
+  persist(base, null);
+  const second = await reload();
+  assert.deepEqual(second.readGuest(), base);
+  assert.deepEqual(JSON.parse(storage.getItem(second.COPIES)), [run]);
+  assert.equal(values.size, 0);
+});
+
+test('when both stores reject writes a tab can still recover without another kill', async t => {
+  const { session, restore } = tab(t);
+  session.setItem = () => { throw Error('blocked'); };
+  const device = await reload();
+  const run = device.readGuest();
+  run.xp = 700;
+  device.saveGuest(run);
+  assert.deepEqual(device.readGuest(), run);
+  restore();
+  device.retryGuest();
+  assert.deepEqual((await reload()).readGuest(), run);
+});
+
+test('a corrupt temporary record cannot replace an existing device run', async t => {
+  const run = P.newProgress();
+  run.xp = 1900;
+  persist(run, null);
+  const { values, restore } = tab(t);
+  const device = await reload();
+  device.saveGuest({ ...run, xp: 2100 });
+  const [key] = values.keys();
+  restore();
+  for (const invalid of ['{', '{}', '{"progress":{"xp":-1}}']) {
+    values.set(key, invalid);
+    assert.deepEqual((await reload()).readGuest(), run);
+    assert.deepEqual(JSON.parse(storage.getItem(GUEST_KEY)), run);
+  }
+});
+
+test('a pending guest loadout survives an equal XP account login without changing the account', async t => {
+  const { restore } = tab(t);
+  const account = profile(), guest = P.newProgress();
+  guest.xp = account.progress.xp;
+  guest.wk[0] = 20;
+  guest.camo[0] = 'woodland';
+  const device = await reload();
+  device.saveGuest(guest);
+  const second = await reload();
+  assert.deepEqual(second.signInSave(second.readGuest(), account), { accepted: account.progress });
+  restore();
+  second.retryGuest();
+  assert.deepEqual((await reload()).readGuest(), guest);
+  assert.equal(account.progress.camo[0], 'cherry');
+});

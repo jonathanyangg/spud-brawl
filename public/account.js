@@ -1,7 +1,8 @@
 // Accounts on the client: email magic-link sign-in (Supabase Auth over fetch), coin balance, the free daily spin,
 // coin packs (Stripe Checkout) and cloud save. All of it stays hidden unless GET /api/config says accounts are on.
 // The client only asks: the server decides rewards, prices and balances (api.js).
-import { GUEST_KEY, readGuest, persist, acknowledge, signInSave } from './device-progress.js';
+import { COPIES, localCopy, preserveLocal, readGuest, saveGuest, retryGuest, discardGuestRetry,
+  persist, acknowledge, signInSave } from './device-progress.js';
 import * as P from './progress.js';
 import { SPIN, SPIN_TOTAL, spinLabel } from './economy.js';
 import { BOARDS } from './boards.js';
@@ -95,7 +96,7 @@ async function signOut() {
   signedOut('Signed out. Your guest save is active.');
   if (t) authFetch('/auth/v1/logout', { method: 'POST', headers: { authorization: `Bearer ${t}` } }).catch(() => {});
 }
-let installing = false, guestFallback = null;
+let installing = false;
 function install(p) {
   installing = true;
   try { Object.assign(prog, p); hooks.onProgress(); }
@@ -109,22 +110,14 @@ function signedOut(msg, otherTab = false) {
   else saveSession(null);
   const restore = !!me;
   me = null;
-  retryGuest();
-  if (restore) install(guestFallback || readGuest());
+  if (restore) install(readGuest());
+  else retryGuest();
   if (had) { render(); if (msg) say(msg); }
 }
 
 // ---------- profile and cloud save ----------
 // A lower-XP save can contain independent weapon milestones. Keep those
 // locally, with no account inventory, instead of adding totals across devices.
-const COPIES = 'spudbrawl-local-copies';
-const localCopy = p => P.loadProgress(JSON.stringify(p), []);
-function preserveLocal(p) {
-  const copies = JSON.parse(localStorage.getItem(COPIES) || '[]');
-  const copy = localCopy(p);
-  if (!copies.some(c => JSON.stringify(c) === JSON.stringify(copy)))
-    localStorage.setItem(COPIES, JSON.stringify([...copies, copy]));
-}
 function renderCopies() {
   const list = $('localCopies');
   list.replaceChildren();
@@ -144,7 +137,7 @@ function renderCopies() {
         try { preserveLocal(prog); }
         catch { say('Could not back up your current save. Free some browser storage first.'); return; }
         if (!persist(copy, null)) { say('Could not load this save. Free some browser storage first.'); return; }
-        guestFallback = null;
+        discardGuestRetry();
         install(localCopy(copy)); render();
         say('Local save loaded. Your previous save is available here too.');
       };
@@ -199,36 +192,11 @@ async function loadMe() {
     return;
   }
 }
-// A temporary quota failure must not require another kill to trigger a save.
-let guestBase;
-function retryGuest() {
-  if (!guestFallback) return;
-  try {
-    const latest = localStorage.getItem(GUEST_KEY);
-    if (latest !== null && latest !== guestBase) {
-      // Another tab may have advanced in the meantime. Retain both runs.
-      preserveLocal(guestFallback);
-      guestFallback = null;
-    } else if (persist(guestFallback, null)) guestFallback = null;
-  } catch {} // Retain the in-memory copy until storage is available again.
-}
 // Keep the guest slot untouched while installing a profile or signing out.
 export function progressSaved(p) {
   if (installing) return;
-  if (!me && guestFallback) {
-    guestFallback = localCopy(p);
-    retryGuest();
-    return;
-  }
-  const stored = persist(p, me);
-  if (!me) {
-    guestFallback = stored ? null : localCopy(p);
-    if (!stored) {
-      try { guestBase = localStorage.getItem(GUEST_KEY); }
-      catch { guestBase = undefined; }
-    }
-  } else if (!stored) say('Could not save locally. Keep this tab open until cloud sync finishes.');
-  if (!me) return;
+  if (!me) { saveGuest(p); return; }
+  if (!persist(p, me)) say('Could not save locally. Keep this tab open until cloud sync finishes.');
   clearTimeout(pushT); pushT = setTimeout(push, 4000);
 }
 function push(keepalive = false, retry = true) {
