@@ -1,0 +1,135 @@
+// Two controlled online clients on a private local relay. Run with and without --dom.
+const assert = require('node:assert/strict');
+const { spawn } = require('node:child_process');
+const { once } = require('node:events');
+const { chromium } = require('playwright');
+
+async function main() {
+  const mode = process.argv.includes('--dom') ? 'dom' : 'tdm';
+  const port = 28798;
+  const server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
+  let browser;
+  try {
+    await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Local relay unavailable'); })]);
+    browser = await chromium.launch();
+    const errors = [], clients = [];
+    const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 });
+    for (const peer of ['driver01', 'driver02']) {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      page.on('pageerror', e => errors.push(e.name));
+      await page.addInitScript(() => {
+        localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'depot', game: 'tdm' });
+        window.requestAnimationFrame = () => 0;
+        window.WebSocket = class extends WebSocket {
+          constructor(url) { super(url); window.dropRelay = () => this.close(); }
+        };
+      });
+      await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
+      await page.evaluate(async ({ id, mode }) => {
+        const { net, settings, player } = __spud;
+        const game = await import('/game.js'), sync = await import('/netsync.js'), cod = await import('/modes/cod.js');
+        let clock = performance.now() + 500;
+        net.myPeer = id;
+        window.qa = { net, game, sync, cod, player, other: () => net.remotes.values().next().value,
+          send: () => sync.netSend(true), advance: n => { for (let i = 0; i < n; i++) game.tick(clock += 50, false); } };
+        document.querySelector('#nameIn').value = id;
+        Object.assign(settings, { mode: 'online', room: 'teamqa', game: mode, map: 'depot', bots: 0, ts: 1, lim: 20, side: 'split', pub: false });
+        __spud.startGame();
+      }, { id: peer, mode });
+      await wait(page, () => qa.net.status === 'ready');
+      clients.push(page);
+    }
+    const both = fn => Promise.all(clients.map(fn)), [host, guest] = clients;
+    await both(pg => wait(pg, () => qa.net.remotes.size === 1 && qa.net.map === 'depot'));
+    await both(pg => pg.evaluate(() => { qa.net.ready = true; qa.send(); __spud.renderLobbyUI(); }));
+    await both(pg => wait(pg, () => {
+      if (__spud.state === 'lobby') __spud.renderLobbyUI();
+      return __spud.state === 'playing' && qa.other().alive;
+    }));
+    const scores = pg => pg.evaluate(() => qa.game.teamScore());
+    const reconnect = async (pg, other) => {
+      await pg.evaluate(() => dropRelay());
+      await wait(other, () => qa.net.remotes.size === 0);
+      const during = await scores(other);
+      await both(p => wait(p, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
+      await both(p => p.evaluate(() => qa.send()));
+      return during;
+    };
+    if (process.argv.includes('--bots')) {
+      await host.evaluate(async () => {
+        const { makeBot } = await import('/bots.js');
+        makeBot(0, 'normal').kills = 2;
+        makeBot(1, 'normal').kills = 3;
+        qa.send();
+      });
+      await wait(guest, () => qa.net.bots.size === 2);
+      await reconnect(host, guest);
+      await wait(host, () => qa.net.bots.size === 2);
+      const roster = () => qa.game.ents.filter(e => e.ai || e.netbot).map(e => e.bid);
+      const rows = await both(pg => pg.evaluate(roster));
+      console.log('Bot IDs after host transfer', rows);
+      for (const row of rows) assert.equal(row.length, 2);
+      await guest.evaluate(() => qa.net.room.control({ t: 'lead', k: qa.other().peer }));
+      await wait(host, () => qa.net.host === qa.net.myPeer);
+      await host.evaluate(() => qa.send());
+      await wait(guest, () => qa.net.bots.size === 2);
+      for (const pg of clients) {
+        assert.equal((await pg.evaluate(roster)).length, 2);
+        assert.deepEqual(await scores(pg), [2, 3]);
+      }
+    } else if (mode === 'tdm') {
+      await guest.evaluate(() => { qa.player.kills = 2; qa.send(); });
+      await wait(host, () => qa.other().kills === 2);
+      await host.evaluate(() => { qa.player.kills = 3; qa.send(); });
+      await wait(guest, () => qa.net.tscore?.[0] === 3);
+      const before = await scores(host);
+      assert.deepEqual(before, [3, 2]);
+      const withoutGuest = await reconnect(guest, host);
+      const restored = await scores(host);
+      const withoutHost = await reconnect(host, guest);
+      await wait(guest, () => qa.net.host === qa.net.myPeer && qa.other().kills === 3);
+      console.log('TDM before, guest away, returned, host away, returned', before, withoutGuest, restored, withoutHost, await scores(guest));
+      for (const score of [withoutGuest, restored, withoutHost, await scores(guest)]) assert.deepEqual(score, before);
+      await host.evaluate(() => { qa.player.kills++; qa.send(); qa.send(); });
+      await wait(guest, () => qa.other().kills === 4);
+      assert.deepEqual(await scores(guest), [4, 2]);
+    } else {
+      await host.evaluate(() => {
+        qa.advance(1);
+        const d = qa.cod.DOM;
+        d.flags[0].v = -1; d.flags[0].own = 0; d.flags[1].v = .41;
+        d.score = [7, 5]; d.tickAt = qa.game.now + 1.4;
+        qa.send();
+      });
+      await wait(guest, () => qa.net.tscore?.[0] === 7);
+      const first = await scores(guest);
+      await guest.evaluate(() => qa.advance(50));
+      await host.evaluate(() => { qa.cod.DOM.flags[1].v = .45; qa.send(); });
+      await wait(guest, () => qa.cod.DOM.flags[1]?.v === .45);
+      await host.evaluate(() => dropRelay());
+      await wait(guest, () => qa.net.host === qa.net.myPeer);
+      const checkpoint = await guest.evaluate(() => {
+        const d = qa.cod.DOM, remaining = d.tickAt - qa.game.now;
+        qa.advance(10);
+        const early = d.score.slice();
+        qa.advance(20);
+        return { remaining, early, next: d.score, owner: d.flags[0].own };
+      });
+      console.log('DOM initial, transfer and next tick', first, checkpoint);
+      assert.deepEqual(first, [7, 5]);
+      assert.ok(Math.abs(checkpoint.remaining - 1.4) < .02);
+      assert.deepEqual(checkpoint.early, [7, 5]);
+      assert.deepEqual(checkpoint.next, [8, 5]);
+      assert.equal(checkpoint.owner, 0);
+    }
+    await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
+    const next = (await host.evaluate(() => qa.net.m)) + 1;
+    await both(pg => pg.evaluate(m => qa.game.beginMatch(m, false), next));
+    await both(pg => pg.evaluate(() => qa.send()));
+    await both(pg => wait(pg, m => qa.other().m === m, next));
+    for (const pg of clients) assert.deepEqual(await scores(pg), [0, 0], 'rematch resets team score');
+    assert.deepEqual(errors, []);
+    console.log(mode, 'continuity ok');
+  } finally { await browser?.close(); server.kill(); }
+}
+main().catch(e => { console.error(e.message.split('?')[0]); process.exitCode = 1; });

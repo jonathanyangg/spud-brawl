@@ -13,7 +13,7 @@ import {
   refreshVM, resetBR, resetZombies, respawn, revProg, revived, scene, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
 } from './game.js';
-import { botState, byId, humansInMatch, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
+import { botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
 import { addFeed, awardKill, scoresChanged, toast, updateScoreTop } from './hud.js';
 import { domState, noteKill, perk, remoteStreak, syncDom } from './modes/cod.js';
 import { remotePing } from './ping.js';
@@ -290,20 +290,25 @@ export function checkWinOnline() {
 
 // the server says who runs the bots; if that's now me, I take over the ones I was drawing, as they were
 function setHost(id) {
+  const wasHost = botHost();
   net.wave = null;
   net.host = typeof id === 'string' ? id : null;
   if (net.host === net.myPeer && state === 'lobby') net.unlockDue = true; // took the lead in the lobby: unlock when the match is over
-  if (!botHost() || !net.bots.size) return;
-  const sum = [0, 0];
+  if (wasHost && !botHost()) handOffBots();
+  if (!botHost() || wasHost) return;
   for (const nb of [...net.bots.values()]) {
     removeNetBot(nb);
     const b = makeBot(nb.team, cfg().diff, nb.name, nb.bid);
     b.kills = nb.kills; b.deaths = nb.deaths;
     if (nb.alive) { b.pos.copy(nb.target); b.yaw = nb.tyaw; b.mesh.position.copy(b.pos); } else { b.alive = false; b.mesh.visible = false; b.respawnAt = oneLife() ? Infinity : now + 2; }
-    if (teamsOn() && b.team !== undefined) sum[b.team] += b.kills;
   }
-  if (net.tscore && teamsOn()) for (const e of humansInMatch()) if (e.team !== undefined) sum[e.team] += e.kills;
-  if (net.tscore && teamsOn()) teams.bank = [0, 1].map(t => Math.max(0, net.tscore[t] - sum[t])); // keep kills of soldiers who left
+  // A late joiner may never have seen some departed players or removed
+  // bots. Preserve only the difference from the previous host's totals.
+  if (net.tscore && game === 'tdm') {
+    const known = teamScore();
+    for (const t of [0, 1]) teams.bank[t] += Math.max(0, net.tscore[t] - known[t]);
+  }
+  net.tscore = null;
 }
 
 export function updateNetStatus() {

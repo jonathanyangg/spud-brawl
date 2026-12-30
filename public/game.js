@@ -21,6 +21,7 @@ import { brGun, gunTitle, nextPart, packGun, partNames, rollBuild, styleName, un
 import { ATTACH } from './attachments.js';
 import { applyLook } from './skins.js';
 import { drawFront, frontState, frontUp, profileChanged } from './front.js';
+import { teamTally } from './team-tally.js';
 import { readGuest } from './device-progress.js';
 import { boards, initAccount, postScore, progressSaved, startRun } from './account.js';
 import { $, V3, clamp, rand } from './util.js';
@@ -586,14 +587,25 @@ export const cfg = () => {
   const c = mode === 'online' && net.cfg ? net.cfg : { bots: settings.bots, diff: settings.diff, ts: settings.ts, lim: settings.lim, side: settings.side, sq: clamp(settings.sq | 0, 1, 4), hok: [0, 25, 50].includes(settings.hok) ? settings.hok : 0, fill: settings.fill === 0 ? 0 : 1, teams: settings.teams | 0 };
   return game === EVENT.game ? { ...c, bots: EVENT.bots, diff: EVENT.diff } : c; // the event's bots are fixed
 };
-// team scores: every soldier's kills plus the kills of bots that have left (bank). Online the bot host adds them up.
-export const teams = { bank: [0, 0] };
+// Keep human scores on every client so a new host can pick up the match.
+export const teams = { bank: [0, 0], humans: teamTally() };
+function resetTeamScore() {
+  teams.bank = [0, 0]; teams.humans = teamTally(); net.tscore = null;
+  for (const bot of net.bots.values()) bot.kills = bot.deaths = 0;
+}
 export function teamScore() {
-  if (game === 'dom') return [...DOM.score]; // Domination scores flags held, not kills
-  if (mode === 'online' && !botHost() && net.tscore) return net.tscore;
+  if (game === 'dom') return [...DOM.score];
+  const online = mode === 'online';
   const s = [...teams.bank];
-  for (const e of ents) if ((e.team === 0 || e.team === 1) && (!e.remote || e.netbot || e.m === net.m)) s[e.team] += e.kills;
-  return s;
+  for (const e of ents) {
+    if (e.team !== 0 && e.team !== 1) continue;
+    if (!online || e.ai || e.netbot) s[e.team] += e.kills;
+    else if (e === player || (e.remote && e.m === net.m && !e.lobby))
+      teams.humans.observe(e === player ? net.myPeer : e.peer, e.team, e.kills);
+  }
+  if (!online) return s;
+  if (!botHost() && net.tscore) return net.tscore;
+  return [s[0] + teams.humans.total[0], s[1] + teams.humans.total[1]];
 }
 // who has won, if anyone: a soldier, or { name, team } for a team
 export function winnerNow() {
@@ -1748,7 +1760,7 @@ export function startGame(fromLink = false) {
   for (const pl of piles) clearPile(pl); piles.length = 0;
   $('feed').innerHTML = '';
   setMap(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
-  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod(); clearEffects();
+  resetTeamScore(); resetBR(); resetCod(); clearEffects();
   player.team = teamsOn() || (game === 'br' && mode !== 'online' && (settings.sq | 0) > 1) ? 0 : undefined; // online, the server seats you once connected
   endSpec();
   if (mode === 'online' || !versus()) setupBots(0, settings.diff);
@@ -1793,7 +1805,7 @@ export function beginMatch(m, mine) {
   if (game === 'zombies') net.ev = [];
   net.m = m; net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
-  teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod(); clearEffects();
+  resetTeamScore(); resetBR(); resetCod(); clearEffects();
   for (const e of ents) if (e.ai) { e.kills = e.deaths = 0; respawn(e); }
   respawn(player); refreshVM(); endSpec();
   scoresChanged(); updateScoreTop(); $('death').hidden = true;

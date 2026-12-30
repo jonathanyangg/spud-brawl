@@ -37,8 +37,13 @@ function freeBotName() {
   if (free.length) return pick(free);
   for (let i = 2; ; i++) { const n = `${pick(BOT_NAMES)} ${i}`; if (!used.has(n)) return n; }
 }
-function removeBot(b) {
-  if (teamsOn() && b.team !== undefined) teams.bank[b.team] += b.kills; // their kills still count for the team
+// The promoted peer inherits the bots and their kills. Retire our copies
+// without banking those kills a second time.
+export function handOffBots() {
+  for (const b of ents.filter(e => e.ai)) removeBot(b, false);
+}
+function removeBot(b, bank = true) {
+  if (bank && teamsOn() && b.team !== undefined) teams.bank[b.team] += b.kills; // their kills still count for the team
   scene.remove(b.mesh); ents.splice(ents.indexOf(b), 1); scoresChanged();
 }
 
@@ -315,7 +320,7 @@ export function updateRoster() {
   for (const b of bots) if (!want.has(b.team)) removeBot(b); // left over from another game type
   for (const [t, n] of want) {
     const have = bots.filter(b => b.team === t && ents.includes(b));
-    have.sort((a, b) => a.alive - b.alive).slice(0, Math.max(0, have.length - n)).forEach(removeBot); // drop dead ones first
+    have.sort((a, b) => a.alive - b.alive).slice(0, Math.max(0, have.length - n)).forEach(b => removeBot(b)); // drop dead ones first
     for (let i = have.length; i < n; i++) makeBot(t, c.diff);
   }
 }

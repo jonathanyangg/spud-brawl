@@ -187,7 +187,7 @@ const fighter = e => !e.zombie && (e.team === 0 || e.team === 1) && (e === playe
 export function updateDom(dt) {
   if (!domOn() || state === 'menu' || state === 'lobby') { if (DOM.meshes) clearMeshes(); DOM.map = null; return; }
   if (DOM.map !== currentMap || !DOM.meshes) placeFlags();
-  const auth = mode !== 'online' || botHost(), playing = state === 'playing' || (state === 'paused' && mode === 'online');
+  const auth = mode !== 'online' || (botHost() && net.status === 'ready'), playing = state === 'playing' || (state === 'paused' && mode === 'online');
   if (auth && playing) {
     for (const f of DOM.flags) {
       let n0 = 0, n1 = 0;
@@ -234,10 +234,15 @@ function flagChanged(f, prev) {
   } else if (f.own >= 0) { sfx.pingEnemy(); toast('We lost <em></em>', f.name, false); }
   else if (prev === me) toast('<em></em> is being taken', f.name, false);
 }
-// what the host sends: each flag's v and holder, then the scores
-export const domState = () => [...DOM.flags.map(f => r2(f.v)), ...DOM.flags.map(f => f.own), DOM.score[0], DOM.score[1]];
+// Append time remaining rather than the host's local timestamp. Old
+// eight-value snapshots still carry the flags and both scores.
+export const domState = () => [...DOM.flags.map(f => r2(f.v)), ...DOM.flags.map(f => f.own), DOM.score[0], DOM.score[1], r2(clamp(DOM.tickAt - now, 0, DOMC.tick))];
 export function syncDom(a) {
-  if (!Array.isArray(a) || a.length < 8 || !domOn() || !DOM.flags.length) return;
+  if (!Array.isArray(a) || a.length < 8 || !domOn() || state === 'menu' || state === 'lobby') return;
+  // A peer can receive its first snapshot before the first simulation tick.
+  if (DOM.map !== currentMap || !DOM.meshes) placeFlags();
+  if (Number.isFinite(a[8])) DOM.tickAt = now + clamp(a[8], 0, DOMC.tick);
+  else if (DOM.tickAt <= now) DOM.tickAt = now + DOMC.tick;
   const n = DOM.flags.length;
   DOM.flags.forEach((f, i) => {
     const prev = f.own; f.v = clamp(num(a[i]), -1, 1); const o = a[n + i] | 0; f.own = o === 0 || o === 1 ? o : -1;
