@@ -131,7 +131,9 @@ export default function island() {
   stairs(12.5, 8, -1, 0, 10, 0, M.step, 0.425, 0.75, 2);
   wall('x', -5, 5, 3.05, 4.25, 1, M.dark, [], 0.1); wall('x', -5, 5, 12.95, 4.25, 1, M.dark, [], 0.1);
   wall('z', 3.1, 12.9, -4.95, 4.25, 1, M.dark, [], 0.1);
-  stairs(-4.2, 4.2, 1, 0, 10, 4.25, M.step, 0.425, 0.54, 1.6); // up to the top deck, 8.5
+  // Keep the approach at x=-4.4 clear of the west rail at -4.9.
+  // Ten 0.5 m treads still meet the upper deck at x=1.2.
+  stairs(-3.8, 4.2, 1, 0, 10, 4.25, M.step, 0.425, 0.5, 1.6);
   addBox(3, 5, 3.6, 3.6, 0.3, 8.2, M.metal);
   wall('x', 1.2, 4.8, 3.25, 8.5, 1, M.dark, [], 0.1); wall('z', 3.3, 6.8, 4.75, 8.5, 1, M.dark, [], 0.1);
   for (const [x, z] of [[1.4, 3.4], [4.6, 3.4], [1.4, 6.6], [4.6, 6.6]]) deco(x, z, 0.15, 0.15, 14, 8.5, M.red);
