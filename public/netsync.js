@@ -93,8 +93,9 @@ export function startOnline(code) {
       if (squadsOn()) toast('You are in squad <em></em>', String((player.team | 0) + 1), false);
       player.color = teamsOn() ? TEAM_COLORS[player.team] : myHat;
       setHost(host, wave);
-      if (map !== currentMap) setMap(map);
-      if (changed || map !== currentMap || net.map !== settings.map) { resetBR(); respawn(player); refreshVM(); }
+      const mapChanged = map !== currentMap;
+      if (mapChanged) setMap(map);
+      if (changed || mapChanged) { resetBR(); respawn(player); refreshVM(); }
       scoresChanged(); updateScoreTop(); netSend(true);
       updateNetStatus();
     },
@@ -133,8 +134,11 @@ export function applyRemote(id, s, seat) {
   if (typeof id !== 'string' || !/^[a-z0-9]{4,16}$/.test(id) || id === net.myPeer) return;
   let r = net.remotes.get(id);
   if (s.v !== 1 || !Array.isArray(s.p)) { if (r) removeRemote(r); return; }
-  // the leader started the next match while I was ready for it: in the lobby, or still out of the last one
-  if (net.ready && id === net.host && s.lb !== 1 && ((state === 'lobby' && (s.m | 0) > net.lobbyFrom) || (outOfMatch() && (s.m | 0) > net.m))) { beginMatch(s.m | 0, false); }
+  // During recovery the owner may be silent. Only the assigned simulator
+  // can bring a ready player into that round. The owner starts later rounds.
+  const delegated = game === 'dom' && net.wave?.match === (s.m | 0);
+  const canStart = delegated ? id === net.wave.id && s.ov !== 1 && Array.isArray(s.dom) && s.dom.length >= 8 : id === net.host;
+  if (net.ready && canStart && s.lb !== 1 && ((state === 'lobby' && (s.m | 0) > net.lobbyFrom) || (outOfMatch() && (s.m | 0) > net.m))) { beginMatch(s.m | 0, false); }
   if (!r) {
     const name = cleanName(s.n) || 'Player', color = /^#[0-9a-f]{6}$/i.test(s.c) ? s.c : '#cccccc';
     r = newEntity(name, color, false);

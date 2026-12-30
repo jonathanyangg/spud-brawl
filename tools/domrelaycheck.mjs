@@ -54,6 +54,16 @@ test('two Domination substitutions move bot hits but never grant room controls',
   await sleep(WAVE_TIMEOUT + 100);
   third.emitFrame(frame);
   await owner.waitFor(m => m.wave?.id === 'third');
+  // Older clients arriving mid-round cannot run flags. Do not roll back
+  // to an owner that has not yet received a substitute's snapshot.
+  const legacy = await open('older');
+  await sleep(300);
+  legacy.emitFrame({ v: 1, m: 2, p: [1, 0, 1], ev: [] });
+  await owner.waitFor(m => m.k === 'older');
+  assert.equal(owner.frames.filter(m => m.t === 'wave').at(-1).wave?.id, 'third');
+  await sleep(300);
+  owner.emitFrame(frame);
+  await third.waitFor(m => m.t === 'wave' && m.wave === null);
   owner.emitFrame({ t: 'lead', k: 'second' });
   await third.waitFor(m => m.t === 'host' && m.k === 'second');
 });

@@ -1,4 +1,4 @@
-// Two clients by default, three for --late or --pair. Use --jitter with
+// Two clients by default, three for --late, --pair or --dom --succession. Use --jitter with
 // --late or --dom --stall to vary delivery delay without reordering frames.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -161,6 +161,60 @@ async function main() {
       await host.evaluate(() => { qa.player.kills++; qa.send(); qa.send(); });
       await wait(guest, () => qa.other().kills === 4);
       assert.deepEqual(await scores(guest), [4, 2]);
+    } else if (process.argv.includes('--succession')) {
+      await host.evaluate(() => {
+        qa.advance(1);
+        const d = qa.cod.DOM;
+        d.flags[0].v = -1; d.flags[0].own = 0;
+        d.score = [147, 5]; d.tickAt = qa.game.now + .35; qa.send();
+      });
+      await wait(guest, () => qa.cod.DOM.score[0] === 147);
+      async function takeOver(pg) {
+        await pg.waitForTimeout(5350);
+        await pg.evaluate(() => qa.send());
+        await wait(pg, () => qa.sync.botHost());
+        await pg.evaluate(() => { qa.advance(10); qa.send(); });
+      }
+      await takeOver(guest);
+      await wait(host, () => qa.cod.DOM.score[0] === 148);
+      const late = await connect('driver03');
+      await wait(late, () => qa.net.remotes.size === 2);
+      await late.evaluate(() => { qa.net.ready = true; qa.send(); });
+      await guest.evaluate(() => qa.send());
+      await wait(late, () => __spud.state === 'playing');
+      assert.deepEqual(await scores(late), [148, 5]);
+      await guest.evaluate(() => { qa.cod.DOM.tickAt = qa.game.now + .35; qa.send(); });
+      await wait(late, () => qa.cod.DOM.pendingTick === .35);
+      await takeOver(late);
+      await both(pg => wait(pg, () => qa.cod.DOM.score[0] === 149));
+      await late.evaluate(async () => {
+        __spud.settings.map = 'yard'; qa.player.hp = 63;
+        const { makeBot } = await import('/bots.js');
+        window.heldBot = makeBot(0, 'normal');
+      });
+      await host.evaluate(() => qa.net.room.leave());
+      await wait(late, () => qa.net.host === 'driver02');
+      assert.equal(await late.evaluate(() => __spud.ents.includes(window.heldBot)), true, 'retain the same bot');
+      assert.equal(await late.evaluate(() => qa.player.hp), 63, 'ownership updates do not respawn players');
+      assert.equal(await late.evaluate(() => qa.sync.botHost()), true, 'owner exit retains the active substitute');
+      await host.evaluate(() => qa.sync.startOnline('teamqa'));
+      await wait(host, () => qa.net.status === 'ready' && qa.net.host === 'driver02');
+      await late.evaluate(() => { qa.advance(40); qa.send(); });
+      await both(pg => wait(pg, () => __spud.state === 'over'));
+      for (const pg of clients) assert.deepEqual(await scores(pg), [150, 5]);
+      const match = await guest.evaluate(() => qa.net.m);
+      await both(pg => pg.evaluate(() => { qa.net.ready = true; qa.send(); }));
+      await both(pg => wait(pg, m => {
+        if (__spud.state === 'over') __spud.renderLobbyUI();
+        return __spud.state === 'playing' && qa.net.m === m + 1;
+      }, match));
+      for (const pg of clients) {
+        assert.deepEqual(await scores(pg), [0, 0]);
+        assert.equal(await pg.evaluate(() => qa.sync.botHost()), pg === guest);
+      }
+      assert.deepEqual(errors, []);
+      console.log('Late join, second takeover, owner exit, 150–5 finish and rematch ok');
+      return;
     } else if (process.argv.includes('--silent')) {
       // Rendering is controlled. Both sockets stay connected and answer pings.
       await host.evaluate(async () => {

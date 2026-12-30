@@ -101,3 +101,21 @@ test('Domination keeps a final score, then clears the assignment on rematch', ()
   updateRunner(room, 4 * WAVE_TIMEOUT);
   assert.equal(room.wave, null);
 });
+
+test('a legacy arrival cannot hand a running match back to a sleeping owner', () => {
+  const { room, leader, second, third } = fixture();
+  room.game = 'dom';
+  for (const p of [leader, second, third]) Object.assign(p.pres, { dh: 1, ds: 1 });
+  updateRunner(room, WAVE_TIMEOUT);
+  assert.equal(room.wave.id, 'second');
+  delete third.pres.dh;
+  updateRunner(room, WAVE_TIMEOUT + 300);
+  assert.equal(room.wave?.id, 'second');
+  leader.pres.ds = 0;
+  leader.waveFrame = WAVE_TIMEOUT + 600;
+  updateRunner(room, leader.waveFrame);
+  assert.equal(room.wave?.id, 'second');
+  leader.pres.ds = 1;
+  updateRunner(room, leader.waveFrame + 300);
+  assert.equal(room.wave, null);
+});

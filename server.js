@@ -197,13 +197,23 @@ wss.on('connection', (ws, req) => {
     peers.delete(id);
     if (!(room.locked && room.inMatch.has(id))) room.keys.delete(id); // a player from a locked match keeps their key to come back
     if (!peers.size) { rooms.delete(code); return; }
-    if (wasHost) room.wave = null;
-    else if (room.wave?.id === id) {
+    // A Domination substitute can still be running when the owner leaves.
+    // Transfer room controls without moving the simulation to a sleeping peer.
+    const successor = peers.keys().next().value;
+    if (wasHost) {
+      if (room.game !== 'dom' || room.wave?.id === successor || !peers.has(room.wave?.id) ||
+          peers.get(successor).pres?.dh !== 1) room.wave = null;
+    } else if (room.wave?.id === id) {
       room.nextWaveCheck = 0;
       updateRunner(room, Date.now());
     }
-    const bye = JSON.stringify({ t: 'bye', k: id }), host = JSON.stringify({ t: 'host', k: peers.keys().next().value });
-    for (const peer of peers.values()) if (peer.readyState === 1) { peer.send(bye); if (wasHost) peer.send(host); }
+    const bye = JSON.stringify({ t: 'bye', k: id }), host = JSON.stringify({ t: 'host', k: successor });
+    for (const peer of peers.values()) if (peer.readyState === 1) {
+      peer.send(bye);
+      // Send both roles atomically. Separate updates would briefly demote
+      // the simulator and discard its live bots on existing clients.
+      if (wasHost) peer.send(room.wave ? roomMsg(room, peer) : host);
+    }
   });
 });
 

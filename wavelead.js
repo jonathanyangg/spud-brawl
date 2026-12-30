@@ -21,7 +21,13 @@ export function chooseRunner(room, now) {
   for (const [id, peer] of peers) {
     if (!inMatch(peer)) continue;
     if (room.game === 'dom') {
-      if (peer.pres.dh !== 1) return null;
+      if (peer.pres.dh !== 1) {
+        // Do not start a handoff in mixed rooms. If an older client arrives
+        // mid-handoff, wait for the owner to receive the current flags first.
+        const owner = peers.get(host);
+        if (room.wave && current && (!inMatch(owner) || !fresh(owner) || owner.pres.ds !== 1)) return room.wave;
+        return null;
+      }
       // A late joiner needs a playable flag snapshot before taking over.
       if (peer.pres.ds !== 1) continue;
     } else if (peer.pres.wh !== 1 || peer.pres.zr !== 1) return null;
