@@ -272,12 +272,17 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   assert.equal(a.map, 'yard', 'first joiner picks the map'); assert.equal(b.map, 'yard', 'later joiners get the room map');
   assert.equal(b.game, 'zombies', 'and the room game');
   assert.deepEqual(b.msgs[0], { t: 'p', k: 'aaaa1', tm: 0, pr: { v: 1, n: 'A' } }, 'newcomer gets snapshot, with the seat the server gave');
-  b.send(JSON.stringify({ v: 1, n: 'B' })); b.send('not json');
-  await tick();
-  assert.deepEqual(a.msgs, [{ t: 'p', k: 'bbbb2', tm: 0, pr: { v: 1, n: 'B' } }], 'relay to others only, junk dropped');
   const other = await open('elsewhere', 'cccc3', 'nope');
   await tick(); assert.equal(other.map, 'depot', 'unknown map falls back to the default'); assert.equal(other.game, 'ffa', 'unknown game too');
-  b.send(JSON.stringify({ v: 1, n: 'B2' })); await tick();
+  // Wait for the second ordered frame instead of assuming the first one
+  // arrived within 100 ms. Any forwarded junk between them still fails.
+  b.send(JSON.stringify({ v: 1, n: 'B' })); b.send('not json');
+  b.send(JSON.stringify({ v: 1, n: 'B2' }));
+  for (let i = 0; i < 30 && !a.msgs.some(m => m.pr?.n === 'B2'); i++) await tick();
+  assert.deepEqual(a.msgs, ['B', 'B2'].map(n => ({ t: 'p', k: 'bbbb2', tm: 0, pr: { v: 1, n } })),
+    'relay to others only, junk dropped');
+  assert.equal(b.msgs.length, 1, 'no echo to sender');
+  await tick();
   assert.equal(other.msgs.length, 0, 'rooms are isolated');
   const fest = await open('festroom', 'ffff1', 'depot', 'fest');
   await tick(); assert.equal(fest.game, 'fest'); assert.equal(fest.map, 'frost', 'the event room plays on its own map');

@@ -1,6 +1,7 @@
 // Run from the repo root with Playwright and Chromium installed.
 // Pass --delay for 120 ms outgoing latency or --legacy for a pre-update sender.
 // Pass --suspend to hold the leader and then its successor open without sending frames.
+// Add --miss to drop a sniper confirmation. With --suspend this also changes runners.
 // Add --last-alive to disconnect the sole surviving teammate before defeat.
 // On a snapshot integration branch use --compact or --mixed to verify wire formats.
 // Uses only an isolated local relay. No accounts, public rooms or paid services.
@@ -61,6 +62,11 @@ async function main() {
             super(address);
             this.addEventListener('message', e => {
               if (typeof e.data !== 'string') window.binarySeen = true;
+              else if (window.missWave && JSON.parse(e.data).pr?.ev?.some(a => a[1] === 'zx' && a[5] === window.missWave)) {
+                window.missWave = 0;
+                e.stopImmediatePropagation();
+                this.close();
+              }
             });
             window.disconnectRelay = () => this.close();
           }
@@ -86,7 +92,7 @@ async function main() {
       clients.push(page);
     }
     const both = fn => Promise.all(clients.map(fn));
-    const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { polling: 100, timeout: 30000 });
+    const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { polling: 100, timeout: 30000 }).catch(e => { throw Error(fn.toString() + " " + e.message); });
     await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === window.expectedPeers && qa.net.map === 'depot'));
     await both(pg => pg.evaluate(() => {
       qa.net.ready = true;
@@ -110,6 +116,7 @@ async function main() {
     });
     if (compact) assert.deepEqual(await both(pg => pg.evaluate(() => !!window.binarySeen)), [true, !mixed]);
     const before = await counts(leader);
+    const miss = process.argv.includes('--miss');
     if (suspend) {
       assert.equal(host, 0);
       assert.equal(before[1] + before[2], 14);
@@ -150,26 +157,39 @@ async function main() {
       await both(pg => wait(pg, n => __spud.Z.toSpawn === n, advanced[2]));
       await assertRunner(2);
       for (const pg of clients) assert.deepEqual(await counts(pg), advanced);
-      // The delegated runner, not the lobby owner, confirms a sniper hit.
+      // Dropping the owner also moves simulation from last to next.
+      if (miss) await leader.evaluate(() => { window.missWave = __spud.Z.list[0].zid; });
       await leader.evaluate(() => qa.sync.netEvent('h', 'z' + __spud.Z.list[0].zid, 75, 0, 2));
+      if (miss) {
+        await wait(next, () => qa.net.host === qa.net.myPeer && qa.game.zHost());
+        await wait(leader, () => qa.net.remotes.size === 2 && qa.game.hostPeer() === 'wavesquad2' && !__spud.Z.byId.has(1));
+        assert.equal(await leader.evaluate(() => qa.player.kills), 1, 'successor confirms missed sniper credit');
+      }
       await wait(leader, () => qa.player.kills === 1);
+      if (miss) {
+        const relay = await next.evaluate(() => qa.game.zombieState().credits);
+        assert.deepEqual(relay, [['wavesquad1', 2, 0, 1]]);
+        await next.evaluate(() => { qa.sync.netSend(true); qa.sync.netSend(true); });
+        await wait(next, () => qa.net.remotes.get('wavesquad1')?.kills === 1);
+      }
       await both(stop);
+      const runner = miss ? next : last;
       await leader.evaluate(() => __spud.kill(qa.player, qa.player));
-      await next.evaluate(() => __spud.kill(qa.player, qa.player));
-      await wait(last, () => [...qa.net.remotes.values()].every(r => r.dead));
-      await last.evaluate(() => {
+      await (miss ? last : next).evaluate(() => __spud.kill(qa.player, qa.player));
+      await wait(runner, () => [...qa.net.remotes.values()].every(r => r.dead));
+      await runner.evaluate(() => {
         __spud.kill(qa.player, qa.player);
         qa.advance(45);
       });
       // Force a fresh election check before delivery of the final score.
       await new Promise(resolve => setTimeout(resolve, 350));
-      await last.evaluate(() => { qa.sync.netSend(true); qa.sync.netSend(true); });
+      await runner.evaluate(() => { qa.sync.netSend(true); qa.sync.netSend(true); });
       await both(pg => wait(pg, () => __spud.state === 'over'));
       assert.deepEqual(await both(pg => pg.evaluate(() =>
         [__spud.prog.wk[2], __spud.prog.xp, __spud.prog.matches])),
         [[1, 300, 1], [0, 260, 1], [0, 260, 1]]);
       assert.deepEqual(errors, []);
-      console.log('Three connected clients, two stalled runners, unchanged room leader and synchronized return', before, moved, advanced);
+      console.log('Three clients, two stalled runners, synchronized return. Owner reconnected', miss, before, moved, advanced);
       return;
     }
     assert.equal(before[0], 1);
@@ -206,7 +226,14 @@ async function main() {
     await both(pg => wait(pg, () => qa.game.hostPeer() === qa.net.host));
     await partner.evaluate(() => { qa.advance(1); qa.sync.netSend(true); });
     // A sniper hit from the rejoining client travels through the relay.
+    if (miss) await leader.evaluate(() => { window.missWave = __spud.Z.list[0].zid; });
     await leader.evaluate(() => qa.sync.netEvent('h', 'z' + __spud.Z.list[0].zid, 75, 0, 2));
+    if (miss) {
+      await wait(partner, () => qa.net.remotes.size === 0);
+      await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
+      await wait(leader, () => !__spud.Z.byId.has(1));
+      assert.equal(await leader.evaluate(() => qa.player.kills), 1, 'recover a missed wave confirmation');
+    }
     await wait(leader, () => qa.player.kills === 1);
     const original = await leader.evaluate(() => [qa.player.kills, __spud.prog.xp, __spud.prog.wk[2]]);
     const repeated = await partner.evaluate(() => {

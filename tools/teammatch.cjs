@@ -27,7 +27,10 @@ async function main() {
           constructor(url) { super(url); window.dropRelay = () => this.close(); }
           set onmessage(fn) {
             const receive = e => {
-              if (window.missDeath && JSON.parse(e.data).pr?.ev?.some(a => a[1] === 'x')) {
+              if ((window.missDeath || window.missBot) && JSON.parse(e.data).pr?.ev?.some(a =>
+                a[1] === (window.missBot ? 'bx' : 'x') && a[0] > (window.missedSeq || 0))) {
+                window.missedSeq = JSON.parse(e.data).pr.ev.at(-1)[0];
+                window.missBot = false;
                 window.missDeath = false;
                 this.close();
                 return;
@@ -82,6 +85,48 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (process.argv.includes('--bot-credit')) {
+      // The host runs the bot. Lose the lethal hit confirmation and let
+      // the same bot respawn while the shooter is disconnected.
+      const bid = await host.evaluate(async () => {
+        const { makeBot } = await import('/bots.js');
+        const b = makeBot(qa.player.team, 'normal');
+        b.protectUntil = 0; b.armor = 0;
+        qa.send();
+        return 'b' + b.bid;
+      });
+      await wait(guest, id => qa.net.bots.get(id)?.alive, bid);
+      await guest.evaluate(id => {
+        __spud.prog.xp = 900; __spud.prog.wk[2] = 9;
+        window.missBot = true;
+        qa.sync.netEvent('h', id, 150, 1, 2);
+      }, bid);
+      await wait(host, () => qa.net.remotes.size === 0);
+      await host.evaluate(async id => {
+        const b = (await import('/bots.js')).myBot(id);
+        qa.game.respawn(b); b.protectUntil = 0; b.armor = 0;
+        qa.send();
+      }, bid);
+      await wait(guest, id => qa.net.status === 'ready' && qa.net.bots.get(id)?.deaths === 1 &&
+        qa.net.bots.get(id).alive, bid);
+      const stats = () => guest.evaluate(() => [qa.player.kills, __spud.prog.wk[2], __spud.prog.wh[2]]);
+      assert.deepEqual(await stats(), [1, 10, 1], 'recover one bot kill without killing its respawn');
+      await reconnect(guest, host);
+      assert.deepEqual(await stats(), [1, 10, 1]);
+      await guest.evaluate(() => { qa.player.kills = qa.game.scoreLimit() - 1; qa.send(); });
+      await wait(host, () => qa.other().kills === qa.game.scoreLimit() - 1);
+      await guest.evaluate(id => {
+        window.missBot = true;
+        qa.sync.netEvent('h', id, 150, 1, 2);
+      }, bid);
+      await wait(host, () => qa.net.remotes.size === 0);
+      await both(pg => wait(pg, () => __spud.state === 'over' && qa.net.status === 'ready'));
+      assert.deepEqual(await stats(), [20, 11, 2]);
+      assert.deepEqual(await both(pg => pg.evaluate(() => [__spud.prog.matches, __spud.prog.wins])), [[1, 0], [1, 1]]);
+      assert.deepEqual(errors, []);
+      console.log('Respawned bot, repeated reconnect and missed final team point passed');
+      return;
+    }
     if (process.argv.includes('--credit')) {
       assert.equal(mode, 'tdm');
       const stats = pg => pg.evaluate(() => {

@@ -16,7 +16,7 @@ import {
 import { botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
 import { addFeed, awardKill, scoresChanged, toast, updateScoreTop } from './hud.js';
 import { DOM, domState, noteKill, perk, remoteStreak, resumeDom, syncDom } from './modes/cod.js';
-import { claimZombieKill } from './modes/zombies.js';
+import { claimZombieKill, rememberWaveKill } from './modes/zombies.js';
 import { remotePing } from './ping.js';
 import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } from './vehicles.js';
 
@@ -104,11 +104,21 @@ export function startOnline(code) {
       updateNetStatus();
     },
     onLeave: id => {
+      // Resolve the runner before removing peers (mixed-version rooms
+      // can elect by peer ID). Never infer kills from a score change alone.
+      const runner = game === 'zombies' ? hostPeer() : simulationPeer();
+      const wave = id === null && game === 'zombies' ?
+        { game, runner, wave: Z.wave, targets: new Set(Z.byId.keys()) } : null;
       if (id === null) interrupted.clear();
       for (const r of [...net.remotes.values()]) {
         if (id !== null && r.peer !== id) continue;
-        if (id === null && game === 'tdm' && state === 'playing' && r.m === net.m && !r.lobby)
-          interrupted.set(r.peer, r.deaths);
+        if (id === null && state === 'playing' && r.m === net.m && !r.lobby) {
+          if (game === 'tdm') interrupted.set(r.peer, {
+            game, deaths: r.deaths,
+            bots: r.peer === runner ? new Map([...net.bots].map(([key, b]) => [key, b.deaths])) : null
+          });
+          if (wave) interrupted.set(r.peer, wave);
+        }
         if (game === 'zombies' && r.m === net.m && !r.lobby && !r.dead && !r.over) Z.missing.set(r.peer, 3);
         removeRemote(r);
       }
@@ -148,13 +158,19 @@ export function applyRemote(id, s, seat) {
   if (net.ready && canStart && s.lb !== 1 && ((state === 'lobby' && (s.m | 0) > net.lobbyFrom) || (outOfMatch() && (s.m | 0) > net.m))) { beginMatch(s.m | 0, false); }
   let beforeDrop;
   if (!r) {
-    if (game === 'tdm' && (s.m | 0) === net.m && s.lb !== 1) beforeDrop = interrupted.get(id);
+    const previous = interrupted.get(id);
+    if (previous?.game === game && (s.m | 0) === net.m && s.lb !== 1) beforeDrop = previous;
     interrupted.delete(id);
     const name = cleanName(s.n) || 'Player', color = /^#[0-9a-f]{6}$/i.test(s.c) ? s.c : '#cccccc';
     r = newEntity(name, color, false);
     Object.assign(r, { remote: true, peer: id, target: new V3(), tyaw: 0, sk: cleanUniform(s.sk), cm: cleanCamo(s.cm), lv: cleanLevel(s.lv) });
     r.mesh = soldierMesh(name, color, true, { uniform: r.sk, camo: r.cm, lv: r.lv }); r.mesh.visible = false;
     net.remotes.set(id, r); ents.push(r);
+    // The relay may still hold the successor's pre-election presence.
+    // Wait for its first wave snapshot, never for arbitrary future events.
+    if (beforeDrop?.game === 'zombies' && beforeDrop.runner !== id &&
+        id === (net.wave?.match === net.m ? net.wave.id : net.host))
+      r.waveCatchup = { ...beforeDrop, match: net.m, until: performance.now() + 5000 };
     // Skip pre-join history. A returning shooter gets only missed credits.
     if (beforeDrop === undefined) net.lastSeq.set(id, (Array.isArray(s.ev) ? s.ev : []).reduce((a, e) => Math.max(a, num(e && e[0])), 0));
     if ((s.m | 0) > net.m && player.kills === 0 && player.deaths === 0) setMatch(s.m | 0);
@@ -200,7 +216,6 @@ export function applyRemote(id, s, seat) {
   if (remoteVehicle(r, driving ? s.vh : null, net.myPeer)) toast(`<em></em> got to the wheel first`, r.name, false);
   if (game === 'br' && r.m === net.m && !r.lobby && s.vp) syncParked(s.vp, id, id === net.host);
   const last = net.lastSeq.get(id) || 0; let max = last;
-  let missing = beforeDrop === undefined ? 0 : r.deaths - beforeDrop;
   for (const e of (Array.isArray(s.ev) ? s.ev : [])) {
     const sq = num(e && e[0]); if (!(sq > max)) continue;
     // Staggered rematches can still deliver the previous round's ring.
@@ -208,19 +223,52 @@ export function applyRemote(id, s, seat) {
     max = sq;
     if (r.m !== net.m) continue;
     if (beforeDrop === undefined) handleNetEvent(r, e);
-    else if (missing > 0 && state === 'playing' && e[1] === 'x' && e[2] === net.myPeer &&
-             Number.isInteger(e[3]) && e[3] >= 0 && e[3] < WNAMES.length) {
-      // No stale damage, corpse, or respawn changes on catch-up.
-      missing--;
-      creditRemoteKill(r, wname(e[3]), e[4] === 1);
-    }
+    else if (state === 'playing') recoverCredit(beforeDrop, r, s, e);
   }
   net.lastSeq.set(id, max);
   // Process kills before a final wave snapshot can close the scoreboard.
-  if (game === 'zombies' && s.z && r.m === net.m && hostPeer() === id) syncZombies(s.z);
+  if (game === 'zombies' && s.z && r.m === net.m && hostPeer() === id) {
+    // A new runner can corroborate the old runner's confirmation. This
+    // field is ignored on ordinary frames and on a player's first join.
+    const catchup = r.waveCatchup;
+    if (catchup) r.waveCatchup = null;
+    if (catchup?.match === net.m && performance.now() <= catchup.until && state === 'playing' && Array.isArray(s.z.credits)) {
+      for (const row of s.z.credits.slice(-8)) {
+        if (Array.isArray(row) && row.length === 4 && row[0] === net.myPeer && removedTarget(catchup, s.z, row[3]))
+          creditWaveKill(row[1], row[2], row[3]);
+      }
+    }
+    syncZombies(s.z);
+  }
   scoresChanged(); if (state !== 'menu') updateScoreTop();
   checkWinOnline();
 }
+function removedTarget(before, z, id) {
+  return before.targets.has(id) && Array.isArray(z?.l) && Number.isInteger(z.w) && Number.isSafeInteger(z.id) && z.id > id &&
+    z.w >= before.wave && !z.l.some(row => row?.[0] === id);
+}
+// Catch-up is reward-only. A bot may already be alive at a new spawn.
+// Require the same simulator and corroborate the event against both snapshots.
+function recoverCredit(before, r, snapshot, e) {
+  if (before.game === 'zombies') {
+    if (r.peer !== before.runner || e[1] !== 'zx' || !removedTarget(before, snapshot.z, e[5])) return;
+    handleNetEvent(r, e); // checks current runner, shooter, weapon and zombie ID
+    return;
+  }
+  if (e[1] === 'x' && e[2] === net.myPeer && before.deaths < r.deaths &&
+      Number.isInteger(e[3]) && e[3] >= 0 && e[3] < WNAMES.length) {
+    before.deaths++;
+    creditRemoteKill(r, wname(e[3]), e[4] === 1);
+  }
+  if (e[1] !== 'bx' || e[3] !== net.myPeer || !before.bots || r.peer !== simulationPeer() ||
+      !Array.isArray(snapshot.bt) || !Number.isInteger(e[2]) ||
+      !Number.isInteger(e[4]) || e[4] < 0 || e[4] >= WNAMES.length) return;
+  const id = 'b' + e[2], bot = net.bots.get(id), deaths = before.bots.get(id);
+  if (!bot || deaths === undefined || bot.deaths <= deaths) return;
+  before.bots.set(id, deaths + 1);
+  creditRemoteKill(bot, wname(e[4]), e[5] === 1);
+}
+
 function handleNetEvent(r, e) {
   const type = e[1];
   if (type === 's') {
@@ -276,14 +324,17 @@ function handleNetEvent(r, e) {
   } else if (type === 'ks') {
     remoteStreak(r, e[2] | 0); // a killstreak: their scan (mine too if they're on my team), or a warning
   } else if (type === 'zx') {
-    // the zombie host says I got a zombie kill
-    if (game !== 'zombies' || r.m !== net.m || r.peer !== hostPeer() || !Number.isInteger(e[3]) ||
-        e[3] < 0 || e[3] >= WNAMES.length || WNAMES[e[3]] === 'Zombie' || WNAMES[e[3]] === 'Storm') return;
-    // Older wave runners only send the envelope sequence.
-    if (e[2] === net.myPeer && state === 'playing' && (e.length === 5 || claimZombieKill(e[5]))) {
-      player.kills++; sfx.kill(); awardKill(wname(e[3]), e[4] === 1); updateScoreTop();
-    }
+    if (game !== 'zombies' || r.m !== net.m || r.peer !== hostPeer() || !validWaveWeapon(e[3])) return;
+    if (e[2] !== net.myPeer) rememberWaveKill(e[2], e[3], e[4], e[5]);
+    else if (state === 'playing') creditWaveKill(e[3], e[4], e[5], e.length === 5);
   }
+}
+function validWaveWeapon(w) {
+  return Number.isInteger(w) && w >= 0 && w < WNAMES.length && WNAMES[w] !== 'Zombie' && WNAMES[w] !== 'Storm';
+}
+function creditWaveKill(weapon, head, id, legacy = false) {
+  if (!validWaveWeapon(weapon) || (!legacy && !claimZombieKill(id))) return;
+  player.kills++; sfx.kill(); awardKill(wname(weapon), head === 1); updateScoreTop();
 }
 const wname = i => WNAMES[clamp(i | 0, 0, WNAMES.length - 1)];
 // someone else started a reload (rl: its length in seconds): play it where they stand
@@ -302,7 +353,8 @@ export function remoteDrop(r, v) {
 }
 function creditRemoteKill(r, wname, head) {
   player.kills++; gunGameStep(player); sfx.kill(); toast(`Eliminated <em></em>`, r.name, head);
-  awardKill(wname, head, r); netSend(true);
+  // A respawn position cannot establish a longshot or revenge medal.
+  awardKill(wname, head, r.alive ? undefined : r); netSend(true);
 }
 function remoteDied(r, k, wname, head) {
   r.alive = false; r.mesh.visible = false;

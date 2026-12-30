@@ -67,7 +67,26 @@ export function claimZombieKill(id) {
   if (credited.size > 128) credited.delete(credited.values().next().value);
   return true;
 }
+// A successor may have seen the former runner confirm a kill just as
+// the shooter disconnected. Forward only recent witnessed confirmations,
+// never a peer's own claims or another successor's forwarded history.
+const witnessed = new Map();
+export function rememberWaveKill(peer, weapon, head, id) {
+  if (!Z.byId.has(id) || witnessed.has(id) || typeof peer !== 'string' || peer.length > 16) return;
+  witnessed.set(id, { at: performance.now(), record: [peer, weapon, head === 1 ? 1 : 0, id] });
+  if (witnessed.size > 8) witnessed.delete(witnessed.keys().next().value);
+}
+function inheritedKills() {
+  if (!witnessed.size) return;
+  const cutoff = performance.now() - 5000, recent = [];
+  for (const [id, entry] of witnessed) {
+    if (entry.at < cutoff) witnessed.delete(id);
+    else if (!Z.byId.has(id)) recent.push(entry.record);
+  }
+  return recent.length ? recent : undefined;
+}
 export function resetZombies() {
+  witnessed.clear();
   credited.clear();
   Z.missing.clear();
   for (const z of [...Z.list]) removeZombie(z, false);
@@ -166,7 +185,7 @@ function updateZombie(z, dt, hs) {
 }
 // what the host sends: wave, game over, zombies left, and each zombie [id, x, y, z, yaw, hp, speed]
 export function zombieState() {
-  return { w: Z.wave, o: Z.over ? 1 : 0, n: zLeft(), id: Z.nextId,
+  return { w: Z.wave, credits: inheritedKills(), o: Z.over ? 1 : 0, n: zLeft(), id: Z.nextId,
     // Send remaining seconds. Each client has its own simulation clock.
     spawn: r2(Math.max(0, Z.nextSpawn - now)), rest: r2(Math.max(0, Z.breakUntil - now)),
     l: Z.list.map(z => [z.zid, r2(z.pos.x), r2(z.pos.y), r2(z.pos.z), r2(z.yaw), Math.ceil(z.hp), r2(z.speed)]) };
