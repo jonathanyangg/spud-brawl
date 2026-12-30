@@ -4,7 +4,7 @@
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
-import { weaponGoal } from './mastery.js';
+import { weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
 import { shop } from './account.js';
@@ -223,19 +223,27 @@ const pips = g => Array.from({ length: P.carryMax(prog, g) }, (_, i) => `<i clas
 // Use the same requirement as the match report. A full kill bar used to
 // imply that the camo was ready even when the player still needed headshots.
 function kills(g) {
-  const { goals, camo } = weaponGoal(prog, g);
+  const focus = weaponGoal(prog, g), { goals, camo } = focus;
   const target = goals.find(([, count, total]) => count < total);
   const k = prog.wk[g];
-  if (!target) return `<span class="lv">${k} kills · Mastered</span>`;
+  if (!target) {
+    const { target: next } = weaponReport(prog, focus);
+    const hint = next.goals.length ? 'Try ' + WEAPONS[next.wi].name : `${k} kills`;
+    return `<span class="lv mastered"><b>${hint}</b><span>${k} kills ·&nbsp;</span>Mastered</span>`;
+  }
   const [label, count, total] = target;
   const short = label === 'Headshots' ? 'HS' : label === 'Gold weapons' ? 'Gold' : 'kills';
   const hint = `${P.LOOKS[camo].name} · ${label} ${count} / ${total}`;
-  return `<span class="lv" title="${hint}">${count}/${total} ${short}<u><i style="width:${100 * count / total}%"></i></u></span>`;
+  return `<span class="lv" title="${hint}"><b>${P.LOOKS[camo].name}</b>${count}/${total} ${short}<u><i style="width:${100 * count / total}%"></i></u></span>`;
 }
 function camoTarget(g) {
   if (!P.weaponUnlocked(prog, g)) return '';
-  const { camo, goals } = weaponGoal(prog, g);
-  if (!goals.length) return '';
+  const focus = weaponGoal(prog, g), { camo, goals } = focus;
+  if (!goals.length || camo === 'nebula') {
+    const { title, summary, target } = weaponReport(prog, focus);
+    const progress = goals.length ? ' · ' + goals[0][1] + '/' + goals[0][2] : '';
+    return `<p class="camoTarget"><b>${title}${progress}</b>${target.goals.length ? ' · ' + summary : ''}</p>`;
+  }
   const remaining = goals.filter(([, n, total]) => n < total).map(([label, n, total]) =>
     `${total - n} ${label.toLowerCase().replace(/s$/, total - n === 1 ? '' : 's')}`);
   return `<p class="camoTarget"><b>${P.LOOKS[camo].name}</b> · ${remaining.join(' + ')} to go</p>`;

@@ -1,6 +1,6 @@
 // Read-only summary of the free camo track. Match counts never enter the save.
 import { WEAPONS } from './config.js';
-import { CAMOS, camoUnlocked } from './progress.js';
+import { CAMOS, LOOKS, camoUnlocked, weaponUnlocked } from './progress.js';
 
 export function masteryGoal(p, kills) {
   // If no weapon scored, give the player a target for their primary.
@@ -11,8 +11,10 @@ export function masteryGoal(p, kills) {
 
 export function weaponGoal(p, wi) {
   const next = CAMOS.find(([id]) => !camoUnlocked(p, wi, id));
-  if (!next) return { wi, camo: 'gold', goals: [] };
-  const [camo, total, heads] = next;
+  return next ? camoGoal(p, wi, next) : { wi, camo: 'nebula', goals: [] };
+}
+
+function camoGoal(p, wi, [camo, total, heads]) {
   if (camo === 'nebula') {
     const gold = WEAPONS.filter(w => camoUnlocked(p, w.id, 'gold')).length;
     return { wi, camo, goals: [['Gold weapons', gold, 3]] };
@@ -20,4 +22,60 @@ export function weaponGoal(p, wi) {
   const goals = [['Kills', Math.min(p.wk[wi], total), total]];
   if (heads && !WEAPONS[wi].noHead) goals.push(['Headshots', Math.min(p.wh[wi], heads), heads]);
   return { wi, camo, goals };
+}
+
+// Choose a concrete follow-up for a completed weapon, or the shortest route
+// to another Gold. A headshot also counts as a kill. Break ties by loadout.
+const gold = CAMOS.find(([id]) => id === 'gold');
+function followUp(p, goldOnly) {
+  let best = null, remaining = Infinity;
+  for (const wi of new Set([...p.loadout, ...WEAPONS.map(w => w.id)])) {
+    if (!weaponUnlocked(p, wi) || camoUnlocked(p, wi, 'gold')) continue;
+    const goal = goldOnly ? camoGoal(p, wi, gold) : weaponGoal(p, wi);
+    const left = Math.max(...goal.goals.map(([, n, total]) => total - n));
+    if (left < remaining) { best = goal; remaining = left; }
+  }
+  return best;
+}
+
+// The report follows the weapon used. Finishing that weapon can leave
+// unfinished tracks elsewhere, even after the account-wide Nebula unlock.
+export function masteryReport(p, kills) {
+  const focus = masteryGoal(p, kills);
+  return weaponReport(p, focus, kills[focus.wi]);
+}
+
+export function weaponReport(p, focus, n = 0) {
+  const { wi, camo, goals } = focus;
+  const weapon = WEAPONS[wi].name;
+  const match = n ? `${weapon} · ${n} ${n === 1 ? 'kill' : 'kills'} this match` : weapon;
+  if (!goals.length) {
+    const next = followUp(p, false);
+    const complete = WEAPONS.every(w => camoUnlocked(p, w.id, 'gold'));
+    return {
+      heading: 'Weapon mastery', title: complete ? 'All free camos complete' : `${weapon} mastered`,
+      summary: next ? `Next · ${LOOKS[next.camo].name} for ${WEAPONS[next.wi].name}` : match,
+      target: next || focus
+    };
+  }
+  const next = camo === 'nebula' && followUp(p, true);
+  return {
+    heading: 'Next camo', title: LOOKS[camo].name, target: focus,
+    summary: next ? `Try ${WEAPONS[next.wi].name} for Gold` : camo === 'nebula' ? 'Earn Gold on three weapons' : match
+  };
+}
+
+// The save tracks one news key per weapon. The combat banner announces
+// a shared unlock once, without discarding the individual Gunsmith badges.
+export function rewardLabels(earned) {
+  const labels = [];
+  let shared = false;
+  for (const { key, label } of earned) {
+    if (!/^c\d+nebula$/.test(key)) labels.push(label);
+    else if (!shared) {
+      labels.push('Nebula camo · All weapons');
+      shared = true;
+    }
+  }
+  return labels;
 }

@@ -10,7 +10,7 @@ import { XHAIR, profileChanged } from './front.js';
 import { touchUI } from './touch.js';
 import { sfx } from './audio.js';
 import * as P from './progress.js';
-import { masteryGoal } from './mastery.js';
+import { masteryReport, rewardLabels } from './mastery.js';
 import { lookSwatch } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
@@ -167,11 +167,12 @@ export function showRewards() {
   const list = $('overUnlocks');
   list.replaceChildren();
   const buttons = [];
+  let shared;
   for (const { key, label } of run.unlocks) {
-    const item = document.createElement('li');
-    list.append(item);
     const match = /^c(\d+)([a-z]+)$/.exec(key);
     if (!match || !P.camoUnlocked(prog, +match[1], match[2])) {
+      const item = document.createElement('li');
+      list.append(item);
       item.textContent = label;
       continue;
     }
@@ -179,17 +180,33 @@ export function showRewards() {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'equipCamo';
-    button.textContent = label;
-    const swatch = document.createElement('i'), action = document.createElement('b');
-    swatch.style.backgroundImage = `url(${lookSwatch(camo)})`;
-    button.prepend(swatch);
-    button.append(action);
-    item.className = 'camoReward';
-    item.append(button);
+    const action = document.createElement('b');
+    const globalCamo = camo === 'nebula';
+    if (globalCamo) {
+      // One reward, individual choices. Keep each weapon's save and news key.
+      if (!shared) {
+        shared = document.createElement('li');
+        shared.className = 'sharedCamo';
+        shared.innerHTML = '<div><i class="chip" aria-hidden="true"></i><strong>Nebula</strong><span>Equip on any weapon</span></div>';
+        shared.querySelector('.chip').style.backgroundImage = `url(${lookSwatch(camo)})`;
+        list.append(shared);
+      }
+      button.append(WEAPONS[wi].name, action);
+      shared.append(button);
+    } else {
+      const item = document.createElement('li'), swatch = document.createElement('i');
+      item.className = 'camoReward';
+      swatch.style.backgroundImage = `url(${lookSwatch(camo)})`;
+      button.append(swatch, label, action);
+      item.append(button);
+      list.append(item);
+    }
     const refresh = () => {
       const equipped = prog.camo[wi] === camo;
       button.disabled = equipped || !P.camoUnlocked(prog, wi, camo);
-      action.textContent = equipped ? 'Equipped' : button.disabled ? 'Locked' : 'Equip';
+      const status = equipped ? 'Equipped' : button.disabled ? 'Locked' : 'Equip';
+      action.textContent = globalCamo ? (equipped ? '✓' : '') : status;
+      button.setAttribute('aria-label', `${status} ${P.LOOKS[camo].name} on ${WEAPONS[wi].name}`);
     };
     buttons.push(refresh);
     refresh();
@@ -208,19 +225,15 @@ export function showRewards() {
 function showMastery() {
   $('mastery')?.remove();
   if (game === 'aim') return; // range hits do not count toward camos
-  const { wi, camo, goals } = masteryGoal(prog, matchKills);
-  const weapon = WEAPONS[wi].name, n = matchKills[wi];
-  const title = goals.length ? P.LOOKS[camo].name : 'Free camos complete';
-  const summary = camo === 'nebula' ? 'Earn Gold on three weapons'
-    : n ? `${weapon} · ${n} ${n === 1 ? 'kill' : 'kills'} this match` : weapon;
+  const { heading, title, summary, target } = masteryReport(prog, matchKills);
   const card = document.createElement('div');
   card.id = 'mastery';
   card.innerHTML = `<i class="chip" aria-hidden="true"></i>
-    <div><small>${goals.length ? 'Next camo' : 'Weapon mastery'}</small><b>${title}</b><span>${summary}</span></div>
-    <div class="targets">${goals.map(([label, count, total]) =>
+    <div><small>${heading}</small><b>${title}</b><span>${summary}</span></div>
+    <div class="targets">${target.goals.map(([label, count, total]) =>
       `<div><span>${label}</span><b>${count} / ${total}</b></div><div class="bar"><i style="width:${100 * count / total}%"></i></div>`
     ).join('')}</div>`;
-  card.firstElementChild.style.backgroundImage = `url(${lookSwatch(camo)})`;
+  card.firstElementChild.style.backgroundImage = `url(${lookSwatch(target.camo)})`;
   $('overXp').append(card);
 }
 // victim: who went down (for medals: revenge, longshot)
@@ -233,7 +246,7 @@ export function awardKill(wname, head, victim) {
   for (const [name, bonus] of medals) { xp += bonus; medal(name, bonus); }
   const r = gainXP(xp, { kill: { w, head } });
   xpPop(xp, medals.length ? medals[0][0] : p.streak >= 3 ? `${p.streak} streak` : head ? 'headshot' : '');
-  if (r.levelUp || r.unlocks.length) showBanner(r.levelUp, r.unlocks);
+  if (r.levelUp || r.unlocks.length) showBanner(r.levelUp, rewardLabels(r.earned));
 }
 let xpPopT = 0;
 function xpPop(xp, why) {

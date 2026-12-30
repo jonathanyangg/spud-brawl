@@ -1,12 +1,15 @@
 // Guest journey through two score-limit matches using controlled eliminations.
 // --interrupt delays a local mock account and fails guest writes during replay.
-// No external account, network players, preloaded guest progress or unlock overrides.
+// --first, --final and --all start 20 eliminations short of Gold #1, #3 and #6.
+// --touch drives the UI with actual touch events. No external services.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { chromium } = require('playwright');
 
 async function main() {
+  const stage = ['first', 'final', 'all'].find(k => process.argv.includes('--' + k));
+  const touch = process.argv.includes('--touch');
   const interrupt = process.argv.includes('--interrupt');
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: '28776' } });
   let browser;
@@ -16,13 +19,27 @@ async function main() {
       once(server, 'exit').then(() => { throw Error('Local server failed to start'); })
     ]);
     browser = await chromium.launch();
-    const page = await browser.newPage({ viewport: { width: 1024, height: 640 } });
+    const page = await browser.newPage({ hasTouch: touch, viewport: touch ?
+      { width: 360, height: 740 } : { width: 1024, height: 640 } });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
       localStorage.spudbrawl = JSON.stringify({ quality: 'low', game: 'ffa', map: 'depot' });
       window.requestAnimationFrame = () => 0;
     });
+    if (stage) {
+      assert.ok(!interrupt);
+      const { newProgress } = await import('../public/progress.js');
+      const p = newProgress();
+      p.xp = 150000;
+      const weapons = { first: 1, final: 3, all: 6 }[stage];
+      p.wk.fill(250, 0, weapons); p.wh.fill(50, 0, weapons);
+      p.wk[0] = 230;
+      if (weapons > 1) p.camo[1] = 'gold';
+      await page.addInitScript(p => {
+        if (!localStorage.getItem('spudbrawl-progress')) localStorage.setItem('spudbrawl-progress', JSON.stringify(p));
+      }, p);
+    }
     let release, requested, reads = 0;
     const started = new Promise(resolve => { requested = resolve; });
     if (interrupt) {
@@ -33,7 +50,8 @@ async function main() {
         const n = ++reads;
         if (n === 1) { requested(); await gate; }
         await route.fulfill({ json: { id: 'mock', email: 'demo@example.invalid', owned: [], coins: 0,
-          progress: { ...newProgress(), xp: n === 1 ? 80000 : 90000 } } });
+          progress: { ...newProgress(), xp: n === 1 ? 80000 : 90000,
+            wk: [51, 0, 0, 0, 0, 0], camo: ['urban', 'factory', 'factory', 'factory', 'factory', 'factory'] } } });
       });
       await page.route('**/api/progress', route => route.abort());
       await page.route('**/api/run', route => route.abort());
@@ -66,7 +84,85 @@ async function main() {
       await (await response).finished();
     }
     const equip = page.locator('#overUnlocks .equipCamo');
-    const click = locator => locator.evaluate(button => button.click());
+    const click = async locator => {
+      if (!touch) return locator.evaluate(button => button.click());
+      await locator.evaluate(el => el.scrollIntoView({ block: 'center' }));
+      const { x, y, width, height } = await locator.boundingBox();
+      await page.touchscreen.tap(x + width / 2, y + height / 2);
+    };
+    const loadout = async mastered => {
+      await page.evaluate(async () => {
+        document.querySelector('#tab-guns').click();
+        await document.fonts.ready;
+      });
+      const row = page.locator('[data-f="s_0"] .lv');
+      if (touch) {
+        assert.equal(await row.locator('b').innerText(), mastered ? 'Try AR' : 'Urban');
+        assert.ok(await row.locator('b').isVisible());
+      } else {
+        assert.match(await page.locator('#inf .camoTarget').innerText(), mastered ? /Woodland for AR/ : /Urban/);
+      }
+      if (process.env.CAPTURE_DIR) await page.screenshot({ path: process.env.CAPTURE_DIR + '/guns-' +
+        (mastered ? 'mastered' : 'next') + (touch ? '-touch.png' : '.png') });
+      assert.ok(await page.locator('.gc .lv').evaluateAll(rows => rows.length > 0 &&
+        rows.every(r => r.scrollWidth <= r.clientWidth + 1)), 'Loadout goals fit their rows');
+      if (touch) {
+        await page.setViewportSize({ width: 320, height: 640 });
+        assert.ok(await page.locator('.acts .btn').evaluateAll(buttons => buttons.length === 2 &&
+          buttons.every(b => {
+            const box = b.getBoundingClientRect();
+            return box.left >= 0 && box.right <= innerWidth && box.height >= 44 && b.scrollWidth <= b.clientWidth;
+          })), 'Both loadout actions fit at 320px');
+      }
+    };
+    if (stage) {
+      assert.deepEqual(await page.evaluate(() => finishRound()), ['over', 20, 250]);
+      await page.evaluate(() => document.fonts.ready);
+      if (process.env.CAPTURE_DIR) await page.screenshot({ path: process.env.CAPTURE_DIR + '/' + stage + (touch ? '-touch.png' : '.png') });
+      const report = await page.locator('#mastery').innerText();
+      if (stage !== 'final') {
+        assert.equal(await page.locator('.sharedCamo').count(), 0);
+        assert.match(await equip.textContent(), /Gold/);
+        if (stage === 'first') {
+          assert.match(report, /Try Shotgun for Gold/);
+          assert.match(report, /1\s*\/\s*3/);
+        } else {
+          assert.match(report, /All free camos complete/);
+          assert.equal(await page.locator('#mastery .bar').count(), 0);
+        }
+        assert.deepEqual(errors, []);
+        console.log(stage, 'Gold milestone passed');
+        return;
+      }
+      assert.equal(await page.locator('.sharedCamo').count(), 1);
+      assert.equal(await page.locator('.sharedCamo .equipCamo').count(), 6);
+      assert.match(report, /SMG mastered/);
+      assert.match(report, /Woodland for AR/);
+      assert.doesNotMatch(report, /all free camos complete/i);
+      const gold = page.locator('.camoReward .equipCamo');
+      const nebula = page.locator('.sharedCamo .equipCamo').first();
+      await click(gold);
+      assert.ok(await gold.isDisabled());
+      assert.ok(await nebula.isEnabled());
+      await click(nebula);
+      assert.ok(await gold.isEnabled());
+      assert.ok(await nebula.isDisabled());
+      const checkSave = async () => {
+        const { camo, news } = await page.evaluate(() => __spud.prog);
+        assert.deepEqual(camo, ['nebula', 'gold', 'factory', 'factory', 'factory', 'factory']);
+        assert.ok(news.includes('c1nebula') && !news.includes('c0nebula'));
+      };
+      await checkSave();
+      await click(page.locator('#againBtn'));
+      assert.equal(await page.evaluate(() => __spud.state), 'playing');
+      await checkSave();
+      await page.reload({ timeout: 120000 });
+      await checkSave();
+      await loadout(true);
+      assert.deepEqual(errors, []);
+      console.log('Third Gold, Nebula choice, next goal, replay and reload passed');
+      return;
+    }
     assert.deepEqual(await page.evaluate(() => finishRound()), ['over', 20, 20]);
     assert.match(await equip.textContent(), /Woodland/);
     assert.equal(await page.locator('#overTbl .me td').nth(2).innerText(),
@@ -85,6 +181,7 @@ async function main() {
       assert.ok(fits, `Results layout at ${width}x${height}`);
       if (process.env.CAPTURE_DIR) await page.locator('#over .card').screenshot({ path: `${process.env.CAPTURE_DIR}/reward-${width}.png` });
     }
+    if (touch) await page.setViewportSize({ width: 360, height: 740 });
     if (interrupt) await page.evaluate(() => {
       window.write = Storage.prototype.setItem;
       Storage.prototype.setItem = function (key, value) {
@@ -110,11 +207,13 @@ async function main() {
       });
       await page.waitForFunction(() => __spud.prog.xp === 90000, null, { polling: 100 });
       assert.equal(reads, 2, 'read a fresh account after replay');
+      assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['urban', 51]);
       await page.evaluate(() => document.querySelector('#acctOutBtn').click());
       assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['woodland', 40]);
     }
     await page.reload({ timeout: 120000 });
     assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0], __spud.prog.matches]), ['woodland', 40, 2]);
+    await loadout(false);
     if (interrupt) {
       // A direct invite starts in the lobby, bypassing the main menu.
       await page.evaluate(() => sessionStorage.removeItem('started'));
@@ -122,6 +221,7 @@ async function main() {
       await page.goto('http://localhost:28776/#room=masterycheck', { timeout: 120000 });
       await page.waitForFunction(() => __spud.state === 'lobby' && __spud.prog.xp === 90000, null, { polling: 100 });
       assert.equal(reads, 3);
+      assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['urban', 51]);
     }
     assert.deepEqual(errors, []);
     console.log(interrupt ? 'Interrupted login and guest write recovered' : 'Guest mastery passed — two matches, equip, replay, three layouts and reload');
