@@ -21,6 +21,7 @@ export const Z = { missing: new Map(), wave: 0, toSpawn: 0, nextSpawn: 0, breakU
 const ZOMBIE_W = WNAMES.indexOf('Zombie');
 const ZOMBIE_LOOKS = ['woodland', 'urban', 'desert', 'olive', 'night'];
 export function hostPeer() {
+  if (net.wave?.match === net.m) return net.wave.id;
   let lowest = net.myPeer, leader = net.host === net.myPeer, legacy = false;
   for (const r of net.remotes.values()) {
     if (r.m !== net.m) continue;
@@ -31,7 +32,12 @@ export function hostPeer() {
   return leader && !legacy ? net.host : lowest;
 }
 export const zHost = () => mode !== 'online' || (net.status === 'ready' && hostPeer() === net.myPeer);
-const humans = () => [player, ...[...net.remotes.values()].filter(r => r.m === net.m && !r.lobby)];
+// Ignore a suspended tab for targeting and team elimination. A fresh
+// presence brings the player back while the match is still running.
+function humans() {
+  const cutoff = performance.now() - 5000;
+  return [player, ...[...net.remotes.values()].filter(r => r.m === net.m && !r.lobby && r.waveSeen >= cutoff)];
+}
 export const zLeft = () => (zHost() ? Z.toSpawn + Z.list.length : Z.left);
 export function nearestZombie(pos) { let best = null, bd = Infinity; for (const z of Z.list) { const d = z.pos.distanceTo(pos); if (d < bd) { bd = d; best = z; } } return best; }
 function addZombie(id, x, z, remote) {

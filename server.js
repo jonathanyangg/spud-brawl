@@ -8,6 +8,7 @@ import { join, extname, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { handleApi } from './api.js';
+import { updateRunner } from './wavelead.js';
 import { filterPresence } from './hitcheck.js';
 
 const PORT = process.env.PORT || 3000;
@@ -156,6 +157,7 @@ wss.on('connection', (ws, req) => {
       } else if (typeof o.k === 'string' && o.k !== id && peers.has(o.k)) {
         const list = [...peers], i = list.findIndex(([k]) => k === o.k), [lead] = list.splice(i, 1);
         peers.clear(); for (const [k, v] of [lead, ...list]) peers.set(k, v);
+        room.wave = null;
         const msg = JSON.stringify({ t: 'host', k: o.k });
         for (const peer of peers.values()) if (peer.readyState === 1) peer.send(msg);
       }
@@ -163,6 +165,10 @@ wss.on('connection', (ws, req) => {
     }
     // throw out hit reports no real game could make (see hitcheck.js); the rest of the presence goes through as sent
     const out = filterPresence(o, raw, ws, k => (k === id ? null : peers.get(k)?.pres), peers.values().next().value, now, room.game);
+    if (room.game === 'zombies' && o.v === 1 && Array.isArray(o.p)) {
+      ws.waveFrame = now;
+      updateRunner(room, now);
+    }
     ws.last = out;
     const msg = relay(id, out, ws.team);
     for (const [k, peer] of peers) if (k !== id && peer.readyState === 1) peer.send(msg);
@@ -173,15 +179,21 @@ wss.on('connection', (ws, req) => {
     peers.delete(id);
     if (!(room.locked && room.inMatch.has(id))) room.keys.delete(id); // a player from a locked match keeps their key to come back
     if (!peers.size) { rooms.delete(code); return; }
+    if (wasHost) room.wave = null;
+    else if (room.wave?.id === id) {
+      room.nextWaveCheck = 0;
+      updateRunner(room, Date.now());
+    }
     const bye = JSON.stringify({ t: 'bye', k: id }), host = JSON.stringify({ t: 'host', k: peers.keys().next().value });
     for (const peer of peers.values()) if (peer.readyState === 1) { peer.send(bye); if (wasHost) peer.send(host); }
   });
 });
 
 // what a player is told about the room: its map, game, settings, their seat, and who leads
-const roomMsg = (room, ws) => JSON.stringify({ t: 'room', map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
+const roomMsg = (room, ws) => JSON.stringify({ t: 'room', wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
 // the leader's changes, checked like a new room's
 function setRoom(room, o) {
+  room.wave = null;
   const c = room.cfg, has = k => o[k] !== undefined && o[k] !== null;
   if (MAPS.includes(o.map)) room.map = o.map;
   if (GAMES.includes(o.game)) room.game = o.game;

@@ -60,6 +60,7 @@ export function netSend(force) {
     vh: p.vehicle && p.alive ? vehicleState(p.vehicle) : undefined, rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
     kn: p.knock && p.alive ? Math.max(1, Math.ceil(p.knock.hp)) : undefined, rv: p.rev && p.alive ? [idOf(p.rev.who), r2(revProg(p))] : undefined,
     hl: p.useT && p.alive ? [HEAL_KEYS.indexOf(p.useT.type), r2(clamp((now - p.useT.start) / (p.useT.end - p.useT.start), 0, 1))] : undefined,
+    wh: game === 'zombies' ? 1 : undefined,
     zr: game === 'zombies' ? 1 : undefined,
     z: game === 'zombies' && zHost() ? zombieState() : undefined, iv: oneLife() && p.alive ? invState(p) : undefined,
     gh: perk(p, 'ghost') ? 1 : undefined, dom: botHost() && game === 'dom' ? domState() : undefined });
@@ -77,7 +78,8 @@ export function startOnline(code) {
   net.room = joinRoom(code, net.myPeer, net.key, opts, {
     onPeer: applyRemote,
     onHost: setHost,
-    onRoom: ({ map, game: g, cfg: c, team, host, pub }) => {
+    onWave: wave => { net.wave = wave; },
+    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub }) => {
       net.map = map; net.pub = pub !== false;
       const changed = GAMES[g] && g !== 'aim' && g !== game;
       if (changed) { setGame(g); resetZombies(); player.kills = player.deaths = 0; toast('This room plays <em></em>', GAMES[g], false); }
@@ -85,7 +87,7 @@ export function startOnline(code) {
       player.team = teamsOn() ? (team === 1 ? 1 : 0) : squadsOn() ? clamp(team | 0, 0, 11) : undefined;
       if (squadsOn()) toast('You are in squad <em></em>', String((player.team | 0) + 1), false);
       player.color = teamsOn() ? TEAM_COLORS[player.team] : myHat;
-      setHost(host);
+      setHost(host); net.wave = wave;
       if (map !== currentMap) setMap(map);
       if (changed || map !== currentMap || net.map !== settings.map) { resetBR(); respawn(player); refreshVM(); }
       scoresChanged(); updateScoreTop(); netSend(true);
@@ -113,7 +115,7 @@ export function leaveRoom() {
   net.room = null; net.status = ''; net.map = null;
   for (const r of [...net.remotes.values()]) removeRemote(r);
   for (const b of [...net.bots.values()]) removeNetBot(b);
-  net.lastSeq.clear(); net.ev = []; net.cfg = null; net.host = null; net.tscore = null;
+  net.lastSeq.clear(); net.ev = []; net.cfg = null; net.host = null; net.wave = null; net.tscore = null;
   resetZombies();
 }
 function removeRemote(r) {
@@ -160,6 +162,7 @@ export function applyRemote(id, s, seat) {
   const tm = Number.isInteger(seat) && seat >= 0 ? seat : s.tm; // the server's seat when it sends one
   r.team = teamsOn() ? (tm === 0 || tm === 1 ? tm : undefined) : squadsOn() && Number.isInteger(tm) && tm >= 0 && tm < 12 ? tm : undefined;
   r.waveRecovery = s.zr === 1;
+  if (game === 'zombies') r.waveSeen = performance.now();
   if (id === net.host && !botHost() && r.m === net.m) {
     syncBots(s.bt); if (oneLife()) syncStorm(s.sto); if (game === 'dom') syncDom(s.dom);
     net.tscore = Array.isArray(s.tsc) ? [Math.max(0, s.tsc[0] | 0), Math.max(0, s.tsc[1] | 0)] : null;
@@ -284,6 +287,7 @@ export function checkWinOnline() {
 
 // the server says who runs the bots; if that's now me, I take over the ones I was drawing, as they were
 function setHost(id) {
+  net.wave = null;
   net.host = typeof id === 'string' ? id : null;
   if (net.host === net.myPeer && state === 'lobby') net.unlockDue = true; // took the lead in the lobby: unlock when the match is over
   if (!botHost() || !net.bots.size) return;

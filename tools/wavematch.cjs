@@ -1,5 +1,6 @@
 // Run from the repo root with Playwright and Chromium installed.
 // Pass --delay for 120 ms outgoing latency or --legacy for a pre-update sender.
+// Pass --suspend to hold the leader and then its successor open without sending frames.
 // Add --last-alive to disconnect the sole surviving teammate before defeat.
 // On a snapshot integration branch use --compact or --mixed to verify wire formats.
 // Uses only an isolated local relay. No accounts, public rooms or paid services.
@@ -11,6 +12,7 @@ const { chromium } = require('playwright');
 async function main() {
   const P = await import('../public/progress.js');
   const delay = process.argv.includes('--delay') ? 120 : 0;
+  const suspend = process.argv.includes('--suspend');
   const legacy = process.argv.includes('--legacy');
   const mixed = process.argv.includes('--mixed');
   const compact = mixed || process.argv.includes('--compact');
@@ -28,7 +30,7 @@ async function main() {
     browser = await chromium.launch();
     const errors = [];
     const clients = [];
-    for (const id of [0, 1]) {
+    for (const id of suspend ? [0, 1, 2] : [0, 1]) {
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       // Exercise an actual pre-handoff sender without rewriting the checkout.
       if (legacy && id === 0) {
@@ -63,7 +65,7 @@ async function main() {
       await page.evaluate(async id => {
         const game = await import('/game.js'), sync = await import('/netsync.js');
         const { net, player, settings } = __spud;
-        net.myPeer = id ? "wavesquad2" : "wavesquad1";
+        net.myPeer = 'wavesquad' + (id + 1);
         let clock = performance.now() + 500;
         window.qa = {
           net, player, sync, game, peer: () => net.remotes.values().next().value,
@@ -74,11 +76,12 @@ async function main() {
         __spud.startGame();
       }, id);
       await page.waitForFunction(() => qa.net.status === 'ready', null, { polling: 100 });
+      await page.evaluate(n => { window.expectedPeers = n; }, suspend ? 2 : 1);
       clients.push(page);
     }
     const both = fn => Promise.all(clients.map(fn));
     const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { polling: 100, timeout: 30000 });
-    await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1 && qa.net.map === 'depot'));
+    await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === window.expectedPeers && qa.net.map === 'depot'));
     await both(pg => pg.evaluate(() => {
       qa.net.ready = true;
       qa.sync.netSend(true);
@@ -101,6 +104,68 @@ async function main() {
     });
     if (compact) assert.deepEqual(await both(pg => pg.evaluate(() => !!window.binarySeen)), [true, !mixed]);
     const before = await counts(leader);
+    if (suspend) {
+      assert.equal(host, 0);
+      assert.equal(before[1] + before[2], 14);
+      const [, next, last] = clients;
+      await wait(last, count => __spud.Z.list.length === count, before[1]);
+      // Each tab keeps its WebSocket open. Stop only game frames, as when
+      // requestAnimationFrame is suspended in the background.
+      const run = pg => pg.evaluate(() => {
+        window.pulse = setInterval(() => qa.sync.netSend(true), 150);
+      });
+      const stop = pg => pg.evaluate(() => clearInterval(window.pulse));
+      const assertRunner = async index => {
+        const until = Date.now() + 9000;
+        let owners;
+        do {
+          owners = await both(pg => pg.evaluate(() => qa.game.zHost()));
+          if (owners.every((v, i) => v === (i === index))) break;
+          await new Promise(resolve => setTimeout(resolve, 200));
+        } while (Date.now() < until);
+        assert.deepEqual(owners, clients.map((_, i) => i === index), 'one active wave runner');
+        for (const pg of clients) assert.deepEqual(await pg.evaluate(() =>
+          [qa.net.host, qa.net.remotes.size, qa.net.status]), ['wavesquad1', 2, 'ready']);
+      };
+      await run(next); await run(last);
+      await assertRunner(1);
+      assert.deepEqual(await counts(next), before);
+      await next.evaluate(() => { qa.advance(35); qa.sync.netSend(true); });
+      const moved = await counts(next);
+      assert.ok(moved[2] < before[2]);
+      await wait(last, n => __spud.Z.toSpawn === n, moved[2]);
+      await stop(next);
+      await assertRunner(2);
+      assert.deepEqual(await counts(last), moved);
+      await last.evaluate(() => { qa.advance(35); qa.sync.netSend(true); });
+      const advanced = await counts(last);
+      assert.ok(advanced[2] < moved[2]);
+      await run(leader); await run(next);
+      await both(pg => wait(pg, n => __spud.Z.toSpawn === n, advanced[2]));
+      await assertRunner(2);
+      for (const pg of clients) assert.deepEqual(await counts(pg), advanced);
+      // The delegated runner, not the lobby owner, confirms a sniper hit.
+      await leader.evaluate(() => qa.sync.netEvent('h', 'z' + __spud.Z.list[0].zid, 75, 0, 2));
+      await wait(leader, () => qa.player.kills === 1);
+      await both(stop);
+      await leader.evaluate(() => __spud.kill(qa.player, qa.player));
+      await next.evaluate(() => __spud.kill(qa.player, qa.player));
+      await wait(last, () => [...qa.net.remotes.values()].every(r => r.dead));
+      await last.evaluate(() => {
+        __spud.kill(qa.player, qa.player);
+        qa.advance(45);
+      });
+      // Force a fresh election check before delivery of the final score.
+      await new Promise(resolve => setTimeout(resolve, 350));
+      await last.evaluate(() => { qa.sync.netSend(true); qa.sync.netSend(true); });
+      await both(pg => wait(pg, () => __spud.state === 'over'));
+      assert.deepEqual(await both(pg => pg.evaluate(() =>
+        [__spud.prog.wk[2], __spud.prog.xp, __spud.prog.matches])),
+        [[1, 300, 1], [0, 260, 1], [0, 260, 1]]);
+      assert.deepEqual(errors, []);
+      console.log('Three connected clients, two stalled runners, unchanged room leader and synchronized return', before, moved, advanced);
+      return;
+    }
     assert.equal(before[0], 1);
     assert.equal(before[1] + before[2], 11);
     assert.ok(before[2] > 0);
