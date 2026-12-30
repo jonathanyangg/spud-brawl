@@ -34,9 +34,15 @@ async function main() {
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       // Exercise an actual pre-handoff sender without rewriting the checkout.
       if (legacy && id === 0) {
-        for (const file of ['netsync.js', 'modes/zombies.js']) {
-          const body = execFileSync('git', ['show', '7f28ce2:public/' + file]);
-          await page.route('**/' + file, route => route.fulfill({ body, contentType: 'text/javascript' }));
+        // Keep the old module graph together. Current game.js expects new
+        // exports that the old network module alone cannot provide.
+        const files = execFileSync('git', ['ls-tree', '-r', '--name-only', '7f28ce2', 'public'],
+          { encoding: 'utf8' }).split('\n');
+        for (const file of files.filter(f => f.endsWith('.js'))) {
+          await page.route('**/' + file.slice('public/'.length), route => route.fulfill({
+            body: execFileSync('git', ['show', '7f28ce2:' + file], { maxBuffer: 8000000 }),
+            contentType: 'text/javascript'
+          }));
         }
       }
       page.on('pageerror', e => errors.push(e.message));
@@ -172,9 +178,13 @@ async function main() {
     await wait(partner, n => __spud.Z.list.length === n, before[1]);
     if (legacy) {
       assert.equal(host, 0);
+      await partner.evaluate(() => qa.sync.netEvent('h', 'z' + __spud.Z.list[0].zid, 75, 0, 2));
+      await wait(partner, () => qa.player.kills === 1);
+      assert.equal(await partner.evaluate(() => __spud.prog.wk[2]), 1);
+      const remaining = await counts(partner);
       await leader.close();
       await wait(partner, () => qa.net.host === qa.net.myPeer);
-      assert.deepEqual(await counts(partner), before);
+      assert.deepEqual(await counts(partner), remaining);
       await partner.evaluate(() => qa.advance(35));
       assert.ok((await counts(partner))[2] < before[2]);
       assert.deepEqual(errors, []);
@@ -198,7 +208,16 @@ async function main() {
     // A sniper hit from the rejoining client travels through the relay.
     await leader.evaluate(() => qa.sync.netEvent('h', 'z' + __spud.Z.list[0].zid, 75, 0, 2));
     await wait(leader, () => qa.player.kills === 1);
-    await partner.evaluate(() => { qa.sync.netSend(true); qa.sync.netSend(true); });
+    const original = await leader.evaluate(() => [qa.player.kills, __spud.prog.xp, __spud.prog.wk[2]]);
+    const repeated = await partner.evaluate(() => {
+      const credit = qa.net.ev.findLast(e => e[1] === 'zx');
+      qa.sync.netSend(true);
+      qa.sync.netEvent(...credit.slice(1)); // same zombie, fresh envelope
+      return qa.net.seq;
+    });
+    await wait(leader, seq => qa.net.lastSeq.get(qa.peer().peer) >= seq, repeated);
+    assert.deepEqual(await leader.evaluate(() => [qa.player.kills, __spud.prog.xp, __spud.prog.wk[2]]),
+      original, 'one kill and XP award per zombie after takeover');
     await leader.evaluate(() => __spud.kill(qa.player, qa.player));
     await wait(partner, () => qa.peer().dead);
     assert.deepEqual(await leader.evaluate(() => [__spud.prog.xp, __spud.prog.wk[2], qa.player.alive]), [40, 1, false]);
@@ -273,6 +292,7 @@ async function main() {
     }));
     assert.deepEqual(results[host], [360, 1, 1, 360]);
     assert.deepEqual(results[1 - host], [1420, 10, 1, 1420]);
+    await partner.getByRole('button', { name: 'Equip Woodland on Sniper' }).evaluate(b => b.click());
     const final = await both(pg => pg.evaluate(() => __spud.prog));
     for (const i of [0, 1]) {
       // Feed the actual match snapshots to the production cloud budget.
@@ -283,6 +303,7 @@ async function main() {
       assert.equal(end.save.wk[2], final[i].wk[2]);
       assert.equal(end.save.matches, 1);
       assert.equal(P.camoUnlocked(end.save, 2, 'woodland'), i !== host);
+      assert.equal(end.save.camo[2], i === host ? 'factory' : 'woodland');
       assert.deepEqual(P.capGain(final[i], end.save, end.at, 1001000, []).save, end.save);
     }
     console.log('Overrun after revive, XP, sniper kills, matches and persisted XP', results);
@@ -300,6 +321,11 @@ async function main() {
       assert.deepEqual(await pg.evaluate(() => [qa.player.kills, __spud.Z.list[0].zid, __spud.prog.matches,
         qa.net.ev.some(e => e[1] === 'zx' || e[1] === 'h')]), [0, 1, 1, false]);
     }
+    // Zombie #1 can pay again after the match changes, even on the same device.
+    const prior = await teammate.evaluate(() => __spud.prog.wk[2]);
+    await teammate.evaluate(() => qa.sync.netEvent('h', 'z1', 75, 0, 2));
+    await wait(teammate, () => qa.player.kills === 1);
+    assert.equal(await teammate.evaluate(() => __spud.prog.wk[2]), prior + 1);
     // Measure the extra handoff fields at the 20-enemy cap using the
     // real serializer. Leave production match rules and limits untouched.
     const bytes = await survivor.evaluate(() => {
@@ -328,6 +354,17 @@ async function main() {
       });
       assert.deepEqual(grace, [true, 'over', 2]);
       console.log('Last teammate reconnect and permanent departure ok');
+    } else {
+      const stats = pg => pg.evaluate(() => {
+        const { xp, wk, wh, camo, matches } = __spud.prog;
+        return [xp, wk, wh, camo, matches];
+      });
+      const replay = await both(stats);
+      await both(pg => pg.goto('http://localhost:' + port + '/', { timeout: 120000 }));
+      assert.deepEqual(await both(stats), replay);
+      assert.equal((await stats(partner))[3][2], 'woodland');
+      assert.equal((await stats(leader))[3][2], 'factory');
+      console.log('Separate co-op loadouts and progress survived reload');
     }
     assert.deepEqual(errors, []);
     console.log('Wave recovery, save budget and clean rematch ok, outgoing delay', delay, 'ms');

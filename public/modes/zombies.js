@@ -57,15 +57,26 @@ function removeZombie(z, died, by) {
   Z.list.splice(Z.list.indexOf(z), 1); Z.byId.delete(z.zid);
   const i = ents.indexOf(z); if (i >= 0) ents.splice(i, 1);
 }
+// A runner can change mid-wave. A zombie ID survives the transfer, but
+// each runner has its own event sequence. Keep a bounded history per round
+// covering the active enemies and several 24-event retransmission rings.
+const credited = new Set();
+export function claimZombieKill(id) {
+  if (!Number.isSafeInteger(id) || id <= 0 || credited.has(id)) return false;
+  credited.add(id);
+  if (credited.size > 128) credited.delete(credited.values().next().value);
+  return true;
+}
 export function resetZombies() {
+  credited.clear();
   Z.missing.clear();
   for (const z of [...Z.list]) removeZombie(z, false);
   Object.assign(Z, { wave: 0, toSpawn: 0, nextSpawn: 0, breakUntil: 0, nextId: 1, over: false, overAt: 0, left: 0 });
 }
 export function zombieDied(z, src, wname, head) {
   removeZombie(z, true, src);
-  if (src === player) { player.kills++; sfx.kill(); if (state === 'playing') awardKill(wname, head); }
-  else if (src && src.remote && !src.zombie) netEvent('zx', src.peer, WNAMES.indexOf(wname), head ? 1 : 0);
+  if (src === player && claimZombieKill(z.zid)) { player.kills++; sfx.kill(); if (state === 'playing') awardKill(wname, head); }
+  else if (src && src.remote && !src.zombie) netEvent('zx', src.peer, WNAMES.indexOf(wname), head ? 1 : 0, z.zid);
   updateScoreTop();
 }
 // every client, when a new wave starts: the downed get back up

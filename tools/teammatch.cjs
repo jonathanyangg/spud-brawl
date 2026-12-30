@@ -1,3 +1,5 @@
+// --credit checks a remote camo unlock and staggered replay. Add --miss
+// to lose the first kill confirmation during a real socket reconnect.
 // Two clients by default, three for --late, --pair or --dom --succession. Use --jitter with
 // --late or --dom --stall to vary delivery delay without reordering frames.
 const assert = require('node:assert/strict');
@@ -14,7 +16,7 @@ async function main() {
     await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Local relay unavailable'); })]);
     browser = await chromium.launch();
     const errors = [], clients = [];
-    const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 });
+    const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 }).catch(e => { throw Error(fn.toString() + " " + e.message); });
     async function connect(peer) {
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
@@ -24,7 +26,15 @@ async function main() {
         window.WebSocket = class extends WebSocket {
           constructor(url) { super(url); window.dropRelay = () => this.close(); }
           set onmessage(fn) {
-            if (!jitter) { super.onmessage = fn; return; }
+            const receive = e => {
+              if (window.missDeath && JSON.parse(e.data).pr?.ev?.some(a => a[1] === 'x')) {
+                window.missDeath = false;
+                this.close();
+                return;
+              }
+              if (this.readyState === 1) fn(e);
+            };
+            if (!jitter) { super.onmessage = receive; return; }
             let i = 0, due = 0;
             super.onmessage = e => {
               const now = performance.now();
@@ -32,7 +42,7 @@ async function main() {
               setTimeout(() => {
                 if (this.readyState !== 1) return;
                 if (JSON.parse(e.data).rh === 1) window.refs = (window.refs || 0) + 1;
-                fn(e);
+                receive(e);
               }, Math.ceil(due - now));
             };
           }
@@ -72,6 +82,72 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (process.argv.includes('--credit')) {
+      assert.equal(mode, 'tdm');
+      const stats = pg => pg.evaluate(() => {
+        const { xp, wk, wh, camo, matches } = __spud.prog;
+        return [xp, wk[2], wh[2], camo[2], matches];
+      });
+      await host.evaluate(() => {
+        const p = __spud.prog;
+        p.xp = 40000; p.wk[2] = 149; p.wh[2] = 24;
+      });
+      const shoot = async () => {
+        await guest.evaluate(() => { qa.player.protectUntil = 0; qa.player.armor = 0; qa.send(); });
+        await host.evaluate(() => qa.sync.netEvent('h', qa.other().peer, 150, 1, 2));
+      };
+      if (process.argv.includes('--miss')) {
+        // Drop the shooter's socket immediately before the first death
+        // confirmation. The victim still has it in their event history.
+        await host.evaluate(() => { window.missDeath = true; });
+        await shoot();
+        await wait(guest, () => qa.net.remotes.size === 0);
+        await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
+        await guest.evaluate(() => qa.send());
+        await wait(host, () => qa.other().dead);
+        assert.equal(await host.evaluate(() => qa.player.kills), 1, 'missed confirmation recovered');
+      } else await shoot();
+      await wait(host, () => qa.player.kills === 1);
+      const earned = await stats(host);
+      assert.deepEqual(earned.slice(1), [150, 25, 'factory', 0]);
+      await guest.evaluate(() => { qa.send(); qa.send(); });
+      await reconnect(host, guest);
+      assert.deepEqual(await stats(host), earned, 'repeated snapshots and reconnect');
+      assert.deepEqual(await stats(guest), [0, 0, 0, 'factory', 0]);
+      // Arrange the last point, then send a real second hit via the relay.
+      await guest.evaluate(() => { qa.game.respawn(qa.player); qa.send(); });
+      await host.evaluate(() => { qa.player.kills = qa.game.scoreLimit() - 1; qa.send(); });
+      await wait(guest, () => qa.other().kills === qa.game.scoreLimit() - 1);
+      await shoot();
+      await both(pg => wait(pg, () => __spud.state === 'over'));
+      await host.getByRole('button', { name: 'Equip Crimson on Sniper' }).evaluate(b => b.click());
+      const final = await both(stats);
+      assert.deepEqual(final[0].slice(1), [151, 26, 'crimson', 1]);
+      assert.deepEqual(final[1].slice(1), [0, 0, 'factory', 1]);
+      const m = await host.evaluate(() => qa.net.m);
+      await host.evaluate(() => qa.game.playAgain());
+      // An old-round death arrives while only the shooter has restarted.
+      await guest.evaluate(() => qa.sync.netEvent('x', qa.other().peer, 2, 1));
+      const seq = await guest.evaluate(() => qa.net.seq);
+      await wait(host, n => qa.net.lastSeq.get('driver02') >= n, seq);
+      assert.deepEqual(await stats(host), final[0], 'stale death cannot enter replay');
+      await guest.evaluate(() => qa.game.playAgain());
+      await both(pg => wait(pg, n => qa.net.m === n && qa.other().m === n, m + 1));
+      for (const pg of clients) {
+        assert.deepEqual(await scores(pg), [0, 0]);
+        assert.equal(await pg.evaluate(() => qa.net.ev.some(e => ['x','bx','h'].includes(e[1]))), false);
+      }
+      await shoot();
+      await wait(host, () => qa.player.kills === 1);
+      const replay = await both(stats);
+      assert.deepEqual(replay[0].slice(1), [152, 27, 'crimson', 1]);
+      assert.deepEqual(replay[1], final[1]);
+      await both(pg => pg.goto('http://localhost:' + port + '/', { timeout: 120000 }));
+      assert.deepEqual(await both(stats), replay);
+      assert.deepEqual(errors, []);
+      console.log('Team sniper headshots, reconnect, camo equip, staggered replay and reload passed');
+      return;
+    }
     if (process.argv.includes('--pings')) {
       const ally = await connect('driver03');
       const match = await host.evaluate(() => qa.net.m);
