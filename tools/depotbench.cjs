@@ -30,14 +30,17 @@ async function main() {
       localStorage.spudbrawl = JSON.stringify({ quality, mode: 'bots', map: 'depot', game: 'ffa', bots: 11 });
       window.requestAnimationFrame = () => 0;
       let seed = 42;
+      window.resetSeed = () => { seed = 42; };
       Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     }, quality);
     await page.goto('http://localhost:28772/', { timeout: 120000 });
+    await page.waitForFunction(() => __spud.MODELS.pending === 0, null, { polling: 200, timeout: 90000 });
     await page.evaluate(async () => {
       const game = await import('/game.js'), { world } = await import('/kit.js');
       window.bench = { game, world };
       // The offline menu caps FFA at seven bots. Stress the 12-player roster explicitly.
       __spud.settings.bots = 11;
+      resetSeed();
       __spud.startGame();
       if (__spud.ents.length !== 12) throw Error('Expected 12 soldiers before warmup');
     });
@@ -47,7 +50,8 @@ async function main() {
       const { game } = bench;
       const gl = game.canvas.getContext('webgl2'), pixel = new Uint8Array(4);
       const samples = [], draws = [], triangles = [];
-      let time = performance.now();
+      resetSeed();
+      let time = 1e6; // Same floating-point steps regardless of page load time.
       __spud.camAt(7, 1.62, -3, 0, 1.65, -9);
       for (let i = cpu ? -120 : -8; i < count; i++) {
         const start = performance.now();
@@ -66,7 +70,7 @@ async function main() {
         renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : 'unknown',
         buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], soldiers: __spud.ents.length,
         state: __spud.state, medianMs: +percentile(samples, .5).toFixed(2), p95Ms: +percentile(samples, .95).toFixed(2),
-        ...(cpu ? { kills: __spud.ents.map(e => e.kills) } :
+        ...(cpu ? { kills: __spud.ents.map(e => e.kills), positions: __spud.ents.map(e => e.pos.toArray().map(n => +n.toFixed(2))) } :
           { medianCalls: percentile(draws, .5), medianTriangles: percentile(triangles, .5) }),
         glError: gl.getError()
       };

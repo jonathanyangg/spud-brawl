@@ -50,7 +50,18 @@ async function main() {
           b.min.add(shift); b.max.add(shift);
           samples.push({ ...samples[1], pos: b.min.clone(), vel: new kit.V3() });
         }
-        function run(full) {
+        if (map === 'island') {
+          for (const hz of [20, 30, 60, 120]) {
+            const e = { pos: new kit.V3(-4.4, 4.25, 4.2), vel: new kit.V3(), onGround: true, crouch: 0, slideK: 0 };
+            for (let i = 0; i < hz * 2; i++) {
+              e.vel.x = 3;
+              game.moveEntity(e, 1 / hz);
+            }
+            if (e.pos.x < 1.5 || Math.abs(e.pos.y - 8.5) > .001 || !e.onGround)
+              throw Error('Radio Hill stairs blocked at ' + hz + ' Hz at ' + e.pos.toArray());
+          }
+        }
+        function run(full, trace) {
           window.fullScan = full;
           const actors = samples.map(s => ({ ...s, pos: s.pos.clone(), vel: s.vel.clone() }));
           const start = performance.now();
@@ -58,14 +69,16 @@ async function main() {
             for (const e of actors) {
               game.moveEntity(e, [1/60, 1/30, .05, 1/120][frame]);
               e.stand = game.canStand(e);
+              if (trace) trace.push(JSON.stringify(e));
             }
           }
           return { actors, time: performance.now() - start };
         }
-        const baseline = run(true), indexed = run(false);
-        for (let i = 0; i < samples.length; i++) {
-          if (JSON.stringify(baseline.actors[i]) !== JSON.stringify(indexed.actors[i]))
-            throw Error(map + ' movement differs at sample ' + i);
+        const baseline = [], indexed = [];
+        run(true, baseline);
+        run(false, indexed);
+        for (let i = 0; i < baseline.length; i++) {
+          if (baseline[i] !== indexed[i]) throw Error(map + ' movement differs at step ' + i);
         }
         const times = [[], []];
         for (let round = 0; round < 5; round++) {
