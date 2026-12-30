@@ -116,6 +116,7 @@ wss.on('connection', (ws, req) => {
   if (old) { ws.team = old.team; old.terminate(); } // same player reconnecting: drop the stale socket, keep the seat
   else if (peers.size >= MAX_PLAYERS) { ws.send('{"t":"full"}'); ws.close(); return; }
   else ws.team = room.locked && room.seats.has(id) ? room.seats.get(id) : pickTeam(room);
+  ws.historyRefs = q.get('hist') === '1';
   peers.set(id, ws); room.keys.set(id, key);
   if (fitSquads(room)) reseat(room, ws); // the party outgrew its squads: they grow so it stays together
   ws.send(roomMsg(room, ws));
@@ -170,8 +171,24 @@ wss.on('connection', (ws, req) => {
       updateRunner(room, now);
     }
     ws.last = out;
-    const msg = relay(id, out, ws.team);
-    for (const [k, peer] of peers) if (k !== id && peer.readyState === 1) peer.send(msg);
+    // Compare only accepted updates. WebSockets are ordered, and ws.last
+    // remains complete even when all existing viewers receive a reference.
+    const repeat = repeatHistory(ws, o, room.game);
+    let full, short;
+    for (const [k, peer] of peers) if (k !== id && peer.readyState === 1) {
+      if (repeat && peer.historyRefs) {
+        if (!short) {
+          try {
+            const state = out === raw ? o : JSON.parse(out);
+            short = relay(id, JSON.stringify({ ...state, th: undefined }), ws.team, true);
+          } catch (e) {
+            if (!(e instanceof RangeError)) throw e;
+            short = relay(id, out, ws.team);
+          }
+        }
+        peer.send(short);
+      } else peer.send(full ??= relay(id, out, ws.team));
+    }
   });
   ws.on('close', () => {
     if (peers.get(id) !== ws) return; // replaced by a reconnect
@@ -237,8 +254,23 @@ function pickTeam(room, seated = [...room.peers.values()]) {
   if (room.cfg.side === 'together') return n[0] < room.cfg.ts ? 0 : n[1] < room.cfg.ts ? 1 : n[0] <= n[1] ? 0 : 1;
   return n[0] <= n[1] ? 0 : 1;
 }
+function repeatHistory(ws, state, game) {
+  const rows = state.th;
+  if (game !== 'tdm' || !Array.isArray(rows) || !rows.length || rows.length > 199 ||
+      !Number.isSafeInteger(state.m) || !rows.every(r => Array.isArray(r) && r.length === 3 &&
+        typeof r[0] === 'string' && Number.isSafeInteger(r[1]) && Number.isSafeInteger(r[2]))) {
+    ws.history = undefined;
+    return false;
+  }
+  const history = JSON.stringify(rows);
+  const same = ws.history === history && ws.historyMatch === state.m;
+  ws.history = history;
+  ws.historyMatch = state.m;
+  return same;
+}
+
 // tm: the seat the server gave them, so a squad never depends on what their own game says
-const relay = (k, raw, tm) => `{"t":"p","k":"${k}","tm":${Number.isInteger(tm) ? tm : -1},"pr":${raw}}`;
+const relay = (k, raw, tm, repeat = false) => `{"t":"p",${repeat ? '"rh":1,' : ''}"k":"${k}","tm":${Number.isInteger(tm) ? tm : -1},"pr":${raw}}`;
 
 // drop sockets that stopped answering (closed laptop, lost wifi)
 setInterval(() => {
