@@ -91,7 +91,14 @@ export function startOnline(code) {
       scoresChanged(); updateScoreTop(); netSend(true);
       updateNetStatus();
     },
-    onLeave: id => { for (const r of [...net.remotes.values()]) if (id === null || r.peer === id) removeRemote(r); updateNetStatus(); },
+    onLeave: id => {
+      for (const r of [...net.remotes.values()]) {
+        if (id !== null && r.peer !== id) continue;
+        if (game === 'zombies' && r.m === net.m && !r.lobby && !r.dead && !r.over) Z.missing.set(r.peer, 3);
+        removeRemote(r);
+      }
+      updateNetStatus();
+    },
     onStatus: s => {
       net.status = s; updateNetStatus();
       if (s === 'busy') { toMenu(); toast('That room has a match in progress. Try again when it ends.'); }

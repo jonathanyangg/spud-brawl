@@ -961,8 +961,21 @@ if (chromium) {
       // drag with the real mouse while running: letting go of a key mid-drag counts, and crouch slides with the inventory open
       const mid = async i => { const o = await q.locator(`#invGuns [data-s="${i}"]`).boundingBox(); return [o.x + o.width / 2, o.y + o.height / 2]; }, held = () => q.evaluate(() => Object.keys(__spud.keys).filter(k => __spud.keys[k]).join());
       const drag = async (from, to, during) => { await q.mouse.move(...from); await q.mouse.down(); await q.mouse.move(from[0] + 12, from[1]); await q.mouse.move(...to, { steps: 3 }); await during?.(); await q.mouse.up(); }, names = () => q.evaluate(() => __spud.player.guns.map(g => g.name));
-      await q.keyboard.down('KeyW'); await q.keyboard.down('ShiftLeft'); await q.keyboard.press(await q.evaluate(async () => (await import('/game.js')).binds.crouch));
-      const slid = await q.evaluate(() => { const p = __spud.player; p.sprint = true; p.onGround = true; p.slideReady = 0; __spud.step(1); return p.slide > 0; }); await q.keyboard.up('ShiftLeft');
+      await q.keyboard.down('KeyW'); await q.keyboard.down('ShiftLeft');
+      // Sample the first simulation tick after the real keydown. A render
+      // frame between Playwright calls can otherwise consume the crouch tap.
+      const crouch = await q.evaluate(async () => {
+        const code = (await import('/game.js')).binds.crouch;
+        document.addEventListener('keydown', e => {
+          if (e.code !== code) return;
+          const p = __spud.player;
+          p.sprint = true; p.onGround = true; p.slideReady = 0;
+          __spud.step(1); window.__slid = p.slide > 0;
+        }, { once: true });
+        return code;
+      });
+      await q.keyboard.press(crouch);
+      const slid = await q.evaluate(() => window.__slid); await q.keyboard.up('ShiftLeft');
       await drag(await mid(0), await mid(1), () => q.keyboard.up('KeyW')); const stuck = await held(), after = await names(); await drag(await mid(0), [640, 60]); const out = await names();
       r = { ...r, after, out, ...await q.evaluate(async () => { const s = __spud, p = s.player, G = await import('/game.js'), names = () => p.guns.map(g => g.name), still = p.guns[p.weapon].name, open = G.invOpen;
         G.closeInv(); for (let i = 0; i < 3; i++) { G.openInv(); G.closeInv(); } await new Promise(d => setTimeout(d, 600)); const state = s.state; G.respawn(p); const back = names(); s.startGame(); return { still, open, state, back, next: names(), hidden: document.getElementById('inv').hidden }; }) };

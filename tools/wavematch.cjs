@@ -1,5 +1,6 @@
 // Run from the repo root with Playwright and Chromium installed.
 // Pass --delay for 120 ms outgoing latency or --legacy for a pre-update sender.
+// Add --last-alive to disconnect the sole surviving teammate before defeat.
 // On a snapshot integration branch use --compact or --mixed to verify wire formats.
 // Uses only an isolated local relay. No accounts, public rooms or paid services.
 const assert = require('node:assert/strict');
@@ -178,13 +179,26 @@ async function main() {
     await both(pg => pg.evaluate(() => qa.sync.netSend(true)));
     const owners = await both(pg => pg.evaluate(() => qa.game.zHost()));
     assert.equal(owners.filter(Boolean).length, 1);
-    const survivor = clients[owners.indexOf(true)], teammate = clients[owners.indexOf(false)];
+    let survivor = clients[owners.indexOf(true)], teammate = clients[owners.indexOf(false)];
     for (const pg of clients) assert.deepEqual(await counts(pg), second);
     console.log('Reconnected to empty relay with one wave leader and', second[1] + second[2], 'remaining');
     await teammate.evaluate(() => __spud.kill(qa.player, qa.player));
     await wait(survivor, () => qa.peer().dead);
+    if (process.argv.includes('--last-alive')) {
+      // The only living teammate drops while the other player is down.
+      await survivor.evaluate(() => disconnectRelay());
+      await wait(teammate, () => qa.net.host === qa.net.myPeer && !qa.net.remotes.size);
+      await teammate.evaluate(() => qa.advance(10));
+      assert.equal(await teammate.evaluate(() => __spud.Z.over), false, 'a short disconnect is not an elimination');
+      await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
+      await wait(teammate, () => qa.peer().alive);
+      await teammate.evaluate(() => { qa.advance(1); qa.sync.netSend(true); });
+      await survivor.evaluate(() => __spud.kill(qa.player, qa.player));
+      await wait(teammate, () => qa.peer().dead);
+      [survivor, teammate] = [teammate, survivor];
+    }
     await survivor.evaluate(() => {
-      __spud.kill(qa.player, qa.player);
+      if (qa.player.alive) __spud.kill(qa.player, qa.player);
       qa.advance(45); qa.sync.netSend(true); qa.sync.netSend(true);
     });
     await both(pg => wait(pg, () => __spud.state === 'over'));
@@ -236,6 +250,20 @@ async function main() {
     assert.equal(bytes[0], 20);
     assert.ok(bytes[1] < 2048 && bytes[2] < 200);
     console.log('20 enemies, wave bytes and added bytes', bytes.slice(1));
+    if (process.argv.includes('--last-alive')) {
+      // A player who closes the tab permanently must not hang the match.
+      await survivor.evaluate(() => __spud.kill(qa.player, qa.player));
+      await teammate.close();
+      await wait(survivor, () => qa.net.remotes.size === 0);
+      const grace = await survivor.evaluate(() => {
+        qa.advance(40);
+        const waiting = !__spud.Z.over && __spud.state === 'playing';
+        qa.advance(70);
+        return [waiting, __spud.state, __spud.prog.matches];
+      });
+      assert.deepEqual(grace, [true, 'over', 2]);
+      console.log('Last teammate reconnect and permanent departure ok');
+    }
     assert.deepEqual(errors, []);
     console.log('Wave recovery, save budget and clean rematch ok, outgoing delay', delay, 'ms');
   } finally {

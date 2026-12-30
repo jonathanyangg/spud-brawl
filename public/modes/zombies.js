@@ -17,7 +17,7 @@ import {
 // ---------- zombies: co-op waves ----------
 // The room leader runs waves. Older clients elect by peer ID, so a mixed
 // match keeps that rule until everyone supports leader handoff.
-export const Z = { wave: 0, toSpawn: 0, nextSpawn: 0, breakUntil: 0, list: [], byId: new Map(), nextId: 1, over: false, overAt: 0, left: 0 };
+export const Z = { missing: new Map(), wave: 0, toSpawn: 0, nextSpawn: 0, breakUntil: 0, list: [], byId: new Map(), nextId: 1, over: false, overAt: 0, left: 0 };
 const ZOMBIE_W = WNAMES.indexOf('Zombie');
 const ZOMBIE_LOOKS = ['woodland', 'urban', 'desert', 'olive', 'night'];
 export function hostPeer() {
@@ -52,6 +52,7 @@ function removeZombie(z, died, by) {
   const i = ents.indexOf(z); if (i >= 0) ents.splice(i, 1);
 }
 export function resetZombies() {
+  Z.missing.clear();
   for (const z of [...Z.list]) removeZombie(z, false);
   Object.assign(Z, { wave: 0, toSpawn: 0, nextSpawn: 0, breakUntil: 0, nextId: 1, over: false, overAt: 0, left: 0 });
 }
@@ -78,6 +79,12 @@ export function updateZombies(dt) {
   if (game !== 'zombies') return;
   if (mode === 'online' && net.status !== 'ready') return;
   if (Z.over) { if (now >= Z.overAt && state === 'playing') endZombies(); return; }
+  // A dropped connection isn't a death. Allow time for the relay's
+  // reconnect attempts, but never revive players or wait indefinitely.
+  for (const [id, remaining] of Z.missing) {
+    if (net.remotes.has(id) || remaining <= dt) Z.missing.delete(id);
+    else Z.missing.set(id, remaining - dt);
+  }
   const host = zHost();
   for (const z of Z.list) {
     // Interpolation velocity can spike after a dropped packet. Never use it
@@ -97,7 +104,10 @@ export function updateZombies(dt) {
     return;
   }
   const hs = humans();
-  if (Z.wave > 0 && hs.every(h => (h === player ? !h.alive : h.dead))) { Z.over = true; Z.overAt = now + 2; return; } // everyone down
+  if (Z.wave > 0 && hs.every(h => (h === player ? !h.alive : h.dead))) {
+    if (!Z.missing.size) { Z.over = true; Z.overAt = now + 2; }
+    return;
+  }
   if (!Z.list.length && Z.toSpawn <= 0) {
     if (!Z.breakUntil) Z.breakUntil = now + (Z.wave ? 6 : 3);
     else if (now >= Z.breakUntil) {
