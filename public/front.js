@@ -4,6 +4,7 @@
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
+import { weaponGoal } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
 import { shop } from './account.js';
@@ -219,8 +220,26 @@ const CARD = ['acc', 'kick', 'dmg', 'range', 'rate', 'mag', 'reload', 'ads', 'mo
 const bars = (now, base, list = CARD) => `<div class="stats">${list.map(q => { const [n, k, f, t, inv] = S1[q], a = clamp(f(base[k]), 0.02, 1), b = clamp(f(now[k]), 0.02, 1), same = Math.abs(now[k] - base[k]) < 1e-6, up_ = inv ? now[k] < base[k] : now[k] > base[k], c = same ? '' : up_ ? 'up' : 'dn'; return `<span>${n}</span><div class="bar"><em class="${c}" style="left:${Math.min(a, b) * 100}%;width:${same ? 0 : Math.max(1, Math.abs(a - b) * 100)}%"></em><i style="width:${Math.min(a, b) * 100}%"></i></div><b class="${c}">${t(now[k])}</b>`; }).join('')}</div>`;
 const attOf = g => prog.att[g].filter(a => P.attachUnlocked(prog, a, g)), perksOn = g => (g === 5 ? [] : prog.perks);
 const pips = g => Array.from({ length: P.carryMax(prog, g) }, (_, i) => `<i class="dot ${i < attOf(g).length ? '' : 'no'}"></i>`).join(''), dots = g => (WEAPONS[g].noAtt ? '' : `<span class="dots">${pips(g)}</span>`); // one for each part it can carry
-// kills with it, and how far to its next camo
-function kills(g) { const next = P.CAMOS.find(([id, k]) => Number.isFinite(k) && !P.camoUnlocked(prog, g, id)), k = prog.wk[g]; return `<span class="lv">${k} kill${k === 1 ? '' : 's'}<u><i style="width:${next ? clamp(100 * k / next[1], 0, 100) : 100}%"></i></u></span>`; }
+// Use the same requirement as the match report. A full kill bar used to
+// imply that the camo was ready even when the player still needed headshots.
+function kills(g) {
+  const { goals, camo } = weaponGoal(prog, g);
+  const target = goals.find(([, count, total]) => count < total);
+  const k = prog.wk[g];
+  if (!target) return `<span class="lv">${k} kills · Mastered</span>`;
+  const [label, count, total] = target;
+  const short = label === 'Headshots' ? 'HS' : label === 'Gold weapons' ? 'Gold' : 'kills';
+  const hint = `${P.LOOKS[camo].name} · ${label} ${count} / ${total}`;
+  return `<span class="lv" title="${hint}">${count}/${total} ${short}<u><i style="width:${100 * count / total}%"></i></u></span>`;
+}
+function camoTarget(g) {
+  if (!P.weaponUnlocked(prog, g)) return '';
+  const { camo, goals } = weaponGoal(prog, g);
+  if (!goals.length) return '';
+  const remaining = goals.filter(([, n, total]) => n < total).map(([label, n, total]) =>
+    `${total - n} ${label.toLowerCase().replace(/s$/, total - n === 1 ? '' : 's')}`);
+  return `<p class="camoTarget"><b>${P.LOOKS[camo].name}</b> · ${remaining.join(' + ')} to go</p>`;
+}
 // the names of what's new for a gun, under its numbers
 const gotText = g => { const l = P.newsFor(prog, g).map(k => (k[0] === 'w' ? 'This gun' : P.newsName(prog, k))), n = l.length; return n ? `<p class="got"><b class="nu">New</b>${l.slice(0, 4).join(', ')}${n > 4 ? ` and ${n - 4} more` : ''}</p>` : ''; };
 V.guns = {
@@ -234,7 +253,7 @@ V.guns = {
       + foot([BACK, ['Enter', pk ? 'Carry this gun' : thr ? 'Carry this' : 'Select', 'Enter'], ['Drag', thr ? 'Turn it' : 'Turn the gun']], equal() || later() || (pk ? 'Bars compare with the gun you carry now' : thr ? 'You carry one kind of throwable' : 'Perks work on every gun you carry'));
   },
   first: 's_0',
-  show(g, base) { stage({ gun: g }); $('inf').innerHTML = `<h2>${WEAPONS[g].name}</h2><p>${KIND[g]}. ${ABOUT[g]}</p>${bars(nums(g, attOf(g), base ? [] : perksOn(g)), base || nums(g))}${gotText(g)}`; const n = $('gsNew'); if (n) n.innerHTML = count(P.newsFor(prog, g).filter(k => k[0] !== 'w')); },
+  show(g, base) { stage({ gun: g }); $('inf').innerHTML = `<h2>${WEAPONS[g].name}</h2><p>${KIND[g]}. ${ABOUT[g]}</p>${bars(nums(g, attOf(g), base ? [] : perksOn(g)), base || nums(g))}${camoTarget(g)}${gotText(g)}`; const n = $('gsNew'); if (n) n.innerHTML = count(P.newsFor(prog, g).filter(k => k[0] !== 'w')); },
   turn(id, d) { if (sub !== 'thr') return false; view.push(d); return true; },
   focus(id) {
     const k = id.slice(2), t = id[1] === '_' ? id[0] : '';
