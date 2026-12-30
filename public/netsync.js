@@ -17,7 +17,7 @@ import { botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } f
 import { addFeed, awardKill, scoresChanged, toast, updateScoreTop } from './hud.js';
 import { domState, noteKill, perk, remoteStreak, syncDom } from './modes/cod.js';
 import { remotePing } from './ping.js';
-import { releaseDriver, remoteVehicle, vehicleState } from './vehicles.js';
+import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } from './vehicles.js';
 
 // ---------- online play ----------
 // Every player streams a presence (position, aim, score, a ring of recent events) through the relay.
@@ -57,7 +57,9 @@ export function netSend(force) {
     cr: r2(p.crouch), sl: r2(p.slideK), tm: p.team, dr: p.drop ? DROP_ST.indexOf(p.drop.stage) : 0,
     bt: botHost() ? botState() : undefined, sto: botHost() && oneLife() ? stormState() : undefined, tsc: botHost() && teamsOn() ? teamScore() : undefined,
     sk: prog.uniform, cm: prog.camo[p.guns[p.weapon].id], lv: P.level(prog), su: quiet(p.guns[p.weapon]), lb: state === 'lobby' ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
-    vh: p.vehicle && p.alive ? vehicleState(p.vehicle) : undefined, rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
+    vh: p.vehicle && p.alive ? [...vehicleState(p.vehicle), p.vehicle.parkRev] : undefined,
+    vp: game === 'br' ? parkedState(net.myPeer, botHost()) : undefined,
+    rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
     kn: p.knock && p.alive ? Math.max(1, Math.ceil(p.knock.hp)) : undefined, rv: p.rev && p.alive ? [idOf(p.rev.who), r2(revProg(p))] : undefined,
     hl: p.useT && p.alive ? [HEAL_KEYS.indexOf(p.useT.type), r2(clamp((now - p.useT.start) / (p.useT.end - p.useT.start), 0, 1))] : undefined,
     wh: game === 'zombies' ? 1 : undefined,
@@ -176,6 +178,7 @@ export function applyRemote(id, s, seat) {
   // exit, death or disconnect. Ignore seat claims from previous matches.
   const driving = r.m === net.m && !r.dead && !r.lobby && !r.over;
   if (remoteVehicle(r, driving ? s.vh : null, net.myPeer)) toast(`<em></em> got to the wheel first`, r.name, false);
+  if (game === 'br' && r.m === net.m && !r.lobby && s.vp) syncParked(s.vp, id, id === net.host);
   const last = net.lastSeq.get(id) || 0; let max = last;
   for (const e of (Array.isArray(s.ev) ? s.ev : [])) {
     const sq = num(e && e[0]); if (!(sq > max)) continue;

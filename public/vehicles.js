@@ -2,7 +2,7 @@
 // Forward and back drive and reverse, left and right steer; the mouse still looks round, but you can't shoot, throw or
 // heal while you drive. A vehicle is a solid box in the world like any wall: it blocks people and shots (your head and
 // shoulders stick out over it) and it can't be damaged. Driving into someone shoves them aside.
-// Online, the driver's game moves it and streams [index, x, y, z, yaw, speed] as vh in their presence; everyone else
+// Online, the driver's game moves it and streams [index, x, y, z, yaw, speed, parkRev] as vh in their presence; everyone else
 // draws it there, and it stays where its last driver left it. If two players get in at once, the lower player id keeps it.
 // Every match starts with each vehicle back where the map put it.
 import * as THREE from 'three';
@@ -116,7 +116,7 @@ export function resetVehicles() {
   VEH.length = 0;
   for (const [x, z, yaw, kind] of VEHICLES) {
     const k = KINDS[kind] || KINDS.tractor, { g, wheels } = tractorMesh();
-    const v = { i: VEH.length, k, x, y: 0, z, yaw, speed: 0, vy: 0, driver: null, mesh: g, wheels, box: { min: new V3(), max: new V3(), dyn: true }, target: null };
+    const v = { i: VEH.length, k, x, y: 0, z, yaw, speed: 0, vy: 0, driver: null, parkRev: 0, parked: null, mesh: g, wheels, box: { min: new V3(), max: new V3(), dyn: true }, target: null };
     scene.add(g); boxes.push(v.box); place(v); VEH.push(v);
   }
 }
@@ -177,14 +177,17 @@ export function nearVehicle(p) {
   return best;
 }
 export function enterVehicle(p, v) {
-  v.driver = p; p.vehicle = v; v.speed = 0; v.target = null;
+  v.parked = null; v.driver = p; p.vehicle = v; v.speed = 0; v.target = null;
   p.useT = null; p.reloading = false; p.slide = 0; p.crouchOn = false;
   seatOf(v, p.pos); sfx.pick();
 }
 // out on whichever side has room: left, right, behind, in front, or else on top
-export function exitVehicle(p) {
+export function exitVehicle(p, lostSeat = false) {
   const v = p.vehicle; if (!v) return;
   v.driver = null; p.vehicle = null; v.speed = 0;
+  // The relay keeps only the most recent presence. A peer can miss every
+  // driving frame, so keep the final transform until someone drives again.
+  if (!lostSeat) v.parked = [...vehicleState(v).slice(0, 5), ++v.parkRev];
   p.crouch = 0; p.vel.set(0, 0, 0);
   const c = Math.cos(v.yaw), s = Math.sin(v.yaw), out = v.k.hw + R + 0.25, back = v.k.hl + R + 0.25;
   const free = (x, z) => Math.abs(x) < LIMIT - R && Math.abs(z) < LIMIT - R && !boxes.some(b => x + R > b.min.x && x - R < b.max.x && z + R > b.min.z && z - R < b.max.z && v.y + H > b.min.y && v.y + 0.3 < b.max.y);
@@ -233,7 +236,7 @@ export function remoteVehicle(r, vh, myPeer) {
   r.seated = false; r.vehicle = null;
   if (!v) return false;
   let bumped = false;
-  if (v.driver === player) { if (r.peer < myPeer) { exitVehicle(player); bumped = true; } else return false; }
+  if (v.driver === player) { if (r.peer < myPeer) { exitVehicle(player, true); bumped = true; } else return false; }
   else if (v.driver && v.driver !== r) {
     // Observers must resolve simultaneous claims the same way as drivers,
     // regardless of which presence arrived first.
@@ -241,9 +244,42 @@ export function remoteVehicle(r, vh, myPeer) {
     releaseDriver(v.driver);
   }
   const lim = LIMIT;
+  v.parked = null;
+  if (validRevision(vh[6])) v.parkRev = Math.max(v.parkRev, vh[6]);
   v.driver = r; r.vehicle = v; r.seated = true;
   v.target = { x: clamp(n(vh[1]), -lim, lim), y: clamp(n(vh[2]), 0, 60), z: clamp(n(vh[3]), -lim, lim), yaw: n(vh[4]) % (2 * Math.PI) };
   v.speed = clamp(n(vh[5]), -20, 20);
   return bumped;
 }
 export function releaseDriver(r) { for (const v of VEH) if (v.driver === r) { v.driver = null; v.speed = 0; } r.vehicle = null; r.seated = false; }
+
+// One record per map vehicle, reset with VEH each round. The last driver
+// and room host repeat it so a returning player can recover from either.
+// A newer parking revision wins. Resolve simultaneous parks by seat order.
+const validRevision = n => Number.isInteger(n) && n > 0 && n <= 0x7fffffff;
+export function parkedState(myPeer, host) {
+  let records;
+  for (const v of VEH) {
+    if (!v.parked || v.driver) continue;
+    v.parked[6] ??= myPeer;
+    if (host || v.parked[6] === myPeer) (records ??= []).push(v.parked);
+  }
+  return records;
+}
+export function syncParked(records, peer, host) {
+  if (!Array.isArray(records)) return;
+  for (const row of records.slice(0, VEH.length)) {
+    if (!Array.isArray(row) || row.length !== 7 || !Number.isInteger(row[0])) continue;
+    const [index, x, y, z, yaw, rev, owner] = row, v = VEH[index];
+    if (!v || v.driver || !validRevision(rev) || rev < v.parkRev) continue;
+    if (typeof owner !== 'string' || !/^[a-z0-9]{4,16}$/.test(owner) || (!host && owner !== peer)) continue;
+    if (rev === v.parkRev && (!v.parked || (v.parked[6] && v.parked[6] <= owner))) continue;
+    if (![x, y, z, yaw].every(Number.isFinite) || Math.abs(x) > LIMIT || Math.abs(z) > LIMIT || y < 0 || y > 60) continue;
+    // Never re-broadcast unsanitized coordinates or restore a seat.
+    v.parkRev = rev;
+    v.x = x; v.y = y; v.z = z; v.yaw = yaw % (2 * Math.PI);
+    v.speed = v.vy = 0; v.target = null;
+    v.parked = [index, x, y, z, v.yaw, rev, owner];
+    place(v);
+  }
+}

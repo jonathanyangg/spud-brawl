@@ -46,6 +46,7 @@ async function main() {
       return __spud.state === 'playing' && qa.other().alive;
     }));
     await both(pg => pg.evaluate(() => { qa.player.drop = null; qa.send(); }));
+    const spawnPose = await driver.evaluate(() => qa.cars.vehicleState(qa.car()));
     const route = await driver.evaluate(() => {
       const v = qa.car(), origin = [v.x, v.z];
       qa.cars.enterVehicle(qa.player, v);
@@ -75,8 +76,47 @@ async function main() {
     await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
     await wait(observer, seated);
     assert.deepEqual(await observed(), [route[1], true, true, true]);
-    await driver.evaluate(() => { qa.cars.exitVehicle(qa.player); qa.send(); });
+    // Disconnect the observer before the driver moves again. The relay
+    // retains only the final presence, which has no occupied seat.
+    await observer.evaluate(() => dropRelay());
+    await wait(driver, () => !qa.net.remotes.size);
+    const parked = await driver.evaluate(() => {
+      for (let i = 0; i < 10; i++) qa.cars.driveVehicle(qa.player, .05, 1, .25);
+      qa.cars.exitVehicle(qa.player); qa.send();
+      return qa.cars.vehicleState(qa.car());
+    });
+    assert.notDeepEqual(parked.slice(1, 5), route[1].slice(1, 5));
+    await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
     await wait(observer, () => !qa.car().driver && !qa.other().seated && !qa.other().vehicle);
+    assert.deepEqual(await observed(), [parked, false, false, true], 'parked pose and collision after an unseen exit');
+    // A change of driver produces a newer park. Delayed copies of the
+    // first park may not move an occupied vehicle or undo the second park.
+    const original = await driver.evaluate(() => qa.cars.parkedState(qa.net.myPeer, true));
+    assert.equal(original.length, 1);
+    const moved = await observer.evaluate(records => {
+      qa.cars.enterVehicle(qa.player, qa.car());
+      for (let i = 0; i < 18; i++) qa.cars.driveVehicle(qa.player, .05, -1, -.3);
+      const before = qa.cars.vehicleState(qa.car());
+      qa.cars.syncParked(records, qa.other().peer, true);
+      const after = qa.cars.vehicleState(qa.car());
+      qa.cars.exitVehicle(qa.player); qa.send();
+      return [before, after, qa.cars.vehicleState(qa.car())];
+    }, original);
+    assert.deepEqual(moved[0], moved[1]);
+    assert.notDeepEqual(moved[2], parked);
+    await wait(driver, () => qa.car().parkRev === 2);
+    const cached = await driver.evaluate(records => {
+      const { syncParked, vehicleState, parkedState } = qa.cars;
+      syncParked(records, qa.net.myPeer, true);
+      syncParked([[0, 1, 0, 1, 0, 3, 'fakeowner']], qa.other().peer, false);
+      syncParked([[0, 1, 0, 1, null, 3, qa.other().peer]], qa.other().peer, false);
+      return [vehicleState(qa.car()), parkedState(qa.net.myPeer, true), parkedState(qa.net.myPeer, false)];
+    }, original);
+    assert.deepEqual(cached[0], moved[2]);
+    assert.equal(cached[1].length, 1);
+    assert.equal(cached[1][0][6], 'driver02');
+    assert.equal(cached[2], undefined);
+    console.log('Missed parking recovered, meters moved', Math.hypot(parked[1] - route[1][1], parked[3] - route[1][3]).toFixed(2));
     await both(pg => pg.evaluate(() => { qa.cars.enterVehicle(qa.player, qa.car()); }));
     await both(pg => pg.evaluate(() => qa.send()));
     await wait(observer, seated);
@@ -107,8 +147,17 @@ async function main() {
       return results;
     });
     assert.deepEqual(checks, [true, true, true, true]);
+    // A rematch must not keep the previous parked transform, even if a
+    // packet carrying that parking state arrives after reset.
+    const rematch = await driver.evaluate(records => {
+      const previous = qa.net.m, id = qa.other().peer;
+      qa.game.beginMatch(previous + 1, false);
+      qa.sync.applyRemote(id, { v: 1, p: [0, 0, 0], m: previous, vp: records });
+      return [qa.cars.vehicleState(qa.car()), qa.car().parkRev, qa.car().parked];
+    }, cached[1]);
+    assert.deepEqual(rematch, [spawnPose, 0, null]);
     assert.deepEqual(errors, []);
-    console.log('Spud Island drive, collider, pause, reconnect, exit and simultaneous claims ok');
+    console.log('Spud Island drive, collider, pause, reconnect, parking, simultaneous claims and rematch ok');
   } finally { await browser?.close(); server.kill(); }
 }
 main().catch(e => { console.error(e.message.split('?')[0]); process.exitCode = 1; });
