@@ -1,6 +1,7 @@
 // --credit checks a remote camo unlock and staggered replay. Add --miss
 // to lose the first kill confirmation during a real socket reconnect.
 // Add --retry to interrupt recovery before admission and before the first peer.
+// --partial drops again after one of two other players has returned.
 // Two clients by default, three for --late, --pair or --dom --succession. Use --jitter with
 // --late or --dom --stall to vary delivery delay without reordering frames.
 const assert = require('node:assert/strict');
@@ -29,21 +30,29 @@ async function main() {
           set onmessage(fn) {
             const receive = e => {
               if (this.readyState !== 1) return;
-              if (window.breakAt?.[0] === JSON.parse(e.data).t) {
+              const msg = JSON.parse(e.data);
+              if (window.partialRetries > 0 && msg.k === 'driver02' && msg.t === 'p') {
+                window.returned.push([...qa.net.remotes.keys()]);
+                window.partialRetries--;
+                this.close();
+                return;
+              }
+              if (window.breakAt?.[0] === msg.t) {
                 window.breakAt.shift();
                 this.close();
                 return;
               }
-              if ((window.missDeath || window.missBot) && JSON.parse(e.data).pr?.ev?.some(a =>
+              if ((window.missDeath || window.missBot) && msg.pr?.ev?.some(a =>
                 a[1] === (window.missBot ? 'bx' : 'x') && a[0] > (window.missedSeq || 0))) {
-                window.missedSeq = JSON.parse(e.data).pr.ev.at(-1)[0];
+                window.missedSeq = msg.pr.ev.at(-1)[0];
+                if (window.partial) window.partialRetries = 2;
                 if (retry) window.breakAt = ['room', 'p'];
                 window.missBot = false;
                 window.missDeath = false;
                 this.close();
                 return;
               }
-              if (this.readyState === 1) fn(e);
+              fn(e);
             };
             if (!jitter) { super.onmessage = receive; return; }
             let i = 0, due = 0;
@@ -93,6 +102,64 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (process.argv.includes('--partial')) {
+      const shooter = await connect('driver03');
+      const m = await host.evaluate(() => qa.net.m);
+      await shooter.evaluate(m => { if (__spud.state === 'lobby') qa.game.beginMatch(m, false); }, m);
+      await both(pg => pg.evaluate(() => qa.send()));
+      await both(pg => wait(pg, () => qa.net.remotes.size === 2 && __spud.state === 'playing'));
+      const stats = () => shooter.evaluate(() => [qa.player.kills, __spud.prog.wk[2], __spud.prog.wh[2]]);
+      const start = await stats();
+      const checkScores = async () => {
+        await shooter.evaluate(() => qa.send());
+        for (const pg of [host, guest]) await wait(pg, () => qa.net.remotes.get('driver03')?.kills === 1);
+        await host.evaluate(() => qa.send());
+        await both(pg => wait(pg, () => qa.game.teamScore()[0] === 1));
+        for (const pg of clients) assert.deepEqual(await scores(pg), [1, 0]);
+      };
+      const shoot = async () => {
+        await guest.evaluate(() => {
+          if (!qa.player.alive) qa.game.respawn(qa.player);
+          qa.player.protectUntil = 0;
+          qa.player.armor = 0;
+          qa.send();
+        });
+        await wait(shooter, () => qa.net.remotes.get('driver02')?.alive);
+        await shooter.evaluate(() => {
+          window.partial = window.missDeath = true;
+          window.returned = [];
+          qa.sync.netEvent('h', 'driver02', 150, 1, 2);
+        });
+        await wait(shooter, () => window.returned.length === 2 && qa.net.remotes.size === 0);
+        assert.deepEqual(await shooter.evaluate(() => window.returned), [['driver01'], ['driver01']]);
+      };
+      const back = async () => {
+        await wait(shooter, () => qa.net.status === 'ready' && qa.net.remotes.get('driver02')?.dead);
+        await both(pg => wait(pg, () => qa.net.remotes.size === 2));
+      };
+      await shoot();
+      await back();
+      const earned = start.map(n => n + 1);
+      assert.deepEqual(await stats(), earned, 'recover the missing peer exactly once');
+      await checkScores();
+      await guest.evaluate(() => { qa.send(); qa.send(); });
+      await shooter.evaluate(() => dropRelay());
+      await wait(host, () => !qa.net.remotes.has('driver03'));
+      await back();
+      assert.deepEqual(await stats(), earned, 'repeated history cannot award a second kill');
+      await checkScores();
+      await shoot();
+      await shooter.evaluate(() => { qa.sync.leaveRoom(); qa.sync.startOnline('teamqa'); });
+      await back();
+      assert.deepEqual(await stats(), earned, 'voluntary leave discards interrupted credit');
+      await shoot();
+      await shooter.evaluate(() => qa.sync.setMatch(qa.net.m + 1));
+      await back();
+      assert.deepEqual(await stats(), earned, 'previous match cannot pay a new round');
+      assert.deepEqual(errors, []);
+      console.log('Partial recovery, duplicate history, voluntary leave and stale match passed');
+      return;
+    }
     if (process.argv.includes('--bot-credit')) {
       // The host runs the bot. Lose the lethal hit confirmation and let
       // the same bot respawn while the shooter is disconnected.

@@ -99,7 +99,7 @@ export function startOnline(code) {
       setHost(host, wave);
       const mapChanged = map !== currentMap;
       if (mapChanged) setMap(map);
-      if (changed || mapChanged) { resetBR(); respawn(player); refreshVM(); }
+      if (changed || mapChanged) { interrupted.clear(); resetBR(); respawn(player); refreshVM(); }
       scoresChanged(); updateScoreTop(); netSend(true);
       updateNetStatus();
     },
@@ -109,9 +109,10 @@ export function startOnline(code) {
       const runner = game === 'zombies' ? hostPeer() : simulationPeer();
       const wave = id === null && game === 'zombies' ?
         { game, runner, wave: Z.wave, targets: new Set(Z.byId.keys()) } : null;
-      // A retry can also fail between admission and the first peer. Keep
-      // the last populated snapshot until peers return or the round ends.
-      if (id === null && (net.remotes.size || state !== 'playing')) interrupted.clear();
+      // Catch-up is per peer. Another disconnect may arrive partway
+      // through the relay's snapshot. Keep peers we haven't seen yet.
+      if (state !== 'playing') interrupted.clear();
+      else if (id !== null) interrupted.delete(id);
       for (const r of [...net.remotes.values()]) {
         if (id !== null && r.peer !== id) continue;
         if (id === null && state === 'playing' && r.m === net.m && !r.lobby) {
@@ -124,6 +125,9 @@ export function startOnline(code) {
         if (game === 'zombies' && r.m === net.m && !r.lobby && !r.dead && !r.over) Z.missing.set(r.peer, 3);
         removeRemote(r);
       }
+      // A room holds twelve players including us. If the roster changed
+      // while offline, prefer recent snapshots over absent former players.
+      while (interrupted.size > 11) interrupted.delete(interrupted.keys().next().value);
       updateNetStatus();
     },
     onStatus: s => {

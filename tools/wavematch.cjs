@@ -3,6 +3,7 @@
 // Pass --suspend to hold the leader and then its successor open without sending frames.
 // Add --miss to drop a sniper confirmation. With --suspend this also changes runners.
 // Add --retry to lose the next admission and the following peer snapshot.
+// --partial tests a second dropout between the owner and the active runner.
 // Add --last-alive to disconnect the sole surviving teammate before defeat.
 // On a snapshot integration branch use --compact or --mixed to verify wire formats.
 // Uses only an isolated local relay. No accounts, public rooms or paid services.
@@ -14,7 +15,8 @@ const { chromium } = require('playwright');
 async function main() {
   const P = await import('../public/progress.js');
   const delay = process.argv.includes('--delay') ? 120 : 0;
-  const suspend = process.argv.includes('--suspend');
+  const partial = process.argv.includes('--partial');
+  const suspend = partial || process.argv.includes('--suspend');
   const legacy = process.argv.includes('--legacy');
   const mixed = process.argv.includes('--mixed');
   const compact = mixed || process.argv.includes('--compact');
@@ -62,18 +64,20 @@ async function main() {
             if (jsonOnly) address.searchParams.delete('snap');
             super(address);
             this.addEventListener('message', e => {
-              if (typeof e.data !== 'string') window.binarySeen = true;
-              else if (window.breakAt?.[0] === JSON.parse(e.data).t) {
+              if (typeof e.data !== 'string') { window.binarySeen = true; return; }
+              const msg = JSON.parse(e.data);
+              if (window.dropRunner && msg.t === 'p' && msg.k === 'wavesquad3') {
+                window.returned = [...qa.net.remotes.keys()];
+                window.dropRunner = false;
+              } else if (window.breakAt?.[0] === msg.t) {
                 window.breakAt.shift();
-                e.stopImmediatePropagation();
-                this.close();
-              }
-              else if (window.missWave && JSON.parse(e.data).pr?.ev?.some(a => a[1] === 'zx' && a[5] === window.missWave)) {
+              } else if (window.missWave && msg.pr?.ev?.some(a => a[1] === 'zx' && a[5] === window.missWave)) {
                 if (retry) window.breakAt = ['room', 'p'];
+                if (window.partial) window.dropRunner = true;
                 window.missWave = 0;
-                e.stopImmediatePropagation();
-                this.close();
-              }
+              } else return;
+              e.stopImmediatePropagation();
+              this.close();
             });
             window.disconnectRelay = () => this.close();
           }
@@ -164,6 +168,33 @@ async function main() {
       await both(pg => wait(pg, n => __spud.Z.toSpawn === n, advanced[2]));
       await assertRunner(2);
       for (const pg of clients) assert.deepEqual(await counts(pg), advanced);
+      if (partial) {
+        // The owner returns first. Lose the runner's confirmation twice,
+        // with the runner still active and the target already gone.
+        await next.evaluate(() => {
+          window.partial = true;
+          window.missWave = __spud.Z.list[0].zid;
+          qa.sync.netEvent('h', 'z' + window.missWave, 75, 0, 2);
+        });
+        await wait(next, () => window.returned && qa.net.remotes.size === 0);
+        assert.deepEqual(await next.evaluate(() => window.returned), ['wavesquad1']);
+        await wait(next, () => qa.net.remotes.size === 2 && !__spud.Z.byId.has(1));
+        await both(pg => wait(pg, () => qa.net.remotes.size === 2));
+        await assertRunner(2);
+        const stats = () => next.evaluate(() => [qa.player.kills, __spud.prog.wk[2], __spud.prog.xp]);
+        const earned = await stats();
+        assert.deepEqual(earned.slice(0, 2), [1, 1], 'preserve missed wave credit');
+        await next.evaluate(() => disconnectRelay());
+        await wait(leader, () => !qa.net.remotes.has('wavesquad2'));
+        await wait(next, () => qa.net.remotes.size === 2);
+        await both(pg => wait(pg, () => qa.net.remotes.size === 2));
+        await assertRunner(2);
+        assert.deepEqual(await stats(), earned, 'no repeat XP from the same wave');
+        await both(stop);
+        assert.deepEqual(errors, []);
+        console.log('Partial co-op reconnect passed with one owner, one runner and one sniper credit');
+        return;
+      }
       // Dropping the owner also moves simulation from last to next.
       if (miss) await leader.evaluate(() => { window.missWave = __spud.Z.list[0].zid; });
       await leader.evaluate(() => qa.sync.netEvent('h', 'z' + __spud.Z.list[0].zid, 75, 0, 2));
