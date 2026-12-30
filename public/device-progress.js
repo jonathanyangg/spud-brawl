@@ -6,8 +6,18 @@ export const GUEST_KEY = 'spudbrawl-progress';
 const pendingKey = id => 'spudbrawl-pending-' + id;
 
 export function readGuest() {
-  try { return P.loadProgress(localStorage.getItem(GUEST_KEY), []); }
+  let raw;
+  try { raw = localStorage.getItem(GUEST_KEY); }
   catch { return P.newProgress(); }
+  const guest = P.loadProgress(raw, []);
+  // Older builds cached account inventory in the shared slot. Retain earned
+  // progress without associating the device with an unverified identity.
+  try {
+    const legacy = JSON.parse(raw);
+    if (Array.isArray(legacy?.owned) && legacy.owned.length && localStorage.getItem(GUEST_KEY) === raw)
+      persist(guest, null);
+  } catch {} // A malformed or read-only save must not block guest play.
+  return guest;
 }
 
 export function persist(p, account) {

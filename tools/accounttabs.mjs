@@ -40,19 +40,32 @@ try {
       return route.fulfill({ path: new URL('../public' + path, import.meta.url).pathname });
     return route.abort();
   });
-  async function panel(key) {
+  async function panel(key, duringPost = false) {
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.name));
+    if (duringPost) await page.route('**/api/progress', async route => {
+      await page.evaluate(() => {
+        window.match = new Promise(resolve => { window.backToMenu = resolve; });
+      });
+      await route.fallback();
+    });
     await page.goto(root);
-    await page.evaluate(async ({ key, guest }) => {
+    await page.evaluate(async ({ key, guest, duringPost }) => {
       if (!localStorage.getItem('spudbrawl-progress')) localStorage.setItem('spudbrawl-progress', JSON.stringify(guest));
       if (key) history.replaceState(null, '', '#' + new URLSearchParams({ access_token: key, refresh_token: key, expires_in: 3600 }));
       document.querySelector('#front').hidden = document.querySelector('#profile').hidden = false;
       const { initAccount, progressSaved } = await import('/account.js');
       window.p = (await import('/device-progress.js')).readGuest();
       window.save = () => progressSaved(p);
-      await initAccount(p, { onProgress: save, name: () => 'Player' });
-    }, { key, guest });
+      window.loaded = initAccount(p, {
+        onProgress: save, name: () => 'Player',
+        waitForMenu() {
+          if (window.match) window.deferred = true;
+          return window.match;
+        }
+      });
+      if (!duringPost) await window.loaded;
+    }, { key, guest, duringPost });
     return page;
   }
   const a = await panel(first), b = await panel();
@@ -96,6 +109,33 @@ try {
   await buttons.first().evaluate(button => button.click());
   assert.equal(await f.evaluate(() => p.xp), 200);
   assert.match(await f.textContent('#acctMsg'), /storage/);
+  // A temporarily full tab must not overwrite a later save from another tab.
+  const g = await panel();
+  await g.evaluate(() => {
+    window.write = Storage.prototype.setItem;
+    Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+    p.xp = 700; p.wk[0] = 12; p.camo[0] = 'woodland'; save();
+  });
+  await e.evaluate(() => { p.xp = 900; p.wk[1] = 14; save(); });
+  const recovered = await g.evaluate(() => {
+    Storage.prototype.setItem = window.write;
+    dispatchEvent(new Event('pagehide'));
+    const current = JSON.parse(localStorage.getItem('spudbrawl-progress'));
+    const copy = JSON.parse(localStorage.getItem('spudbrawl-local-copies')).find(c => c.xp === 700);
+    return [current.xp, current.wk[1], copy?.wk[0], copy?.camo[0], copy?.owned];
+  });
+  assert.deepEqual(recovered, [900, 14, 12, 'woodland', []]);
+  // A sign-out from another tab cancels a login held after its guest upload.
+  const delayed = await panel(second, true);
+  await delayed.waitForFunction(() => window.deferred);
+  await a.evaluate(() => localStorage.removeItem('spudbrawl-auth'));
+  await delayed.waitForFunction(() => document.querySelector('#acctMsg').textContent.includes('another tab'));
+  await delayed.evaluate(async () => {
+    window.match = null;
+    window.backToMenu();
+    await window.loaded;
+  });
+  assert.deepEqual(await delayed.evaluate(() => [p.xp, document.querySelector('#acctIn').hidden]), [900, true]);
   assert.deepEqual(errors, []);
   console.log('Shared tabs, account recovery, backup widths and storage denial ok');
 } finally { await browser.close(); }

@@ -1,11 +1,13 @@
 // Guest journey through two score-limit matches using controlled eliminations.
-// No account, network players, preloaded progress or unlock overrides.
+// --interrupt delays a local mock account and fails guest writes during replay.
+// No external account, network players, preloaded guest progress or unlock overrides.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { chromium } = require('playwright');
 
 async function main() {
+  const interrupt = process.argv.includes('--interrupt');
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: '28776' } });
   let browser;
   try {
@@ -21,7 +23,29 @@ async function main() {
       localStorage.spudbrawl = JSON.stringify({ quality: 'low', game: 'ffa', map: 'depot' });
       window.requestAnimationFrame = () => 0;
     });
+    let release, requested, reads = 0;
+    const started = new Promise(resolve => { requested = resolve; });
+    if (interrupt) {
+      const gate = new Promise(resolve => { release = resolve; });
+      const { newProgress } = await import('../public/progress.js');
+      await page.route('**/api/config', route => route.fulfill({ json: { accounts: true } }));
+      await page.route('**/api/me', async route => {
+        const n = ++reads;
+        if (n === 1) { requested(); await gate; }
+        await route.fulfill({ json: { id: 'mock', email: 'demo@example.invalid', owned: [], coins: 0,
+          progress: { ...newProgress(), xp: n === 1 ? 80000 : 90000 } } });
+      });
+      await page.route('**/api/progress', route => route.abort());
+      await page.route('**/api/run', route => route.abort());
+      await page.addInitScript(() => {
+        if (sessionStorage.started) return;
+        sessionStorage.started = '1';
+        localStorage.setItem('spudbrawl-auth', JSON.stringify({ login: crypto.randomUUID(),
+          access_token: crypto.randomUUID(), refresh_token: crypto.randomUUID(), expires_at: Date.now() / 1000 + 3600 }));
+      });
+    }
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (interrupt) await Promise.race([started, page.waitForTimeout(30000).then(() => { throw Error('Missing profile request'); })]);
     await page.evaluate(async () => {
       const game = await import('/game.js');
       __spud.startGame();
@@ -36,6 +60,11 @@ async function main() {
         return [__spud.state, __spud.player.kills, __spud.prog.wk[0]];
       };
     });
+    if (interrupt) {
+      const response = page.waitForResponse('**/api/me');
+      release();
+      await (await response).finished();
+    }
     const equip = page.locator('#overUnlocks .equipCamo');
     const click = locator => locator.evaluate(button => button.click());
     assert.deepEqual(await page.evaluate(() => finishRound()), ['over', 20, 20]);
@@ -56,6 +85,13 @@ async function main() {
       assert.ok(fits, `Results layout at ${width}x${height}`);
       if (process.env.CAPTURE_DIR) await page.locator('#over .card').screenshot({ path: `${process.env.CAPTURE_DIR}/reward-${width}.png` });
     }
+    if (interrupt) await page.evaluate(() => {
+      window.write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key, value) {
+        if (key === 'spudbrawl-progress') throw new DOMException('Full', 'QuotaExceededError');
+        return window.write.call(this, key, value);
+      };
+    });
     await click(equip);
     assert.ok(await equip.isDisabled());
     assert.match(await equip.textContent(), /Equipped/);
@@ -64,10 +100,31 @@ async function main() {
     assert.deepEqual(await page.evaluate(() => finishRound()), ['over', 20, 40]);
     assert.match(await equip.textContent(), /Desert/);
     assert.match(await page.locator('#mastery').innerText(), /40\s*\/\s*50/);
+    if (interrupt) {
+      assert.equal(reads, 1);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).wk[0]), 20);
+      await page.evaluate(async () => {
+        Storage.prototype.setItem = window.write;
+        document.dispatchEvent(new Event('visibilitychange'));
+        (await import('/game.js')).toMenu();
+      });
+      await page.waitForFunction(() => __spud.prog.xp === 90000, null, { polling: 100 });
+      assert.equal(reads, 2, 'read a fresh account after replay');
+      await page.evaluate(() => document.querySelector('#acctOutBtn').click());
+      assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['woodland', 40]);
+    }
     await page.reload({ timeout: 120000 });
     assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0], __spud.prog.matches]), ['woodland', 40, 2]);
+    if (interrupt) {
+      // A direct invite starts in the lobby, bypassing the main menu.
+      await page.evaluate(() => sessionStorage.removeItem('started'));
+      await page.goto('http://localhost:28776/api/config');
+      await page.goto('http://localhost:28776/#room=masterycheck', { timeout: 120000 });
+      await page.waitForFunction(() => __spud.state === 'lobby' && __spud.prog.xp === 90000, null, { polling: 100 });
+      assert.equal(reads, 3);
+    }
     assert.deepEqual(errors, []);
-    console.log('Guest mastery passed — two matches, equip, replay, three layouts and reload');
+    console.log(interrupt ? 'Interrupted login and guest write recovered' : 'Guest mastery passed — two matches, equip, replay, three layouts and reload');
   } finally {
     await browser?.close();
     server.kill();

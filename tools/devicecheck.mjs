@@ -81,3 +81,28 @@ test('storage denial leaves the old guest save intact and allows a cloud read', 
   assert.deepEqual(readGuest(), P.newProgress());
   assert.equal(signInSave(readGuest(), a).accepted, a.progress);
 });
+
+test('a shared save keeps earned camos through migration and a failed rewrite', () => {
+  const old = profile().progress;
+  old.wk[1] = 25;
+  old.wh[1] = 3;
+  old.camo[1] = 'woodland';
+  old.matches = 2;
+  const raw = JSON.stringify(old);
+  storage.setItem(GUEST_KEY, raw);
+  const write = storage.setItem;
+  storage.setItem = () => { throw new Error('quota'); };
+  const guest = readGuest();
+  assert.equal(storage.getItem(GUEST_KEY), raw);
+  assert.deepEqual([guest.wk[1], guest.wh[1], guest.camo[1], guest.matches], [25, 3, 'woodland', 2]);
+  storage.setItem = write;
+  assert.deepEqual(readGuest(), guest);
+  assert.deepEqual(JSON.parse(storage.getItem(GUEST_KEY)), guest);
+  assert.deepEqual(guest.owned, []);
+  assert.equal(guest.camo[0], 'factory');
+  assert.equal(guest.uniform, 'olive');
+  let writes = 0;
+  storage.setItem = () => { writes++; };
+  assert.deepEqual(readGuest(), guest);
+  assert.equal(writes, 0);
+});

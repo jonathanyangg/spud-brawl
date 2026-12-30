@@ -1667,9 +1667,20 @@ export function resetBR() {
 }
 
 // ---------- state ----------
+// Keep the same progress and loadout through a match, results and replay.
+let menuWait, resolveMenu;
+function waitForMenu() {
+  // Invite links open directly in the lobby, before account startup.
+  if (state === 'menu' || state === 'lobby') return null;
+  return menuWait ??= new Promise(resolve => { resolveMenu = resolve; });
+}
 export function setState(s) {
   if (s !== 'playing') { wind(0); blimpSound(null); }
   state = s;
+  if ((s === 'menu' || s === 'lobby') && menuWait) {
+    resolveMenu();
+    menuWait = resolveMenu = null;
+  }
   setMusic(s === 'menu' || s === 'lobby' ? 'menu' : null); // the soundtrack is for the menu (and lobby) only: matches are quiet
   frontState(s); // the menu and lobby screens (front.js); anything opened over the pause menu closes
   if (s !== 'playing') clearBanners();
@@ -1965,5 +1976,5 @@ setupBots(5, 'normal');
 setState('menu');
 applyInvite();
 // accounts are off unless the server is configured; then the menu grows a sign-in panel
-initAccount(prog, { onProgress: loadoutChanged, changed: profileChanged, name: () => cleanName($('nameIn').value) || settings.name });
+initAccount(prog, { waitForMenu, onProgress: loadoutChanged, changed: profileChanged, name: () => cleanName($('nameIn').value) || settings.name });
 requestAnimationFrame(frame);

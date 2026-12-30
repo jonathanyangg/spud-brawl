@@ -1,7 +1,7 @@
 // Accounts on the client: email magic-link sign-in (Supabase Auth over fetch), coin balance, the free daily spin,
 // coin packs (Stripe Checkout) and cloud save. All of it stays hidden unless GET /api/config says accounts are on.
 // The client only asks: the server decides rewards, prices and balances (api.js).
-import { readGuest, persist, acknowledge, signInSave } from './device-progress.js';
+import { GUEST_KEY, readGuest, persist, acknowledge, signInSave } from './device-progress.js';
 import * as P from './progress.js';
 import { SPIN, SPIN_TOTAL, spinLabel } from './economy.js';
 import { BOARDS } from './boards.js';
@@ -109,8 +109,8 @@ function signedOut(msg, otherTab = false) {
   else saveSession(null);
   const restore = !!me;
   me = null;
+  retryGuest();
   if (restore) install(guestFallback || readGuest());
-  guestFallback = null;
   if (had) { render(); if (msg) say(msg); }
 }
 
@@ -144,6 +144,7 @@ function renderCopies() {
         try { preserveLocal(prog); }
         catch { say('Could not back up your current save. Free some browser storage first.'); return; }
         if (!persist(copy, null)) { say('Could not load this save. Free some browser storage first.'); return; }
+        guestFallback = null;
         install(localCopy(copy)); render();
         say('Local save loaded. Your previous save is available here too.');
       };
@@ -154,11 +155,22 @@ function renderCopies() {
 }
 async function loadMe() {
   const epoch = accountEpoch;
+  // A login response can arrive after the player has started a guest run.
+  // Fetch a fresh profile after returning to the menu, even after a POST.
+  const resume = async wait => {
+    await wait;
+    if (session && epoch === accountEpoch) return loadMe();
+  };
+  const before = hooks.waitForMenu?.();
+  if (before) return resume(before);
+  retryGuest();
   const profile = await api('/api/me');
   if (!session || epoch !== accountEpoch) return;
   if (!profile.id) throw new Error('Reload to update account support.');
   for (let attempt = 0; ; attempt++) {
     if (epoch !== accountEpoch) return;
+    const waiting = hooks.waitForMenu?.();
+    if (waiting) return resume(waiting);
     const snapshot = JSON.stringify(prog);
     const { upload, accepted, guestImport } = signInSave(prog, profile);
     let r;
@@ -171,6 +183,8 @@ async function loadMe() {
       continue;
     }
     if (!session || epoch !== accountEpoch) return;
+    const playing = hooks.waitForMenu?.();
+    if (playing) return resume(playing);
     if (snapshot !== JSON.stringify(prog)) {
       if (attempt >= 2) throw new Error('Local progress changed. Reload after the match to sync.');
       continue;
@@ -185,12 +199,35 @@ async function loadMe() {
     return;
   }
 }
+// A temporary quota failure must not require another kill to trigger a save.
+let guestBase;
+function retryGuest() {
+  if (!guestFallback) return;
+  try {
+    const latest = localStorage.getItem(GUEST_KEY);
+    if (latest !== null && latest !== guestBase) {
+      // Another tab may have advanced in the meantime. Retain both runs.
+      preserveLocal(guestFallback);
+      guestFallback = null;
+    } else if (persist(guestFallback, null)) guestFallback = null;
+  } catch {} // Retain the in-memory copy until storage is available again.
+}
 // Keep the guest slot untouched while installing a profile or signing out.
 export function progressSaved(p) {
   if (installing) return;
+  if (!me && guestFallback) {
+    guestFallback = localCopy(p);
+    retryGuest();
+    return;
+  }
   const stored = persist(p, me);
-  if (!me) guestFallback = stored ? null : localCopy(p);
-  else if (!stored) say('Could not save locally. Keep this tab open until cloud sync finishes.');
+  if (!me) {
+    guestFallback = stored ? null : localCopy(p);
+    if (!stored) {
+      try { guestBase = localStorage.getItem(GUEST_KEY); }
+      catch { guestBase = undefined; }
+    }
+  } else if (!stored) say('Could not save locally. Keep this tab open until cloud sync finishes.');
   if (!me) return;
   clearTimeout(pushT); pushT = setTimeout(push, 4000);
 }
@@ -361,6 +398,8 @@ async function awaitCoins(before) {
 // onProgress: prog changed under the game (cloud save, owned looks); name: the current callsign
 export async function initAccount(p, h) {
   prog = p; hooks = h;
+  addEventListener('pagehide', retryGuest);
+  document.addEventListener('visibilitychange', retryGuest);
   try { const r = await fetch('/api/config'); cfg = r.ok ? await r.json() : null; } catch (e) { cfg = null; }
   if (!cfg?.accounts) {
     if (prog.owned.length) { P.setOwned(prog, []); hooks.onProgress(); } // no accounts on this server: no shop looks
@@ -401,7 +440,7 @@ export async function initAccount(p, h) {
   if (!session) { if (prog.owned.length) { P.setOwned(prog, []); hooks.onProgress(); } render(); return; }
   try {
     await loadMe();
-    if (paid === 'success') { say('Payment received. Adding your coins…'); awaitCoins(me.coins); }
+    if (me && paid === 'success') { say('Payment received. Adding your coins…'); awaitCoins(me.coins); }
     else if (paid === 'cancel') say('Checkout cancelled. You were not charged.');
   } catch (e) { if (session) say(`Could not load your account: ${e.message}`); render(); }
 }
