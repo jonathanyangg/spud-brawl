@@ -431,15 +431,30 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   assert.deepEqual(hitsFrom(tgt, 'hhost1'), [1], "the host's live bot still shoots while the host is down; a downed bot and the dead host don't");
   // no shooter position: no range check, so no hit
   const ZW = WNAMES.indexOf('Zombie');
-  shot.send(JSON.stringify({ v: 1, dd: 0, lb: 0, ev: [[50, 'h', 'targ3', 10, 0, AR, '']] })); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], 'a hit with no position is dropped');
-  shot.send(pres([0, 'x', 0], [[51, 'h', 'targ3', 10, 0, AR, '']])); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], 'and with a broken one');
-  shot.send(pres([0, 0, 0], [[52, 'h', 'targ3', 10, 0, AR, '']])); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [52], 'the same hit with a position goes through');
-  // zombie bites outside Zombies
-  shot.send(pres([0, 0, 0], [[53, 'h', 'targ3', 100, 0, ZW, '']])); await tick();
-  assert.deepEqual(hitsFrom(tgt, 'shoot2'), [], 'a "Zombie" hit in free-for-all is dropped');
+  // Check the actual forwarded frame, including when the server stripped
+  // every hit. A fixed sleep can leave us reading the previous empty ring.
+  async function positionHit(seq, p, damage = 10, weapon = AR) {
+    const frame = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        tgt.off('message', receive);
+        reject(new Error('Missing position test frame ' + seq));
+      }, 3000);
+      function receive(data) {
+        const m = JSON.parse(data);
+        if (m.t !== 'p' || m.k !== 'shoot2' || m.pr.testFrame !== seq) return;
+        clearTimeout(timer);
+        tgt.off('message', receive);
+        resolve(m.pr.ev.map(e => e[0]));
+      }
+      tgt.on('message', receive);
+    });
+    shot.send(pres(p, [[seq, 'h', 'targ3', damage, 0, weapon, '']], { testFrame: seq }));
+    return frame;
+  }
+  assert.deepEqual(await positionHit(50, undefined), [], 'a hit with no position is dropped');
+  assert.deepEqual(await positionHit(51, [0, 'x', 0]), [], 'and with a broken one');
+  assert.deepEqual(await positionHit(52, [0, 0, 0]), [52], 'the same hit with a position goes through');
+  assert.deepEqual(await positionHit(53, [0, 0, 0], 100, ZW), [], 'a Zombie hit in free-for-all is dropped');
   for (const s of [host, shot, tgt]) s.close();
   const zh = await open('zroom', 'zhost1', 'yard', 'zombies'), zv = await open('zroom', 'zvic2'); await tick();
   zv.send(pres([2, 0, 0], [])); await tick();
