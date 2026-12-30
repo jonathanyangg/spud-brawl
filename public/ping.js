@@ -84,14 +84,16 @@ export function remotePing(r, e) {
 // ---------- drawing ----------
 // on screen: a marker over each ping with who placed it and how far it is, and one over the supply drop
 const els = new Map();
-export function updatePings() {
+export function updatePings(width, height) {
   const layer = $('pings'), show = state === 'playing' && !MM.big;
   for (const [who, p] of pings) if (now - p.at > LIFE || now < p.at) pings.delete(who);
   const sd = show ? supplyStatus() : null, list = [...pings];
   if (sd) list.push(['supply', { x: sd.x, y: sd.y + (sd.landed ? 3 : 1), z: sd.z, supply: sd }]);
   for (const [who, el] of els) if (!list.some(([w]) => w === who)) { el.remove(); els.delete(who); }
   if (!show || !list.length) return;
-  const W = layer.clientWidth, H = layer.clientHeight, me = player.alive ? player : spec.who || player;
+  // The ping layer fills the viewport. Reuse the frame's CSS size so HUD
+  // writes don't force layout. Standalone refreshes can measure on demand.
+  const W = width ?? layer.clientWidth, H = height ?? layer.clientHeight, me = player.alive ? player : spec.who || player;
   for (const [who, p] of list) {
     let el = els.get(who);
     if (!el) { el = document.createElement('div'); el.className = 'ping' + (p.supply ? ' supply' : ''); el.innerHTML = '<i></i><b></b>'; layer.append(el); els.set(who, el); }
@@ -105,13 +107,16 @@ export function updatePings() {
     if (behind || m > 0.94) { const f = 0.94 / Math.max(m, 1e-6); sx *= f; sy *= f; }
     el.style.transform = `translate(${((sx + 1) / 2) * W}px, ${((1 - sy) / 2) * H}px)`;
     const dist = Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z));
+    let text;
     if (p.supply) {
       const es = Math.ceil(p.supply.eta), eta = `${Math.floor(es / 60)}:${String(es % 60).padStart(2, '0')}`;
-      el.querySelector('b').textContent = p.supply.landed ? `Supply drop · ${dist} m` : `Supply drop · lands in ${eta} · ${dist} m`;
-      continue;
+      text = p.supply.landed ? `Supply drop · ${dist} m` : `Supply drop · lands in ${eta} · ${dist} m`;
+    } else {
+      text = `${p.enemy ? 'Enemy' : p.name} · ${dist} m`;
+      el.style.opacity = clamp((LIFE - (now - p.at)) / 1.5, 0, 1);
     }
-    el.querySelector('b').textContent = `${p.enemy ? 'Enemy' : p.name} · ${dist} m`;
-    el.style.opacity = clamp((LIFE - (now - p.at)) / 1.5, 0, 1);
+    const label = el.querySelector('b');
+    if (label.textContent !== text) label.textContent = text;
   }
 }
 // on the map: a diamond for each ping (red for an enemy), and the cursor while the full map is open

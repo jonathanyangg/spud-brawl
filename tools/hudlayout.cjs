@@ -57,19 +57,31 @@ async function main() {
         const px = game.host.clientHeight / 2 / Math.tan(game.camera.fov * Math.PI / 360);
         const expected = (3 + game.currentSpread(game.player) * px).toFixed(1) + 'px';
         const gap = cross.style.getPropertyValue('--gap');
-        ping.pings.set('me', { x: 1, y: 2, z: 3, at: game.now, name: 'Test' });
-        ping.updatePings();
+        const point = game.camera.getWorldDirection(game.camera.position.clone()).multiplyScalar(10).add(game.camera.position);
+        ping.pings.set('me', { x: point.x, y: point.y, z: point.z, at: game.now, name: 'Test' });
+        game.tick(clockMs, false);
         const marker = layer.querySelector('.ping');
-        const visible = marker?.textContent.includes('Test') && marker.style.transform.includes('translate');
+        const label = marker.querySelector('b').firstChild;
+        const pos = new DOMMatrix(marker.style.transform);
+        if (Math.abs(pos.e - innerWidth / 2) > 1 || Math.abs(pos.f - innerHeight / 2) > 1)
+          throw Error('Ping is off center');
+        game.tick(clockMs, false);
+        if (label !== marker.querySelector('b').firstChild) throw Error('Rewrote unchanged label');
+        const visible = marker.textContent.includes('Test');
+        Object.assign(ping.pings.get('me'), { x: point.x + 25, enemy: true });
+        game.tick(clockMs, false);
+        if (!marker.textContent.startsWith('Enemy') || !marker.classList.contains('enemy'))
+          throw Error('Stale marker after replacement');
+        const active = reads;
         reads = 0;
         ping.pings.get('me').at -= 10;
         ping.updatePings();
-        return { measurements, empty, gap, expected, visible, cleared: !layer.querySelector('.ping'), expiryReads: reads };
+        return { measurements, active, empty, gap, expected, visible, cleared: !layer.querySelector('.ping'), expiryReads: reads };
       });
       assert.equal(result.measurements, 0);
       assert.equal(result.gap, result.expected);
       assert.ok(result.visible && result.cleared);
-      assert.equal(result.empty + result.expiryReads, 0);
+      assert.equal(result.empty + result.active + result.expiryReads, 0);
       console.log(width, height, result.gap, 'ping and expiry passed');
     }
     // Resize the host without a window resize, then simulate a visibility

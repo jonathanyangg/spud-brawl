@@ -72,6 +72,40 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (process.argv.includes('--pings')) {
+      const ally = await connect('driver03');
+      const match = await host.evaluate(() => qa.net.m);
+      await ally.evaluate(m => { if (__spud.state === 'lobby') qa.game.beginMatch(m, false); }, match);
+      await both(pg => pg.evaluate(() => qa.send()));
+      await both(pg => wait(pg, () => qa.net.remotes.size === 2 && __spud.state === 'playing'));
+      const teams = await both(pg => pg.evaluate(() => qa.player.team));
+      assert.equal(teams[0], teams[2]);
+      assert.notEqual(teams[0], teams[1]);
+      for (const enemy of [0, 1]) {
+        const seq = await host.evaluate(flag => {
+          qa.sync.netEvent('pg', 5, 2, -6, flag);
+          return qa.net.seq;
+        }, enemy);
+        // Wait for both recipients to process the same event before asserting
+        // that the opposing client filtered it.
+        for (const pg of [guest, ally]) {
+          await wait(pg, n => qa.net.lastSeq.get('driver01') >= n, seq);
+          const label = await pg.evaluate(() => {
+            qa.advance(1);
+            return document.querySelector('#pings .ping b')?.textContent || '';
+          });
+          if (pg === guest) assert.equal(label, '');
+          else assert.match(label, enemy ? /^Enemy · [0-9]+ m$/ : /^driver01 · [0-9]+ m$/);
+        }
+      }
+      assert.ok(await ally.evaluate(() => {
+        qa.advance(185);
+        return !document.querySelector('#pings .ping');
+      }));
+      assert.deepEqual(errors, []);
+      console.log(mode, 'teammate marker, enemy replacement, opposing filter and expiry passed');
+      return;
+    }
     if (process.argv.includes('--pair')) {
       const survivor = await connect('driver03');
       const m = await host.evaluate(() => qa.net.m);

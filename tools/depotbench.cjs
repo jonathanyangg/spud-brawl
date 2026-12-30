@@ -10,9 +10,12 @@ const assert = require('node:assert/strict');
 // --pace uses actual browser frames without a blocking readback. Add --headed
 // on a laptop. Check the reported renderer before interpreting the result.
 async function main() {
+  // --pace --pings draws a 6v6 match with five active teammate markers.
+  const pings = process.argv.includes('--pings');
   const layout = process.argv.includes('--layout');
   const pace = process.argv.includes('--pace');
   const cpu = process.argv.includes('--cpu');
+  assert.ok(!pings || pace, 'Use --pace --pings to measure rendered frames');
   assert.ok(!layout || cpu, 'Use --cpu --layout for a paired layout comparison');
   assert.ok(!(pace && cpu), "Choose either --pace or --cpu");
   const width = Number(process.argv[2] || 640);
@@ -68,21 +71,43 @@ async function main() {
     });
     await page.goto('http://localhost:28772/', { timeout: 120000 });
     await page.waitForFunction(() => __spud.MODELS.pending === 0, null, { polling: 200, timeout: 90000 });
-    await page.evaluate(async () => {
+    await page.evaluate(async pings => {
       const game = await import('/game.js'), { world } = await import('/kit.js');
       window.bench = { game, world };
       // The offline menu caps FFA at seven bots. Stress the 12-player roster explicitly.
       __spud.settings.bots = 11;
+      if (pings) Object.assign(__spud.settings, { game: 'tdm', ts: 6 });
       resetSeed();
       __spud.startGame();
       if (__spud.ents.length !== 12) throw Error('Expected 12 soldiers before warmup');
-    });
+    }, pings);
     await page.waitForFunction(() => __spud.MODELS.pending === 0 &&
       bench.world.children.every(o => !o.material?.userData.tile || o.material.map), null, { polling: 200, timeout: 90000 });
-    const result = await page.evaluate(async ({ count, cpu, pace, layout }) => {
+    let baseline, metrics;
+    if (pings) {
+      const session = await page.context().newCDPSession(page);
+      await session.send('Performance.enable');
+      metrics = async () => Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
+      await page.exposeFunction('startMetrics', async () => { baseline = await metrics(); });
+    }
+    const result = await page.evaluate(async ({ count, cpu, pace, layout, pings }) => {
       const replay = [];
       const keys = layout && (await import('/player.js')).keys;
       const { game } = bench;
+      const ping = pings && await import('/ping.js');
+      let reads = 0, writes = 0, observer;
+      if (pings) {
+        const layer = document.getElementById('pings');
+        for (const key of ['clientWidth', 'clientHeight']) {
+          const get = Object.getOwnPropertyDescriptor(Element.prototype, key).get;
+          Object.defineProperty(layer, key, { get() { reads++; return get.call(this); } });
+        }
+        const allies = __spud.ents.filter(e => game.sameTeam(e, game.player));
+        if (allies.length !== 5) throw Error('Expected five teammates');
+        allies.forEach((e, i) => ping.remotePing({ peer: 'bot' + i, team: e.team, name: e.name },
+          [1, 'pg', -12 + 6 * i, 2, -10, i % 2]));
+        observer = new MutationObserver(records => { writes += records.length; });
+      }
       const gl = game.canvas.getContext('webgl2'), pixel = new Uint8Array(4);
       const samples = [], draws = [], triangles = [];
       resetSeed();
@@ -97,6 +122,10 @@ async function main() {
       const frame = () => new Promise(resolve => nextFrame(resolve));
       for (let i = cpu ? -120 : -8; i < count; i++) {
         if (pace) {
+          if (pings && i === -1) {
+            await startMetrics();
+            for (const el of document.querySelectorAll('#pings .ping b')) observer.observe(el, { childList: true });
+          }
           const t = await frame();
           if (document.hidden) throw Error('Benchmark tab was hidden');
           if (i >= 0) {
@@ -105,7 +134,11 @@ async function main() {
             draws.push(info.calls); triangles.push(info.triangles);
           }
           previous = t;
+          // Refresh at simulation time, including on slow software renderers.
+          if (pings) for (const marker of ping.pings.values()) marker.at = game.now;
+          if (pings && !i) { reads = writes = 0; }
           game.tick(t);
+          if (pings && document.querySelectorAll('#pings .ping').length !== 5) throw Error('Missing marker');
           continue;
         }
         if (layout) {
@@ -127,6 +160,7 @@ async function main() {
       const debug = gl.getExtension('WEBGL_debug_renderer_info');
       return {
         replay,
+        ...(pings ? { dimensionReads: reads, labelRewrites: writes + observer.takeRecords().length } : {}),
         renderer: debug ? gl.getParameter(debug.UNMASKED_RENDERER_WEBGL) : 'unknown',
         buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight], soldiers: __spud.ents.length,
         state: __spud.state, medianMs: +percentile(samples, .5).toFixed(2), p95Ms: +percentile(samples, .95).toFixed(2),
@@ -136,7 +170,12 @@ async function main() {
           { medianCalls: percentile(draws, .5), medianTriangles: percentile(triangles, .5) }),
         glError: gl.getError()
       };
-    }, { count, cpu, pace, layout });
+    }, { count, cpu, pace, layout, pings });
+    if (pings) {
+      const end = await metrics();
+      result.layouts = end.LayoutCount - baseline.LayoutCount;
+      result.styleRecalculations = end.RecalcStyleCount - baseline.RecalcStyleCount;
+    }
     if (!layout) console.log({ quality, cpu, pace, count, ...result });
     assert.equal(result.glError, 0);
     assert.equal(result.state, 'playing');

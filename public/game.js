@@ -1953,7 +1953,7 @@ export function tick(t, draw = true) {
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
   if (state !== 'menu' && state !== 'lobby') { updateHUD(dt, viewHeight); updateCodHud(); }
   updateSnow(dt);
-  updatePings();
+  updatePings(viewWidth, viewHeight);
   if (state === 'lobby') updateLobby();
   updateInv(); updateTouch(); updateDebug(); updateHitDebug();
   if (mode === 'online') netSend(false);
