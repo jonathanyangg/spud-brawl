@@ -111,11 +111,11 @@ export function redDot(e) {
 // ---------- Domination ----------
 // Offline, or online as the bot host, this game runs the flags; everyone else draws them from the host's presence.
 // v: -1 Blue holds it, +1 Red holds it, 0 nobody (and in between: being taken). own: 0 Blue, 1 Red, -1 nobody
-export const DOM = { flags: [], score: [0, 0], tickAt: 0, map: null, meshes: null };
+export const DOM = { flags: [], score: [0, 0], tickAt: 0, pendingTick: null, map: null, meshes: null };
 export const domOn = () => game === 'dom';
 const NAMES = ['A', 'B', 'C'];
 function resetDom() {
-  DOM.score = [0, 0]; DOM.tickAt = now + DOMC.tick;
+  DOM.score = [0, 0]; DOM.pendingTick = null; DOM.tickAt = now + DOMC.tick;
   for (const f of DOM.flags) { f.v = 0; f.own = -1; }
 }
 // the three flag spots: open ground spawns nearest a third, the middle and two thirds of the way across (same on every screen)
@@ -237,12 +237,18 @@ function flagChanged(f, prev) {
 // Append time remaining rather than the host's local timestamp. Old
 // eight-value snapshots still carry the flags and both scores.
 export const domState = () => [...DOM.flags.map(f => r2(f.v)), ...DOM.flags.map(f => f.own), DOM.score[0], DOM.score[1], r2(clamp(DOM.tickAt - now, 0, DOMC.tick))];
+// Only the leader simulates the match. A viewer's clock may keep advancing
+// while the leader's tab is suspended. Resume from the last simulated frame.
+export function resumeDom() {
+  if (DOM.pendingTick === null) return;
+  DOM.tickAt = now + DOM.pendingTick;
+  DOM.pendingTick = null;
+}
 export function syncDom(a) {
   if (!Array.isArray(a) || a.length < 8 || !domOn() || state === 'menu' || state === 'lobby') return;
   // A peer can receive its first snapshot before the first simulation tick.
   if (DOM.map !== currentMap || !DOM.meshes) placeFlags();
-  if (Number.isFinite(a[8])) DOM.tickAt = now + clamp(a[8], 0, DOMC.tick);
-  else if (DOM.tickAt <= now) DOM.tickAt = now + DOMC.tick;
+  DOM.pendingTick = Number.isFinite(a[8]) ? clamp(a[8], 0, DOMC.tick) : DOMC.tick;
   const n = DOM.flags.length;
   DOM.flags.forEach((f, i) => {
     const prev = f.own; f.v = clamp(num(a[i]), -1, 1); const o = a[n + i] | 0; f.own = o === 0 || o === 1 ? o : -1;

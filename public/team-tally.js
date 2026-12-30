@@ -1,11 +1,13 @@
 // A human's kill count is cumulative for one match. Returning to a new
 // team only credits that team with kills earned after the seat change.
+// At a 100-point limit a 100–99 finish can include 199 distinct scorers.
+const maxScorers = 199;
 export function teamTally() {
   const seen = new Map(), total = [0, 0];
   const departed = new Set();
   let archive;
   function remember(id) {
-    if (!seen.has(id) || departed.has(id) || departed.size >= 100) return;
+    if (!seen.has(id) || departed.has(id) || departed.size >= maxScorers) return;
     departed.add(id);
     archive = undefined;
   }
@@ -31,11 +33,11 @@ export function teamTally() {
     sync(records, scores) {
       if (!Array.isArray(records) || !scores) return;
       const remaining = [...scores];
-      for (const row of records.slice(0, 100)) {
+      for (const row of records.slice(0, maxScorers)) {
         if (!Array.isArray(row) || row.length !== 3) continue;
         const [id, blue, red] = row;
         if (typeof id !== 'string' || !/^[a-z0-9]{4,16}$/.test(id)) continue;
-        if (departed.size >= 100 && !departed.has(id)) continue;
+        if (departed.size >= maxScorers && !departed.has(id)) continue;
         if (!Number.isSafeInteger(blue) || !Number.isSafeInteger(red) || blue < 0 || red < 0 ||
             blue + red < 1 || blue > remaining[0] || red > remaining[1]) continue;
         remaining[0] -= blue;

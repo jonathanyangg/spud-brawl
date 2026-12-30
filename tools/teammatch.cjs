@@ -58,6 +58,31 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (process.argv.includes('--pair')) {
+      const survivor = await connect('driver03');
+      const m = await host.evaluate(() => qa.net.m);
+      await survivor.evaluate(m => { if (__spud.state === 'lobby') qa.game.beginMatch(m, false); qa.send(); }, m);
+      await host.evaluate(() => { qa.player.kills = 3; qa.send(); });
+      await guest.evaluate(() => { qa.player.kills = 2; qa.send(); });
+      await wait(host, () => qa.net.remotes.get('driver02')?.kills === 2);
+      await host.evaluate(() => qa.send());
+      await wait(survivor, () => qa.net.tscore?.[1] === 2 && qa.net.remotes.get('driver01')?.kills === 3);
+      await Promise.all([host, guest].map(pg => pg.evaluate(() => qa.net.room.leave())));
+      await wait(survivor, () => !qa.net.remotes.size && qa.net.host === qa.net.myPeer);
+      assert.deepEqual(await scores(survivor), [3, 2]);
+      for (const pg of [guest, host]) {
+        await pg.evaluate(() => qa.sync.startOnline('teamqa'));
+        await wait(pg, () => qa.net.status === 'ready');
+        await pg.evaluate(() => qa.send());
+      }
+      await wait(survivor, () => qa.net.remotes.size === 2);
+      await survivor.evaluate(() => qa.send());
+      await both(pg => wait(pg, () => qa.net.host === 'driver03' && (qa.net.myPeer === 'driver03' || qa.net.tscore?.[1] === 2)));
+      for (const pg of clients) assert.deepEqual(await scores(pg), [3, 2]);
+      assert.deepEqual(errors, []);
+      console.log('Two simultaneous departures and reverse rejoin ok');
+      return;
+    }
     if (process.argv.includes('--late')) {
       await guest.evaluate(() => { qa.player.kills = 3; qa.send(); });
       await wait(host, () => qa.other().kills === 3);
@@ -133,6 +158,9 @@ async function main() {
       await guest.evaluate(() => qa.advance(50));
       await host.evaluate(() => { qa.cod.DOM.flags[1].v = .45; qa.send(); });
       await wait(guest, () => qa.cod.DOM.flags[1]?.v === .45);
+      // No new host snapshots during a long render stall. The viewer's
+      // private clock must not run down the frozen match interval.
+      if (process.argv.includes('--stall')) await guest.evaluate(() => qa.advance(120));
       await host.evaluate(() => dropRelay());
       await wait(guest, () => qa.net.host === qa.net.myPeer);
       const checkpoint = await guest.evaluate(() => {

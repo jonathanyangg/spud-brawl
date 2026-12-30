@@ -15,7 +15,7 @@ import {
 } from './game.js';
 import { botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
 import { addFeed, awardKill, scoresChanged, toast, updateScoreTop } from './hud.js';
-import { domState, noteKill, perk, remoteStreak, syncDom } from './modes/cod.js';
+import { domState, noteKill, perk, remoteStreak, resumeDom, syncDom } from './modes/cod.js';
 import { remotePing } from './ping.js';
 import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } from './vehicles.js';
 
@@ -302,6 +302,7 @@ function setHost(id) {
   if (net.host === net.myPeer && state === 'lobby') net.unlockDue = true; // took the lead in the lobby: unlock when the match is over
   if (wasHost && !botHost()) handOffBots();
   if (!botHost() || wasHost) return;
+  if (game === 'dom') resumeDom();
   for (const nb of [...net.bots.values()]) {
     removeNetBot(nb);
     const b = makeBot(nb.team, cfg().diff, nb.name, nb.bid);

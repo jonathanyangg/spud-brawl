@@ -60,8 +60,22 @@ test('invalid or excessive history is ignored and records are bounded', () => {
     t.observe('test' + i, 1, 1);
     t.remember('test' + i);
   }
-  assert.equal(t.history().length, 100);
+  assert.equal(t.history().length, 199);
   const before = [...t.total];
   t.sync([['extra', 2, 0]], [2, 0]);
   assert.deepEqual(t.total, before);
+});
+
+test('a full-length 100–99 match can restore every distinct scorer', () => {
+  const host = teamTally(), next = teamTally();
+  for (let i = 0; i < 199; i++) {
+    const id = String(i).padStart(10, '0');
+    host.observe(id, i % 2, 1);
+    host.remember(id);
+  }
+  const rows = host.history();
+  next.sync(rows, host.total);
+  for (const [id, blue] of rows) next.observe(id, blue, 1);
+  assert.deepEqual(next.total, [100, 99]);
+  assert.equal(next.history().length, 199);
 });
