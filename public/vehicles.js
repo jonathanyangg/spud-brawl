@@ -199,7 +199,7 @@ export function exitVehicle(p) {
 // ---------- each frame ----------
 export function updateVehicles(dt) {
   for (const v of VEH) {
-    if (v.driver && (v.driver.vehicle !== v || v.driver.alive === false || v.driver.dead)) { // they died, respawned or left
+    if (v.driver && (v.driver.vehicle !== v || (!v.driver.remote && !v.driver.alive) || v.driver.dead)) { // they died, respawned or left
       if (v.driver.vehicle === v) v.driver.vehicle = null;
       v.driver = null; v.speed = 0;
     }
@@ -208,8 +208,15 @@ export function updateVehicles(dt) {
       const t = v.target, far = Math.hypot(t.x - v.x, t.z - v.z) > 8, a = far ? 1 : 1 - Math.pow(0.0005, dt);
       const yaw0 = v.yaw;
       v.x += (t.x - v.x) * a; v.y += (t.y - v.y) * a; v.z += (t.z - v.z) * a;
-      let d = t.yaw - v.yaw; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; v.yaw = yaw0 + d * a;
-      if (!v.driver) { v.speed = 0; if (Math.hypot(t.x - v.x, t.z - v.z) < 0.02) v.target = null; }
+      const turn = t.yaw - yaw0;
+      const d = Math.atan2(Math.sin(turn), Math.cos(turn));
+      v.yaw = yaw0 + d * a;
+      if (!v.driver) {
+        v.speed = 0;
+        if (Math.hypot(t.x - v.x, t.y - v.y, t.z - v.z) < 0.02 && Math.abs(d) < 0.005) {
+          v.x = t.x; v.y = t.y; v.z = t.z; v.yaw = t.yaw; v.target = null;
+        }
+      }
       place(v); spinWheels(v, dt);
     }
   }
@@ -223,14 +230,19 @@ export function remoteVehicle(r, vh, myPeer) {
   const ok = Array.isArray(vh) && vh.length >= 6 && Number.isInteger(vh[0]) && VEH[vh[0]];
   const v = ok ? VEH[vh[0]] : null;
   for (const o of VEH) if (o.driver === r && o !== v) { o.driver = null; o.speed = 0; } // they got out: it stays where they left it
-  r.seated = !!v;
-  if (!v) { r.vehicle = null; return false; }
+  r.seated = false; r.vehicle = null;
+  if (!v) return false;
   let bumped = false;
   if (v.driver === player) { if (r.peer < myPeer) { exitVehicle(player); bumped = true; } else return false; }
-  else if (v.driver && v.driver !== r) return false;
+  else if (v.driver && v.driver !== r) {
+    // Observers must resolve simultaneous claims the same way as drivers,
+    // regardless of which presence arrived first.
+    if (v.driver.peer < r.peer) return false;
+    releaseDriver(v.driver);
+  }
   const lim = LIMIT;
-  v.driver = r; r.vehicle = v;
-  v.target = { x: clamp(n(vh[1]), -lim, lim), y: clamp(n(vh[2]), 0, 60), z: clamp(n(vh[3]), -lim, lim), yaw: n(vh[4]) };
+  v.driver = r; r.vehicle = v; r.seated = true;
+  v.target = { x: clamp(n(vh[1]), -lim, lim), y: clamp(n(vh[2]), 0, 60), z: clamp(n(vh[3]), -lim, lim), yaw: n(vh[4]) % (2 * Math.PI) };
   v.speed = clamp(n(vh[5]), -20, 20);
   return bumped;
 }

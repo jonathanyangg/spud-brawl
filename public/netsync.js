@@ -172,7 +172,10 @@ export function applyRemote(id, s, seat) {
   else if (!alive && r.alive) { r.alive = false; r.mesh.visible = false; }
   remoteDrop(r, s.dr);
   remoteReload(r, s.rl);
-  if (remoteVehicle(r, r.alive ? s.vh : null, net.myPeer)) toast(`<em></em> got to the wheel first`, r.name, false);
+  // A paused driver is hidden (a = 0), but still occupies the seat until
+  // exit, death or disconnect. Ignore seat claims from previous matches.
+  const driving = r.m === net.m && !r.dead && !r.lobby && !r.over;
+  if (remoteVehicle(r, driving ? s.vh : null, net.myPeer)) toast(`<em></em> got to the wheel first`, r.name, false);
   const last = net.lastSeq.get(id) || 0; let max = last;
   for (const e of (Array.isArray(s.ev) ? s.ev : [])) {
     const sq = num(e && e[0]); if (!(sq > max)) continue;
