@@ -60,6 +60,7 @@ export function netSend(force) {
     vh: p.vehicle && p.alive ? vehicleState(p.vehicle) : undefined, rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,
     kn: p.knock && p.alive ? Math.max(1, Math.ceil(p.knock.hp)) : undefined, rv: p.rev && p.alive ? [idOf(p.rev.who), r2(revProg(p))] : undefined,
     hl: p.useT && p.alive ? [HEAL_KEYS.indexOf(p.useT.type), r2(clamp((now - p.useT.start) / (p.useT.end - p.useT.start), 0, 1))] : undefined,
+    zr: game === 'zombies' ? 1 : undefined,
     z: game === 'zombies' && zHost() ? zombieState() : undefined, iv: oneLife() && p.alive ? invState(p) : undefined,
     gh: perk(p, 'ghost') ? 1 : undefined, dom: botHost() && game === 'dom' ? domState() : undefined });
 }
@@ -151,7 +152,7 @@ export function applyRemote(id, s, seat) {
   if (lv !== r.lv) { r.lv = lv; setTag(r.mesh, r.name, r.color, lv); }
   const tm = Number.isInteger(seat) && seat >= 0 ? seat : s.tm; // the server's seat when it sends one
   r.team = teamsOn() ? (tm === 0 || tm === 1 ? tm : undefined) : squadsOn() && Number.isInteger(tm) && tm >= 0 && tm < 12 ? tm : undefined;
-  if (game === 'zombies' && s.z && r.m === net.m && hostPeer() === id) syncZombies(s.z);
+  r.waveRecovery = s.zr === 1;
   if (id === net.host && !botHost() && r.m === net.m) {
     syncBots(s.bt); if (oneLife()) syncStorm(s.sto); if (game === 'dom') syncDom(s.dom);
     net.tscore = Array.isArray(s.tsc) ? [Math.max(0, s.tsc[0] | 0), Math.max(0, s.tsc[1] | 0)] : null;
@@ -164,10 +165,12 @@ export function applyRemote(id, s, seat) {
   if (remoteVehicle(r, r.alive ? s.vh : null, net.myPeer)) toast(`<em></em> got to the wheel first`, r.name, false);
   const last = net.lastSeq.get(id) || 0; let max = last;
   for (const e of (Array.isArray(s.ev) ? s.ev : [])) {
-    const sq = num(e && e[0]); if (!(sq > last)) continue;
+    const sq = num(e && e[0]); if (!(sq > max)) continue;
     max = Math.max(max, sq); handleNetEvent(r, e);
   }
   net.lastSeq.set(id, max);
+  // Process kills before a final wave snapshot can close the scoreboard.
+  if (game === 'zombies' && s.z && r.m === net.m && hostPeer() === id) syncZombies(s.z);
   scoresChanged(); if (state !== 'menu') updateScoreTop();
   checkWinOnline();
 }
@@ -183,10 +186,10 @@ function handleNetEvent(r, e) {
     // a hit on me, or (if I run the zombies) on one of my zombies
     const wn = wname(e[5]), amt = clamp(num(e[3]), 0, 250);
     if (e[2] === net.myPeer && state === 'playing') {
-      if (wn === 'Zombie' && (game !== 'zombies' || r.peer !== hostPeer())) return; // only the zombies' runner bites, and only in Zombies
+      if (wn === 'Zombie' && (game !== 'zombies' || r.m !== net.m || r.peer !== hostPeer())) return; // only the zombies' runner bites, and only in Zombies
       const src = wn === 'Zombie' ? nearestZombie(player.pos) || r : (typeof e[6] === 'string' && net.bots.get(e[6])) || r; // a bot's shot, or theirs
       damage(player, amt, src, wn, e[4] === 1, null);
-    } else if (typeof e[2] === 'string' && e[2][0] === 'z' && game === 'zombies' && zHost()) {
+    } else if (typeof e[2] === 'string' && e[2][0] === 'z' && game === 'zombies' && r.m === net.m && zHost()) {
       const z = Z.byId.get(+e[2].slice(1)); if (z && z.alive) damage(z, amt, r, wn, e[4] === 1, null);
     } else if (typeof e[2] === 'string' && e[2][0] === 'b' && botHost()) {
       const b = myBot(e[2]); if (b && b.alive) damage(b, amt, r, wn, e[4] === 1, null);
@@ -227,6 +230,8 @@ function handleNetEvent(r, e) {
     remoteStreak(r, e[2] | 0); // a killstreak: their scan (mine too if they're on my team), or a warning
   } else if (type === 'zx') {
     // the zombie host says I got a zombie kill
+    if (game !== 'zombies' || r.m !== net.m || r.peer !== hostPeer() || !Number.isInteger(e[3]) ||
+        e[3] < 0 || e[3] >= WNAMES.length || WNAMES[e[3]] === 'Zombie' || WNAMES[e[3]] === 'Storm') return;
     if (e[2] === net.myPeer && state === 'playing') { player.kills++; sfx.kill(); awardKill(wname(e[3]), e[4] === 1); updateScoreTop(); }
   }
 }

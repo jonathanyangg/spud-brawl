@@ -1,0 +1,246 @@
+// Run from the repo root with Playwright and Chromium installed.
+// Pass --delay for 120 ms outgoing latency or --legacy for a pre-update sender.
+// On a snapshot integration branch use --compact or --mixed to verify wire formats.
+// Uses only an isolated local relay. No accounts, public rooms or paid services.
+const assert = require('node:assert/strict');
+const { spawn, execFileSync } = require('node:child_process');
+const { once } = require('node:events');
+const { chromium } = require('playwright');
+
+async function main() {
+  const P = await import('../public/progress.js');
+  const delay = process.argv.includes('--delay') ? 120 : 0;
+  const legacy = process.argv.includes('--legacy');
+  const mixed = process.argv.includes('--mixed');
+  const compact = mixed || process.argv.includes('--compact');
+  const port = legacy ? 28794 : 28793;
+  let server, browser;
+  async function startRelay() {
+    server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
+    await Promise.race([
+      once(server.stdout, 'data'),
+      once(server, 'exit').then(() => { throw Error('Local wave relay could not start'); })
+    ]);
+  }
+  try {
+    await startRelay();
+    browser = await chromium.launch();
+    const errors = [];
+    const clients = [];
+    for (const id of [0, 1]) {
+      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      // Exercise an actual pre-handoff sender without rewriting the checkout.
+      if (legacy && id === 0) {
+        for (const file of ['netsync.js', 'modes/zombies.js']) {
+          const body = execFileSync('git', ['show', '7f28ce2:public/' + file]);
+          await page.route('**/' + file, route => route.fulfill({ body, contentType: 'text/javascript' }));
+        }
+      }
+      page.on('pageerror', e => errors.push(e.message));
+      await page.addInitScript(({ ms, jsonOnly }) => {
+        window.delayMs = ms;
+        localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'depot' });
+        // Simulate losing the host connection without calling leaveRoom.
+        window.WebSocket = class extends WebSocket {
+          send(data) {
+            if (!window.delayMs) return super.send(data);
+            setTimeout(() => { if (this.readyState === 1) super.send(data); }, window.delayMs);
+          }
+          constructor(url) {
+            const address = new URL(url);
+            if (jsonOnly) address.searchParams.delete('snap');
+            super(address);
+            this.addEventListener('message', e => {
+              if (typeof e.data !== 'string') window.binarySeen = true;
+            });
+            window.disconnectRelay = () => this.close();
+          }
+        };
+        window.requestAnimationFrame = () => 0;
+      }, { ms: delay, jsonOnly: id === 1 && mixed });
+      await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
+      await page.evaluate(async id => {
+        const game = await import('/game.js'), sync = await import('/netsync.js');
+        const { net, player, settings } = __spud;
+        net.myPeer = id ? "wavesquad2" : "wavesquad1";
+        let clock = performance.now() + 500;
+        window.qa = {
+          net, player, sync, game, peer: () => net.remotes.values().next().value,
+          advance(count) { for (let i = 0; i < count; i++) game.tick(clock += 50, false); }
+        };
+        document.querySelector('#nameIn').value = 'QA' + id;
+        Object.assign(settings, { mode: 'online', room: 'wavecheck', game: 'zombies', bots: 0, pub: false, map: 'depot' });
+        __spud.startGame();
+      }, id);
+      await page.waitForFunction(() => qa.net.status === 'ready', null, { polling: 100 });
+      clients.push(page);
+    }
+    const both = fn => Promise.all(clients.map(fn));
+    const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { polling: 100, timeout: 30000 });
+    await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1 && qa.net.map === 'depot'));
+    await both(pg => pg.evaluate(() => {
+      qa.net.ready = true;
+      qa.sync.netSend(true);
+      __spud.renderLobbyUI();
+    }));
+    await both(pg => wait(pg, () => {
+      if (__spud.state === 'lobby') __spud.renderLobbyUI();
+      return __spud.state === 'playing' && qa.peer().alive;
+    }));
+    const host = (await both(pg => pg.evaluate(() => qa.net.host === qa.net.myPeer))).indexOf(true);
+    const leader = clients[host], partner = clients[1 - host];
+    await leader.evaluate(() => {
+      qa.advance(110);
+      qa.sync.netSend(true);
+    });
+    await wait(partner, () => __spud.Z.list.length > 0);
+    const counts = pg => pg.evaluate(() => {
+      const z = __spud.Z;
+      return [z.wave, z.list.length, z.toSpawn, z.nextId];
+    });
+    if (compact) assert.deepEqual(await both(pg => pg.evaluate(() => !!window.binarySeen)), [true, !mixed]);
+    const before = await counts(leader);
+    assert.equal(before[0], 1);
+    assert.equal(before[1] + before[2], 11);
+    assert.ok(before[2] > 0);
+    await wait(partner, n => __spud.Z.list.length === n, before[1]);
+    if (legacy) {
+      assert.equal(host, 0);
+      await leader.close();
+      await wait(partner, () => qa.net.host === qa.net.myPeer);
+      assert.deepEqual(await counts(partner), before);
+      await partner.evaluate(() => qa.advance(35));
+      assert.ok((await counts(partner))[2] < before[2]);
+      assert.deepEqual(errors, []);
+      console.log('Legacy wave handoff ok');
+      return;
+    }
+    await partner.evaluate(() => qa.sync.netEvent('zx', qa.peer().peer, 0, 0));
+    await wait(leader, () => qa.net.lastSeq.get(qa.peer().peer) >= 1);
+    const unearned = await leader.evaluate(() => __spud.prog.xp);
+    await leader.evaluate(() => disconnectRelay());
+    await wait(partner, () => qa.net.host === qa.net.myPeer);
+    const after = await counts(partner);
+    console.log('Wave/visible/queued/next ID before and after transfer', before, after, 'non-host XP', unearned);
+    assert.deepEqual(after, before);
+    assert.equal(unearned, 0);
+    await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
+    await wait(leader, () => qa.net.host === qa.peer().peer);
+    await partner.evaluate(() => qa.sync.netSend(true));
+    await both(pg => wait(pg, () => qa.game.hostPeer() === qa.net.host));
+    await partner.evaluate(() => { qa.advance(1); qa.sync.netSend(true); });
+    // A sniper hit from the rejoining client travels through the relay.
+    await leader.evaluate(() => qa.sync.netEvent('h', 'z' + __spud.Z.list[0].zid, 75, 0, 2));
+    await wait(leader, () => qa.player.kills === 1);
+    await partner.evaluate(() => { qa.sync.netSend(true); qa.sync.netSend(true); });
+    await leader.evaluate(() => __spud.kill(qa.player, qa.player));
+    await wait(partner, () => qa.peer().dead);
+    assert.deepEqual(await leader.evaluate(() => [__spud.prog.xp, __spud.prog.wk[2], qa.player.alive]), [40, 1, false]);
+    // Finish every queued spawn. Keep the simulation deterministic by killing
+    // each target on spawn and advancing the real fixed-step game clock.
+    const cleared = await partner.evaluate(() => {
+      const ids = [];
+      for (let step = 0; step < 500 && qa.game.zLeft(); step++) {
+        qa.advance(1);
+        for (const z of [...__spud.Z.list]) {
+          ids.push(z.zid);
+          qa.game.damage(z, 75, qa.player, 'Sniper', false);
+        }
+      }
+      qa.advance(1); qa.sync.netSend(true);
+      return ids;
+    });
+    assert.equal(cleared.length, 10);
+    assert.equal(new Set(cleared).size, 10);
+    assert.ok(!cleared.includes(1));
+    await wait(leader, () => __spud.Z.left === 0 && __spud.Z.breakUntil > 0);
+    assert.equal(await leader.evaluate(() => qa.player.alive), false);
+    const mid = await both(pg => pg.evaluate(() => __spud.prog));
+    await partner.evaluate(() => { qa.advance(125); qa.sync.netSend(true); });
+    await wait(leader, () => __spud.Z.wave === 2 && qa.player.alive);
+    assert.equal(await leader.evaluate(() => qa.player.hp), 100);
+    await leader.evaluate(() => qa.sync.netSend(true));
+    await wait(partner, () => qa.peer().alive);
+    // Restart the entire relay. Neither client should advance a private
+    // wave while disconnected, and either client can become the new leader.
+    const second = await counts(partner);
+    assert.equal(second[0], 2);
+    assert.equal(second[1] + second[2], 15);
+    assert.deepEqual(await counts(leader), second);
+    const stopped = once(server, 'exit');
+    server.kill();
+    await stopped;
+    await both(pg => wait(pg, () => qa.net.status === 'connecting'));
+    await both(pg => pg.evaluate(() => qa.advance(60)));
+    for (const pg of clients) assert.deepEqual(await counts(pg), second);
+    await startRelay();
+    await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1 && qa.peer().alive));
+    await both(pg => pg.evaluate(() => qa.sync.netSend(true)));
+    const owners = await both(pg => pg.evaluate(() => qa.game.zHost()));
+    assert.equal(owners.filter(Boolean).length, 1);
+    const survivor = clients[owners.indexOf(true)], teammate = clients[owners.indexOf(false)];
+    for (const pg of clients) assert.deepEqual(await counts(pg), second);
+    console.log('Reconnected to empty relay with one wave leader and', second[1] + second[2], 'remaining');
+    await teammate.evaluate(() => __spud.kill(qa.player, qa.player));
+    await wait(survivor, () => qa.peer().dead);
+    await survivor.evaluate(() => {
+      __spud.kill(qa.player, qa.player);
+      qa.advance(45); qa.sync.netSend(true); qa.sync.netSend(true);
+    });
+    await both(pg => wait(pg, () => __spud.state === 'over'));
+    const results = await both(pg => pg.evaluate(() => {
+      const p = __spud.prog;
+      return [p.xp, p.wk[2], p.matches, JSON.parse(localStorage['spudbrawl-progress']).xp];
+    }));
+    assert.deepEqual(results[host], [360, 1, 1, 360]);
+    assert.deepEqual(results[1 - host], [1420, 10, 1, 1420]);
+    const final = await both(pg => pg.evaluate(() => __spud.prog));
+    for (const i of [0, 1]) {
+      // Feed the actual match snapshots to the production cloud budget.
+      const first = P.capGain(mid[i], null, undefined, 1000000, []);
+      const end = P.capGain(final[i], first.save, first.at, 1001000, [], first.deferred);
+      assert.equal(end.capped, false);
+      assert.equal(end.deferred, undefined);
+      assert.equal(end.save.wk[2], final[i].wk[2]);
+      assert.equal(end.save.matches, 1);
+      assert.equal(P.camoUnlocked(end.save, 2, 'woodland'), i !== host);
+      assert.deepEqual(P.capGain(final[i], end.save, end.at, 1001000, []).save, end.save);
+    }
+    console.log('Overrun after revive, XP, sniper kills, matches and persisted XP', results);
+    assert.deepEqual(errors, []);
+    const first = await leader.evaluate(() => qa.net.m);
+    await both(pg => pg.evaluate(() => document.querySelector('#againBtn').click()));
+    await both(pg => wait(pg, () => {
+      if (__spud.state === 'over') qa.advance(1);
+      return __spud.state === 'playing';
+    }));
+    await both(pg => wait(pg, m => qa.net.m === m && qa.peer().m === m, first + 1));
+    await survivor.evaluate(() => { qa.advance(80); qa.sync.netSend(true); });
+    await wait(teammate, () => __spud.Z.wave === 1);
+    for (const pg of clients) {
+      assert.deepEqual(await pg.evaluate(() => [qa.player.kills, __spud.Z.list[0].zid, __spud.prog.matches,
+        qa.net.ev.some(e => e[1] === 'zx' || e[1] === 'h')]), [0, 1, 1, false]);
+    }
+    // Measure the extra handoff fields at the 20-enemy cap using the
+    // real serializer. Leave production match rules and limits untouched.
+    const bytes = await survivor.evaluate(() => {
+      const z = __spud.Z;
+      qa.player.protectUntil = Infinity;
+      z.wave = 30; z.toSpawn = 20 - z.list.length;
+      for (let i = 0; i < 250 && z.list.length < 20; i++) qa.advance(1);
+      const { id, spawn, rest, ...old } = qa.game.zombieState();
+      const full = JSON.stringify(qa.game.zombieState()).length;
+      old.l = old.l.map(row => row.slice(0, 6));
+      return [z.list.length, full, full - JSON.stringify(old).length];
+    });
+    assert.equal(bytes[0], 20);
+    assert.ok(bytes[1] < 2048 && bytes[2] < 200);
+    console.log('20 enemies, wave bytes and added bytes', bytes.slice(1));
+    assert.deepEqual(errors, []);
+    console.log('Wave recovery, save budget and clean rematch ok, outgoing delay', delay, 'ms');
+  } finally {
+    await browser?.close();
+    server?.kill();
+  }
+}
+main().catch(e => { console.error(e.message.split('?')[0]); process.exitCode = 1; });

@@ -1788,6 +1788,9 @@ export function playAgain() {
 // leader's game, nobody has to click Play: you're in at once and can move with the keys; the mouse is grabbed if the
 // browser allows it yet (a recent click or key press), otherwise on your first click or key press
 export function beginMatch(m, mine) {
+  // Zombie IDs start at one again. Never resend old hits or kill credits
+  // alongside a new match number, even if the last packet was missed.
+  if (game === 'zombies') net.ev = [];
   net.m = m; net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
   teams.bank = [0, 0]; net.tscore = null; resetBR(); resetCod(); clearEffects();

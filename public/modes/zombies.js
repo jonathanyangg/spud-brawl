@@ -15,15 +15,23 @@ import {
 } from '../game.js';
 
 // ---------- zombies: co-op waves ----------
-// Offline, or online as the host (the lowest player id still in this match), this client runs the zombies.
-// Everyone else draws them from the host's presence and sends their hits on zombies to the host.
-// If the host leaves, the next lowest id picks up the zombies where they are.
+// The room leader runs waves. Older clients elect by peer ID, so a mixed
+// match keeps that rule until everyone supports leader handoff.
 export const Z = { wave: 0, toSpawn: 0, nextSpawn: 0, breakUntil: 0, list: [], byId: new Map(), nextId: 1, over: false, overAt: 0, left: 0 };
 const ZOMBIE_W = WNAMES.indexOf('Zombie');
 const ZOMBIE_LOOKS = ['woodland', 'urban', 'desert', 'olive', 'night'];
-export function hostPeer() { let lo = net.myPeer; for (const r of net.remotes.values()) if (r.m === net.m && r.peer < lo) lo = r.peer; return lo; }
-export const zHost = () => mode !== 'online' || hostPeer() === net.myPeer;
-const humans = () => [player, ...[...net.remotes.values()].filter(r => r.m === net.m)];
+export function hostPeer() {
+  let lowest = net.myPeer, leader = net.host === net.myPeer, legacy = false;
+  for (const r of net.remotes.values()) {
+    if (r.m !== net.m) continue;
+    if (r.peer < lowest) lowest = r.peer;
+    if (!r.waveRecovery) legacy = true;
+    if (r.peer === net.host) leader = true;
+  }
+  return leader && !legacy ? net.host : lowest;
+}
+export const zHost = () => mode !== 'online' || (net.status === 'ready' && hostPeer() === net.myPeer);
+const humans = () => [player, ...[...net.remotes.values()].filter(r => r.m === net.m && !r.lobby)];
 export const zLeft = () => (zHost() ? Z.toSpawn + Z.list.length : Z.left);
 export function nearestZombie(pos) { let best = null, bd = Infinity; for (const z of Z.list) { const d = z.pos.distanceTo(pos); if (d < bd) { bd = d; best = z; } } return best; }
 function addZombie(id, x, z, remote) {
@@ -68,8 +76,15 @@ function zombieSpawnPoint() {
 const inPlay = h => h.alive && (h !== player || state === 'playing'); // a paused host isn't chased
 export function updateZombies(dt) {
   if (game !== 'zombies') return;
+  if (mode === 'online' && net.status !== 'ready') return;
+  if (Z.over) { if (now >= Z.overAt && state === 'playing') endZombies(); return; }
   const host = zHost();
-  for (const z of Z.list) z.remote = !host;
+  for (const z of Z.list) {
+    // Interpolation velocity can spike after a dropped packet. Never use it
+    // for physics on the first tick as host.
+    if (host && z.remote) { z.pos.copy(z.target); z.vel.set(0, 0, 0); z.yaw = z.tyaw; }
+    z.remote = !host;
+  }
   if (!host) { // draw the host's zombies
     for (const z of Z.list) {
       const px = z.pos.x, pz = z.pos.z;
@@ -81,7 +96,6 @@ export function updateZombies(dt) {
     }
     return;
   }
-  if (Z.over) { if (now >= Z.overAt && state === 'playing') endZombies(); return; }
   const hs = humans();
   if (Z.wave > 0 && hs.every(h => (h === player ? !h.alive : h.dead))) { Z.over = true; Z.overAt = now + 2; return; } // everyone down
   if (!Z.list.length && Z.toSpawn <= 0) {
@@ -123,14 +137,18 @@ function updateZombie(z, dt, hs) {
   if (wish.lengthSq() > 0) z.yaw += angDiff(z.yaw, Math.atan2(-wish.x, -wish.z)) * Math.min(1, dt * 8);
   poseSoldier(z, dt);
 }
-// what the host sends: wave, game over, zombies left, and each zombie [id, x, y, z, yaw, hp]
+// what the host sends: wave, game over, zombies left, and each zombie [id, x, y, z, yaw, hp, speed]
 export function zombieState() {
-  return { w: Z.wave, o: Z.over ? 1 : 0, n: zLeft(), l: Z.list.map(z => [z.zid, r2(z.pos.x), r2(z.pos.y), r2(z.pos.z), r2(z.yaw), Math.ceil(z.hp)]) };
+  return { w: Z.wave, o: Z.over ? 1 : 0, n: zLeft(), id: Z.nextId,
+    // Send remaining seconds. Each client has its own simulation clock.
+    spawn: r2(Math.max(0, Z.nextSpawn - now)), rest: r2(Math.max(0, Z.breakUntil - now)),
+    l: Z.list.map(z => [z.zid, r2(z.pos.x), r2(z.pos.y), r2(z.pos.z), r2(z.yaw), Math.ceil(z.hp), r2(z.speed)]) };
 }
 export function syncZombies(zs) {
   if (!zs || typeof zs !== 'object' || !Array.isArray(zs.l)) return;
   const w = clamp(zs.w | 0, 0, 9999);
-  if (w > Z.wave) { Z.wave = w; onWave(w); } else Z.wave = w;
+  if (w < Z.wave || Z.over) return;
+  if (w > Z.wave) { Z.wave = w; onWave(w); }
   Z.left = clamp(zs.n | 0, 0, 9999);
   const seen = new Set();
   for (const a of zs.l.slice(0, 40)) {
@@ -139,11 +157,21 @@ export function syncZombies(zs) {
     seen.add(id);
     const x = clamp(num(a[1]), -LIMIT, LIMIT), y = clamp(num(a[2]), 0, 40), zz = clamp(num(a[3]), -LIMIT, LIMIT);
     const z = Z.byId.get(id) || addZombie(id, x, zz, true);
+    if (Number.isFinite(a[6])) z.speed = clamp(a[6], 3, 9);
     z.target.set(x, y, zz); z.tyaw = num(a[4]); z.hp = num(a[5]);
     Z.nextId = Math.max(Z.nextId, id + 1);
   }
   for (const z of [...Z.list]) if (!seen.has(z.zid)) removeZombie(z, true);
-  if (zs.o === 1 && state === 'playing') endZombies();
+  // Old senders already include the total outstanding count, including
+  // enemies that have not spawned. A new host must finish the same wave.
+  Z.toSpawn = Math.max(0, Z.left - Z.list.length);
+  Z.nextId = Math.max(Z.nextId, clamp(zs.id | 0, 1, 1000000000));
+  Z.nextSpawn = now + clamp(num(zs.spawn), 0, 1.5);
+  Z.breakUntil = !Z.left && zs.rest > 0 ? now + clamp(num(zs.rest), 0, 6) : 0;
+  if (zs.o === 1) {
+    Z.over = true; Z.overAt = now;
+    if (state === 'playing') endZombies();
+  }
 }
 function endZombies() {
   if (state === 'over') return;
