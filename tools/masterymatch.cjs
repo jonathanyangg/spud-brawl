@@ -2,6 +2,7 @@
 // --interrupt delays a local mock account and fails guest writes during replay.
 // --prolonged keeps guest storage full through account switching and reload.
 // --first, --final and --all start 20 eliminations short of Gold #1, #3 and #6.
+// --quota blocks both guest stores and tests manual recovery without accounts.
 // --touch drives the UI with actual touch events. No external services.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -11,6 +12,7 @@ const { chromium } = require('playwright');
 async function main() {
   const stage = ['first', 'final', 'all'].find(k => process.argv.includes('--' + k));
   const touch = process.argv.includes('--touch');
+  const quota = process.argv.includes('--quota');
   const prolonged = process.argv.includes('--prolonged');
   const interrupt = prolonged || process.argv.includes('--interrupt');
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: '28776' } });
@@ -178,13 +180,20 @@ async function main() {
       console.log('Third Gold, Nebula choice, next goal, replay and reload passed');
       return;
     }
+    if (quota) await page.evaluate(() => {
+      window.blockSession = true;
+      Storage.prototype.setItem = function (key, value) {
+        if (this === localStorage || window.blockSession) throw new DOMException('Full', 'QuotaExceededError');
+        return window.write.call(this, key, value);
+      };
+    });
     assert.deepEqual(await page.evaluate(() => finishRound()), ['over', 20, 20]);
     assert.match(await equip.textContent(), /Woodland/);
     assert.equal(await page.locator('#overTbl .me td').nth(2).innerText(),
       (await page.locator('#overLv').innerText()).split(' ').at(-1));
     assert.match(await page.locator('#mastery').innerText(), /20\s*\/\s*25/);
     assert.equal(await page.evaluate(() => __spud.prog.camo[0]), 'factory');
-    for (const [width, height] of [[1024, 640], [375, 720], [844, 390]]) {
+    for (const [width, height] of [[1024, 640], [375, 720], [320, 568], [844, 390]]) {
       await page.setViewportSize({ width, height });
       const fits = await page.evaluate(() => {
         const card = document.querySelector('#over .card');
@@ -194,9 +203,27 @@ async function main() {
           card.scrollWidth <= card.clientWidth + 1 && replay.top >= 0 && replay.bottom <= innerHeight;
       });
       assert.ok(fits, `Results layout at ${width}x${height}`);
+      if (quota) {
+        assert.equal(await page.locator('#acct').isVisible(), false);
+        assert.equal(await page.locator('#over .guestSave').getAttribute('data-save'), 'memory');
+        assert.ok(await page.evaluate(() => {
+          const box = s => document.querySelector(s).getBoundingClientRect();
+          const notice = box('#over .guestSave'), details = box('#overDetails'), retry = box('#over .guestSave button');
+          return notice.bottom <= details.top && details.height >= 80 && retry.width >= 44 && retry.height >= 36 &&
+            document.elementFromPoint(retry.x + 10, retry.y + 10)?.closest('button')?.textContent === 'Retry save';
+        }), 'retry control clear of rewards at ' + width);
+      }
       if (process.env.CAPTURE_DIR) await page.locator('#over .card').screenshot({ path: `${process.env.CAPTURE_DIR}/reward-${width}.png` });
     }
     if (touch) await page.setViewportSize({ width: 360, height: 740 });
+    if (quota) {
+      const retry = page.locator('#over .guestSave button');
+      await click(retry);
+      assert.match(await page.locator('#over .guestSave').textContent(), /Still unsaved/);
+      await page.evaluate(() => { window.blockSession = false; });
+      await click(retry);
+      assert.match(await page.locator('#over .guestSave').textContent(), /only in this tab/);
+    }
     if (interrupt) await page.evaluate(long => {
       if (long) sessionStorage.full = '1';
       blockGuest();
@@ -206,9 +233,28 @@ async function main() {
     assert.match(await equip.textContent(), /Equipped/);
     await click(page.locator('#againBtn'));
     assert.deepEqual(await page.evaluate(() => [__spud.state, __spud.player.kills, __spud.prog.camo[0]]), ['playing', 0, 'woodland']);
+    if (quota) assert.equal(await page.locator('.guestSave:visible').count(), 0, 'no combat overlay');
     assert.deepEqual(await page.evaluate(() => finishRound()), ['over', 20, 40]);
     assert.match(await equip.textContent(), /Desert/);
     assert.match(await page.locator('#mastery').innerText(), /40\s*\/\s*50/);
+    if (quota) {
+      assert.equal(await page.locator('#over .guestSave').getAttribute('data-save'), 'tab');
+      await click(page.locator('#menuBtn'));
+      const retry = page.locator('#ui .guestSave button');
+      assert.ok(await retry.isVisible());
+      if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/menu.png` });
+      await click(page.locator('#me'));
+      assert.match(await page.locator('#profile .guestSave').textContent(), /only in this tab/);
+      await click(page.locator('#tab-play'));
+      await page.evaluate(() => { Storage.prototype.setItem = window.write; });
+      if (touch) await click(retry);
+      else await retry.press('Enter');
+      assert.equal(await page.locator('.guestSave:visible').count(), 0);
+      assert.deepEqual(await page.evaluate(() => {
+        const p = JSON.parse(localStorage.getItem('spudbrawl-progress'));
+        return [__spud.state, p.wk[0], p.matches, p.camo[0], p.xp === __spud.prog.xp];
+      }), ['menu', 40, 2, 'woodland', true]);
+    }
     if (interrupt) {
       assert.equal(reads, 1);
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).wk[0]), 20);
@@ -264,7 +310,7 @@ async function main() {
       assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['urban', 51]);
     }
     assert.deepEqual(errors, []);
-    console.log(interrupt ? 'Interrupted login and guest write recovered' : 'Guest mastery passed — two matches, equip, replay, three layouts and reload');
+    console.log(interrupt ? 'Interrupted login and guest write recovered' : 'Guest mastery passed — two matches, equip, replay, four layouts and reload');
   } finally {
     await browser?.close();
     server.kill();

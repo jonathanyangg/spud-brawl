@@ -1,7 +1,7 @@
 // Accounts on the client: email magic-link sign-in (Supabase Auth over fetch), coin balance, the free daily spin,
 // coin packs (Stripe Checkout) and cloud save. All of it stays hidden unless GET /api/config says accounts are on.
 // The client only asks: the server decides rewards, prices and balances (api.js).
-import { COPIES, localCopy, preserveLocal, readGuest, saveGuest, retryGuest, discardGuestRetry,
+import { COPIES, localCopy, preserveLocal, readGuest, saveGuest, retryGuest, discardGuestRetry, guestSaveState,
   persist, saveAccount, canRetry, acknowledge, signInSave } from './device-progress.js';
 import * as P from './progress.js';
 import { SPIN, SPIN_TOTAL, spinLabel } from './economy.js';
@@ -116,6 +116,43 @@ function signedOut(msg, otherTab = false) {
   if (had) { render(); if (msg) say(msg); }
 }
 
+// A guest can play without account services. Keep recovery available on
+// the results card and menus even when the sign-in panel is disabled.
+const guestMessages = {
+  memory: 'Unsaved. Don’t reload or close this page.',
+  tab: 'Saved only in this tab. Keep it open.',
+  backup: 'Saved separately. Reload for the other run.'
+};
+export function showGuestSave() {
+  const state = me ? 'device' : guestSaveState();
+  for (const box of document.querySelectorAll('.guestSave')) {
+    if (box.dataset.save === state) continue;
+    box.dataset.save = state;
+    box.hidden = state === 'device';
+    box.replaceChildren();
+    if (box.hidden) continue;
+    const status = el('span', '', guestMessages[state]);
+    status.setAttribute('role', 'status');
+    box.append(status);
+    if (state === 'backup') continue;
+    const button = el('button', '', 'Retry save');
+    button.type = 'button';
+    button.onclick = () => {
+      retryGuestSave();
+      if (box.dataset.save === state) status.textContent = state === 'memory'
+        ? 'Still unsaved. Free storage and keep this page open.'
+        : 'Saved in this tab only. Free storage and retry.';
+    };
+    box.append(button);
+  }
+}
+function retryGuestSave() {
+  const before = guestSaveState();
+  retryGuest();
+  showGuestSave();
+  if (before !== 'backup' && guestSaveState() === 'backup') renderCopies();
+}
+
 // ---------- profile and cloud save ----------
 // A lower-XP save can contain independent weapon milestones. Keep those
 // locally, with no account inventory, instead of adding totals across devices.
@@ -123,7 +160,7 @@ function renderCopies() {
   const list = $('localCopies');
   list.replaceChildren();
   list.hidden = true;
-  if (session || me) return;
+  if (session || me || guestSaveState() === 'backup') return;
   try {
     const copies = JSON.parse(localStorage.getItem(COPIES) || '[]');
     const active = JSON.stringify(localCopy(prog));
@@ -157,7 +194,7 @@ async function loadMe() {
   };
   const before = hooks.waitForMenu?.();
   if (before) return resume(before);
-  retryGuest();
+  retryGuestSave();
   const profile = await api('/api/me');
   if (!session || epoch !== accountEpoch) return;
   if (!profile.id) throw new Error('Reload to update account support.');
@@ -206,7 +243,15 @@ const memoryWarning = 'Could not save locally. Keep this tab open until cloud sy
 // Keep the guest slot untouched while installing a profile or signing out.
 export function progressSaved(p) {
   if (installing) return;
-  if (!me) { saveGuest(p); return; }
+  if (!me) {
+    const before = guestSaveState();
+    saveGuest(p);
+    if (guestSaveState() !== before) {
+      showGuestSave();
+      if (guestSaveState() === 'backup') renderCopies();
+    }
+    return;
+  }
   const result = saveAccount(p, me);
   retryOnline = false;
   if (result === 'newer') {
@@ -267,6 +312,7 @@ async function checkout(pack, btn) {
 
 // ---------- UI ----------
 function render() {
+  showGuestSave();
   renderCopies();
   $('acctOut').hidden = !!me; $('acctIn').hidden = !me; hooks.changed?.();
   if (!me) return;
@@ -397,10 +443,13 @@ async function awaitCoins(before) {
 // onProgress: prog changed under the game (cloud save, owned looks); name: the current callsign
 export async function initAccount(p, h) {
   prog = p; hooks = h;
-  addEventListener('pagehide', retryGuest);
-  document.addEventListener('visibilitychange', retryGuest);
+  showGuestSave();
+  addEventListener('pagehide', retryGuestSave);
+  document.addEventListener('visibilitychange', retryGuestSave);
   try { const r = await fetch('/api/config'); cfg = r.ok ? await r.json() : null; } catch (e) { cfg = null; }
   if (!cfg?.accounts) {
+    $('profile').append($('localCopies'), $('acctMsg'));
+    renderCopies();
     if (prog.owned.length) { P.setOwned(prog, []); hooks.onProgress(); } // no accounts on this server: no shop looks
     return;
   }

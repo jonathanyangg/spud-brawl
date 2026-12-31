@@ -349,3 +349,51 @@ test('quota fallback retains only the server-approved inventory and the capped r
   assert.equal(got.wk[0], 100);
   assert.ok(capped.save.xp < got.xp);
 });
+
+test('guest warning tracks the most recent edit across repeated quota changes', async t => {
+  const { session, restore, values } = tab(t);
+  const write = session.setItem;
+  const deny = () => { throw Error('blocked'); };
+  session.setItem = deny;
+  const device = await reload(), run = device.readGuest();
+  run.xp = 700;
+  device.saveGuest(run);
+  assert.equal(device.guestSaveState(), 'memory');
+  session.setItem = write;
+  device.retryGuest();
+  assert.equal(device.guestSaveState(), 'tab');
+  session.setItem = deny;
+  run.xp = 800;
+  device.saveGuest(run);
+  assert.equal(device.guestSaveState(), 'memory');
+  restore();
+  device.retryGuest();
+  assert.equal(device.guestSaveState(), 'device');
+  assert.equal(values.size, 0);
+  assert.deepEqual((await reload()).readGuest(), run);
+});
+
+test('playing on after a conflict updates one independent backup even across another outage', async t => {
+  const { restore } = tab(t);
+  const device = await reload(), run = device.readGuest();
+  run.xp = 700;
+  device.saveGuest(run);
+  restore();
+  const other = { ...P.newProgress(), xp: 900 };
+  persist(other, null);
+  device.retryGuest();
+  assert.equal(device.guestSaveState(), 'backup');
+  run.xp = 800;
+  device.saveGuest(run);
+  assert.deepEqual(JSON.parse(storage.getItem(device.COPIES)), [run]);
+  assert.deepEqual(JSON.parse(storage.getItem(device.GUEST_KEY)), other);
+  const blocked = tab(t);
+  run.wk[0]++;
+  device.saveGuest(run);
+  assert.equal(device.guestSaveState(), 'tab');
+  blocked.restore();
+  const fresh = await reload();
+  assert.deepEqual(fresh.readGuest(), other);
+  assert.equal(fresh.guestSaveState(), 'device');
+  assert.deepEqual(JSON.parse(storage.getItem(device.COPIES)), [run]);
+});

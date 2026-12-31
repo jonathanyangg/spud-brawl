@@ -222,6 +222,16 @@ try {
   assert.deepEqual(uploads.slice(before), [5400, 5900, 5900]);
   await panel(owner, false, tab);
   assert.deepEqual(await stats(), [5900, 21, 'factory', 'olive']);
+  const guestPanel = await context.newPage();
+  await guestPanel.route('**/api/config', route => route.fulfill({ json: { accounts: false } }));
+  await guestPanel.setViewportSize({ width: 320, height: 568 });
+  await panel(null, false, guestPanel);
+  assert.equal(await guestPanel.isHidden('#acct'), true);
+  const backups = guestPanel.locator('#localCopies button');
+  await backups.filter({ hasText: '· 700 XP' }).click({ timeout: 4000 });
+  assert.deepEqual(await guestPanel.evaluate(() => [p.xp, p.wk[0], p.camo[0], p.owned]), [700, 12, 'woodland', []]);
+  await backups.filter({ hasText: '· 900 XP' }).click({ timeout: 4000 });
+  assert.deepEqual(await guestPanel.evaluate(() => [p.xp, p.wk[1]]), [900, 14]);
   assert.deepEqual(errors, []);
   console.log('Shared tabs, account recovery, backup widths and storage denial ok');
 } finally { await browser.close(); }

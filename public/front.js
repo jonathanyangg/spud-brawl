@@ -7,7 +7,7 @@ import * as P from './progress.js';
 import { weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
-import { shop } from './account.js';
+import { shop, showGuestSave } from './account.js';
 import { setVolume } from './audio.js';
 import { setMusicOn } from './music.js';
 import { gunView } from './gun3d.js';
@@ -121,11 +121,11 @@ V.play = {
     const body = S.online
       ? row('find', 'Find a game', '', 'Join a public room, or a friend with their code.', 'big') + row('new', 'Create a room', '', 'Pick the game and map, then invite friends.') + opp + name
       : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + rows(S) + opp + name;
-    return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col">${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], equal() || `Carrying ${prog.loadout.map(g => WEAPONS[g].name).join(', ')}`);
+    return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col"><div class="guestSave" hidden></div>${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], equal() || `Carrying ${prog.loadout.map(g => WEAPONS[g].name).join(', ')}`);
   },
   find: () => `<div class="col fly find"><div id="roomList" aria-live="polite"></div><div class="inp"><label for="joinIn">Join with a code</label><input type="text" id="joinIn" maxlength="20" autocomplete="off" spellcheck="false" placeholder="spud-"><button type="button" class="btn" data-f="join" id="joinBtn">Join</button></div><p>Private rooms aren't listed: use their code or an invite link. In public rooms each player's game reports its own hits, so a modded one can cheat.</p></div>`,
   get first() { return settings.mode === 'online' ? 'find' : 'go'; },
-  drawn() { if (sub === 'find') drawRooms(); },
+  drawn() { showGuestSave(); if (sub === 'find') drawRooms(); },
   focus: peek,
   turn(id, d) { if (id === 'net') { settings.mode = settings.mode === 'online' ? 'bots' : 'online'; fix(); saveSettings(); } else if (!turnSetup(id, d)) return false; draw(id); return true; },
   enter(id) {
@@ -484,7 +484,7 @@ function onKey(e) {
     if (k === 'Escape') { e.preventDefault(); e.target.blur(); back(); } return;
   }
   if (k.startsWith('Arrow')) { e.preventDefault(); if ((k === 'ArrowLeft' || k === 'ArrowRight') && (!sub || sub === 'thr') && foc && V[scr].turn?.(foc, k === 'ArrowLeft' ? -1 : 1)) return; return move(k); }
-  if (k === 'Enter' || k === ' ') { if (e.target.closest?.('#profile')) return; e.preventDefault(); if (!e.repeat && foc) V[scr].enter(foc); return; }
+  if (k === 'Enter' || k === ' ') { if (e.target.closest?.('#profile, .guestSave')) return; e.preventDefault(); if (!e.repeat && foc) V[scr].enter(foc); return; }
   if (k === 'Escape' || k === 'Backspace') { e.preventDefault(); if (!e.repeat) back(); return; } if (e.repeat) return;
   if (l === 'q') return tabTo(-1); if (l === 'e') return tabTo(1); V[scr].key?.(l);
 }

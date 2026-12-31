@@ -7,17 +7,23 @@ const pendingKey = id => 'spudbrawl-pending-' + id;
 
 export const COPIES = 'spudbrawl-local-copies';
 export const localCopy = p => P.loadProgress(JSON.stringify(p), []);
-export function preserveLocal(p) {
+export function preserveLocal(p, previous) {
   const copies = JSON.parse(localStorage.getItem(COPIES) || '[]');
   const copy = localCopy(p);
-  if (!copies.some(c => JSON.stringify(c) === JSON.stringify(copy)))
-    localStorage.setItem(COPIES, JSON.stringify([...copies, copy]));
+  const snapshot = JSON.stringify(copy);
+  if (!copies.some(c => JSON.stringify(c) === snapshot)) {
+    const index = previous ? copies.findIndex(c => JSON.stringify(c) === previous) : -1;
+    copies[index < 0 ? copies.length : index] = copy;
+    localStorage.setItem(COPIES, JSON.stringify(copies));
+  }
+  return snapshot;
 }
 
 // A full local store can still leave room in this tab's session store.
 // Keep only sanitized guest data here, never a signed-in save or inventory.
 const RETRY = 'spudbrawl-guest-retry';
-let pendingGuest;
+let pendingGuest, activeBackup, guestState = 'device';
+export const guestSaveState = () => guestState;
 function baseline(raw) {
   return raw === null ? null : JSON.stringify(P.loadProgress(raw, []));
 }
@@ -27,36 +33,56 @@ function recoverTab() {
     if (record?.progress && Number.isSafeInteger(record.progress.xp) && record.progress.xp >= 0 &&
         (record.base == null || typeof record.base === 'string'))
       pendingGuest = { base: record.base, progress: localCopy(record.progress) };
+    if (pendingGuest && typeof record.previous === 'string') pendingGuest.previous = record.previous;
+    if (pendingGuest) guestState = 'tab';
   } catch {} // Missing, disabled or malformed session storage.
 }
 export function discardGuestRetry() {
+  activeBackup = undefined;
+  guestState = 'device';
   pendingGuest = null;
   try { sessionStorage.removeItem(RETRY); } catch {}
+}
+function cacheGuest() {
+  try {
+    sessionStorage.setItem(RETRY, JSON.stringify(pendingGuest));
+    guestState = 'tab';
+  } catch { guestState = 'memory'; }
 }
 export function retryGuest() {
   if (!pendingGuest) return;
   try {
     const { base, progress } = pendingGuest;
     const latest = baseline(localStorage.getItem(GUEST_KEY));
-    if (latest !== null && latest !== base) {
+    if (pendingGuest.previous || (latest !== null && latest !== base && latest !== JSON.stringify(progress))) {
       // Another tab advanced during the outage. Keep both, never add totals.
-      if (latest !== JSON.stringify(progress)) preserveLocal(progress);
-    } else if (!persist(progress, null)) return;
-    discardGuestRetry();
-  } catch {} // Keep the in-memory copy even when both stores are disabled.
+      const snapshot = preserveLocal(progress, pendingGuest.previous);
+      discardGuestRetry();
+      activeBackup = snapshot;
+      guestState = 'backup';
+      return;
+    }
+    if (latest === JSON.stringify(progress) || persist(progress, null)) {
+      discardGuestRetry();
+      return;
+    }
+  } catch {} // Device storage is still unavailable.
+  if (guestState !== 'tab') cacheGuest();
 }
 export function saveGuest(p) {
+  // Keep playing the independent run without replacing the primary on the next kill.
+  if (activeBackup && !pendingGuest) pendingGuest = { previous: activeBackup };
   if (!pendingGuest) {
-    if (persist(p, null)) return;
+    if (persist(p, null)) { guestState = 'device'; return; }
     let base;
     try { base = baseline(localStorage.getItem(GUEST_KEY)); } catch {}
     pendingGuest = { base, progress: localCopy(p) };
+    cacheGuest();
   } else {
     pendingGuest.progress = localCopy(p);
+    // The old tab copy no longer covers this edit.
+    guestState = 'memory';
     retryGuest();
-  }
-  if (pendingGuest) {
-    try { sessionStorage.setItem(RETRY, JSON.stringify(pendingGuest)); } catch {}
   }
 }
 
@@ -67,6 +93,9 @@ export function readGuest() {
   }
   retryGuest();
   if (pendingGuest) return localCopy(pendingGuest.progress);
+  // Reload and sign-out select the primary again.
+  activeBackup = undefined;
+  guestState = 'device';
   let raw;
   try { raw = localStorage.getItem(GUEST_KEY); }
   catch { return P.newProgress(); }
