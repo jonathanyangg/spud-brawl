@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { dropModel, hasModel, idleSoldier, topDetail } from './soldier.js';
 import { soldierMesh } from './game.js';
 import { Q } from './quality.js';
+import { applyLook } from './skins.js';
 
 export const ST = { scene: new THREE.Scene(), cam: new THREE.PerspectiveCamera(24, 1, 0.1, 60), men: new Map(), yaw: 0, spin: 0 };
 const SKIN = [0xd9a47a, 0xb07a52, 0xe8b894, 0x7a4b2e, 0xf1c6a0];
@@ -32,12 +33,18 @@ export function setMen(list) {
   const keep = new Set(list.map(m => m.id));
   for (const [id, m] of ST.men) if (!keep.has(id)) { drop(m); ST.men.delete(id); }
   for (const w of list) {
-    const sig = [w.uniform, w.camo, w.color].join('|'); let m = ST.men.get(w.id);
-    if (!m || m.sig !== sig) {
+    let m = ST.men.get(w.id);
+    if (!m || m.w.color !== w.color) {
       if (m) drop(m);
       let h = 0; for (const c of String(w.id)) h = (h * 31 + c.charCodeAt(0)) >>> 0;
       const mesh = soldierMesh('', w.color, false, { uniform: w.uniform, camo: w.camo, skin: SKIN[h % SKIN.length], hi: true }), blob = new THREE.Mesh(blobG, blobM); blob.position.y = 0.004;
-      const g = new THREE.Group(); g.add(mesh, blob); ST.scene.add(g); m = { g, mesh, sig, h, turn: w.turn }; ST.men.set(w.id, m);
+      const g = new THREE.Group(); g.add(mesh, blob); ST.scene.add(g); m = { g, mesh, h, turn: w.turn }; ST.men.set(w.id, m);
+    } else {
+      // Keep the rig and animation intact. idleSoldier copies these materials
+      // to the detailed model in the next stage draw.
+      const u = m.mesh.userData;
+      if (m.w.uniform !== w.uniform) applyLook(u.uniM, w.uniform);
+      if (m.w.camo !== w.camo) applyLook(u.gunM, w.camo);
     }
     m.w = w;
   }

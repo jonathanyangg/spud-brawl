@@ -13,6 +13,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { diveOf } from './config.js';
 import { gunModel } from './guns.js';
 import { loadModel, modelReady } from './models.js';
+import { finishSurface } from './skins.js';
 import { Q } from './quality.js';
 
 export const SOLDIER_URL = '/models/soldier.v1.glb';
@@ -132,7 +133,7 @@ function attach(g) {
     lods[+o.name[3]].push(o);
   });
   const gun = new THREE.Group(); gun.name = 'gun'; root.add(gun);
-  const camo = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ metalness: 0.3, roughness: 0.55 })), dark = new THREE.Mesh(camo.geometry, darkM), glass = new THREE.Mesh(camo.geometry, glassM), extra = new THREE.Mesh(camo.geometry, darkM);
+  const camo = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ metalness: 0.25, roughness: 0.5 })), dark = new THREE.Mesh(camo.geometry, darkM), glass = new THREE.Mesh(camo.geometry, glassM), extra = new THREE.Mesh(camo.geometry, darkM);
   for (const m of [camo, dark, glass, extra]) { m.castShadow = m !== glass; gun.add(m); }
   g.add(root); gun.add(u.muzzle); // tracers start at the new gun's muzzle
   u.model = { root, bones, lods, lod: -1, mats: Object.values(mats), gun, camo, dark, glass, extra, gunId: -1, fingers: '', s: { t: Math.random() * 9, c: 0, sl: 0, air: 0, spr: 0, dive: 0, bank: 0, kn: 0, heal: 0, rel: 0, seat: 0, rev: 0, fall: 0, glide: 0, amp: 0, mx: 0, mz: -1, y: null, blade: 1, pitch: 0 } };
@@ -346,7 +347,7 @@ const D0 = new THREE.Quaternion(), D1 = ctx => (ctx.dead ? ctx.dead.side : 0);
 function syncLook(u) {
   const m = u.model;
   for (const mt of m.mats) { const un = mt.userData.un; un.uUni.value = u.uniM.map || white; un.uUniC.value.copy(u.uniM.color); mt.emissive.copy(u.vestM.emissive).multiplyScalar(0.4); }
-  const g = m.camo.material; if (g.map !== u.gunM.map) { if (!!g.map !== !!u.gunM.map) g.needsUpdate = true; g.map = u.gunM.map; } g.color.copy(u.gunM.color);
+  const g = m.camo.material; if (g.map !== u.gunM.map) { if (!!g.map !== !!u.gunM.map) g.needsUpdate = true; g.map = u.gunM.map; finishSurface(g); } g.color.copy(u.gunM.color);
 }
 
 // ---------- detail, by how big they are on screen ----------

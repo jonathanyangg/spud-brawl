@@ -8,7 +8,7 @@ import { gunBuild } from './guns.js';
 import { FORE, GRIPS } from './grips.js';
 import { MED, medkitParts, rollModel, stripModel, clipModel, TAKE, windings } from './heals.js';
 import { makeArms } from './soldier.js';
-import { applyLook } from './skins.js';
+import { applyLook, paintGun } from './skins.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, smooth = k => k * k * (3 - 2 * k);
 const span = (k, a, b) => smooth(clamp((k - a) / (b - a), 0, 1)); // 0 before a, 1 after b
@@ -33,7 +33,7 @@ function buildGun(id) {
 }
 export const vmGun = i => guns[i] ||= buildGun(i); // built the first time it's needed
 function dressGun(g, i) {
-  const u = g.userData, m = u.m, ids = dress ? Object.keys(ATTACH).filter(k => attachFits(k, i) && dress.fitted(i, k)) : [], key = ids.join(); if (dress) applyLook(u.camoM, dress.camo[i]);
+  const u = g.userData, m = u.m, ids = dress ? Object.keys(ATTACH).filter(k => attachFits(k, i) && dress.fitted(i, k)) : [], key = ids.join(); if (dress) paintGun(u.camoM, dress.camo[i]);
   if (i === SHOTGUN && g.visible) shellM.color.setHex(ids.includes('hv') ? 0x15171a : 0x8a1c14);
   if (key === u.key) return; u.key = key; u.hv = ids.includes('hv');
   const G = gunBuild(i, 1, ids), old = u.G; u.G = G;

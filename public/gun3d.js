@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { ATTACH, attachFits, withPart } from './attachments.js';
 import { gunPiece, gunPlan } from './guns.js';
-import { applyLook } from './skins.js';
+import { paintGun } from './skins.js';
 import { bandageProp, medkitProp, nadeProp } from './loot.js';
 const PROP = { bandage: bandageProp, medkit: medkitProp }; // besides the throwables, for the inventory pictures
 const EXTRAS = ['quick', 'thick', 'ghost', 'rush', 'steady', 'legs'];
@@ -26,6 +26,13 @@ export function gunView(el, opts = {}) {
   const darkM = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.42 }), camoM = new THREE.MeshStandardMaterial({ color: 0x2b2e33, metalness: 0.25, roughness: 0.5 });
   const glassM = new THREE.MeshStandardMaterial({ color: 0x9fb4c4, metalness: 0.2, roughness: 0.05, transparent: true, opacity: 0.2, depthWrite: false });
   const lit = m => { const c = m.clone(); c.emissive = new THREE.Color(S.accent); c.emissiveIntensity = 0.55; return c; }; // the highlighted copy of a material
+  // Highlighted attachments used to keep a clone of the previous camo
+  // when switching back from the Camo tab. Share one lit finish per view.
+  const litCamo = lit(camoM);
+  function setFinish() {
+    paintGun(camoM, S.camo);
+    paintGun(litCamo, S.camo);
+  }
   const ghostM = new THREE.MeshBasicMaterial({ color: S.accent, transparent: true, opacity: 0.4, side: THREE.DoubleSide, depthWrite: false });
   const plain = (color, rough = 0.85, metal = 0) => new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
   let g = null, groups = {}, points = {}, size = 1, span = 1, hot = null, listeners = [], nodes = new Map(), plan = null, worn = '', far = {};
@@ -40,7 +47,7 @@ export function gunView(el, opts = {}) {
       g = new THREE.Group(); groups = {}; points = {}; const o = (PROP[S.nade] || nadeProp)(S.nade).clone(); g.add(o); const b = boxOf(o), d = b.getSize(new THREE.Vector3()), k = 0.4 / Math.max(d.x, d.y, d.z);
       o.position.sub(b.getCenter(new THREE.Vector3())); g.scale.setScalar(k); pivot.add(g); size = span = 0.4; render(); return;
     }
-    g = new THREE.Group(); groups = {}; points = {}; nodes = new Map(); plan = null; worn = '-'; pivot.add(g); applyLook(camoM, S.camo); dress(); render();
+    g = new THREE.Group(); groups = {}; points = {}; nodes = new Map(); plan = null; worn = '-'; pivot.add(g); setFinish(); dress(); render();
   }
   const node = e => { const key = `${e.name} ${e.kind}`; let h = nodes.get(key); if (!h) { nodes.set(key, h = new THREE.Group()); g.add(h); for (const k in KIND) if (e.p[k]) mesh(e.p[k], KIND[k], h).userData.kind = k; } h.position.z = e.dz; return h; };
   const boxIn = list => { const b = new THREE.Box3(), q = new THREE.Box3(); for (const [e, kinds] of list) for (const k of kinds) if (e.p[k]) b.union(q.copy(e.p[k].boundingBox || (e.p[k].computeBoundingBox(), e.p[k].boundingBox)).translate(new THREE.Vector3(0, 0, e.dz))); return b; };
@@ -103,7 +110,13 @@ export function gunView(el, opts = {}) {
   function dress() {
     if (S.nade) return; const att = fits(S.att), id = ATTACH[hot] && attachFits(hot, S.gun) ? hot : null, all = id && !att.includes(id) ? withPart(att, id) : att, key = all.join(); if (key !== worn) { worn = key; measure(all); }
     plan = gunPlan(S.gun, 1, all); for (const h of nodes.values()) h.visible = false;
-    const paint = (h, hl, on) => h.traverse(m => { if (m.isMesh) m.material = !hl ? m.userData.mat : on ? (m.userData.lit ||= lit(m.userData.mat)) : ghostM; });
+    const paint = (h, hl, on) => h.traverse(m => {
+      if (!m.isMesh) return;
+      const u = m.userData;
+      if (!hl) m.material = u.mat;
+      else if (!on) m.material = ghostM;
+      else m.material = u.mat === camoM ? litCamo : (u.lit ||= lit(u.mat));
+    });
     for (const e of plan.list) { const h = node(e); h.visible = true; paint(h, id ? e.name === id : hot && slotOf(e.name) === hot, !id || att.includes(id)); }
     for (const k of EXTRAS) if (groups[k]) { const on = S.perks.includes(k); groups[k].visible = on || hot === k; paint(groups[k], hot === k, on); }
   }
@@ -130,7 +143,7 @@ export function gunView(el, opts = {}) {
   new ResizeObserver(render).observe(el);
   const api = {
     state: S, el, canvas: cv, render, at, points: () => [...Object.keys(points), ...Object.keys(ATTACH).filter(k => attachFits(k, S.gun))],
-    set(o) { const re = ('gun' in o && o.gun !== S.gun) || ('nade' in o && o.nade !== S.nade); Object.assign(S, o); if (re) { hot = null; build(); } else { applyLook(camoM, S.camo); dress(); render(); } return api; },
+    set(o) { const re = ('gun' in o && o.gun !== S.gun) || ('nade' in o && o.nade !== S.nade); Object.assign(S, o); if (re) { hot = null; build(); } else { setFinish(); dress(); render(); } return api; },
     highlight(name) { hot = groups[name] || attachFits(name, S.gun) || plan?.list.some(e => slotOf(e.name) === name) ? name : null; dress(); render(); return api; }, // glows red when fitted, a red ghost when it isn't
     turnTo(yaw, pitch = 0, zoom) { goal = [yaw, pitch, zoom]; return api; },
     onDraw(f) { listeners.push(f); render(); return api; },

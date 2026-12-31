@@ -7,6 +7,7 @@ module.exports = async function checkInvite(browser, port, wait) {
   async function client(touch) {
     const page = await browser.newPage({ hasTouch: touch, viewport: touch ?
       { width: 320, height: 568 } : { width: 1024, height: 640 } });
+    if (process.argv.includes('--finish')) await page.emulateMedia({ reducedMotion: 'reduce' });
     page.on('pageerror', e => errors.push(e.name));
     page.setDefaultTimeout(20000);
     await page.addInitScript(touch => {
@@ -54,9 +55,21 @@ module.exports = async function checkInvite(browser, port, wait) {
     sessionStorage.seeded = '1';
     localStorage.setItem('spudbrawl-progress', JSON.stringify({ wk: [10], news: ['c0woodland'] }));
   });
+  const finish = process.argv.includes('--finish');
+  if (finish) await phone.addInitScript(() => {
+    localStorage.setItem('spudbrawl-progress', JSON.stringify({
+      xp: 50000, wk: [10, 25, 250, 25], wh: [0, 0, 50, 0],
+      camo: ['factory', 'desert', 'gold', 'desert'], news: ['c0woodland']
+    }));
+  });
   await phone.goto(link, { timeout: 120000 });
   await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
   await both(draw);
+  if (finish) {
+    await require('./finishrelay.cjs')({ host, phone, both, draw, wait });
+    assert.deepEqual(errors, []);
+    return;
+  }
   const goal = async (pg, selector, expected) => {
     const card = pg.locator(selector);
     assert.ok(await card.isVisible(), selector);

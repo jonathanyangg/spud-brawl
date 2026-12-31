@@ -288,6 +288,13 @@ export function lobbyChanged(groups) {
     }
     V.lobby.msg();
   }
+  // A peer can change gear without changing seats or readiness. Refresh
+  // only the 3D stage so an open leader menu and touch scroll survive.
+  if (onLobbyStage() && line.some(({ e }) => {
+    if (e === player) return false;
+    const w = ST.men.get(e.peer)?.w;
+    return !w || w.gun !== e.weapon || w.camo !== e.cm || w.uniform !== e.sk;
+  })) shots();
   readyKey = flags;
 }
 // where everyone stands: one row of up to six, the rest behind them in the gaps
@@ -295,8 +302,11 @@ let lobShot = null;
 function lineUp() {
   const n = line.length, front = n > 6 ? Math.ceil(n / 2) : n, W = innerWidth, H = innerHeight, left = W <= H ? 0 : (qs('.col')?.getBoundingClientRect().right || W * 0.28) + 24, frac = (W - left - 24) / W, gap = 1.12;
   line.forEach((p, i) => { p.back = i >= front; const m = p.back ? n - front : front, j = p.back ? i - front : i; p.x = (j - (m - 1) / 2) * gap + (p.back && m === front ? gap / 2 : 0); p.z = p.back ? -1.7 : -Math.abs(j - (m - 1) / 2) * 0.1; });
-  const fov = 25, wide = 2 * Math.tan(fov * Math.PI / 360) * (W / H) * frac, d = clamp((Math.max(front, 1) * gap + (n > front ? 0.6 : 0.35)) / wide, 4.7, 16);
-  lobShot = { fov, pos: [0, 1.25, d], at: [0, n > front ? 1.05 : 0.98, 0], ox: (left + (W - left) / 2 - W / 2) / H, oy: 0.015 };
+  // Leave the top quarter clear for the room code and countdown when
+  // a solo or duo fills the stage. Portrait uses its own stacked layout.
+  const close = W > H && n <= 2;
+  const fov = 25, wide = 2 * Math.tan(fov * Math.PI / 360) * (W / H) * frac, d = clamp((Math.max(front, 1) * gap + (n > front ? 0.6 : 0.35)) / wide, close ? (H < 480 ? 7.8 : 6.8) : 4.7, 16);
+  lobShot = { fov, pos: [0, 1.25, d], at: [0, n > front ? 1.05 : 0.98, 0], ox: (left + (W - left) / 2 - W / 2) / H, oy: close ? 0.1 : 0.015 };
 }
 
 // ---------- Guns: what you carry ----------
@@ -602,9 +612,10 @@ const slide = e => { const r = qs(`[data-sl="${sliding}"]`)?.getBoundingClientRe
 
 // ---------- the 3D stage behind it ----------
 // your soldier on the main menu and Operator, everyone in the lobby
+const onLobbyStage = () => scr === 'lobby' || (state === 'lobby' && (scr === 'me' || scr === 'set'));
 function shots(snap) {
   const own = { id: 'me', uniform: scr === 'op' && look ? look : prog.uniform, gun: prog.loadout[0], camo: prog.camo[prog.loadout[0]], color: '#4a5240', own: scr === 'op' };
-  if (scr === 'lobby' || (state === 'lobby' && ['me', 'set'].includes(scr))) {
+  if (onLobbyStage()) {
     if (!lobShot) lineUp();
     setMen(line.map(({ e, x, z }) => (e === player ? { ...own, own: false, color: e.color, x, z, turn: 0.32 - x * 0.12 } : { id: e.peer, uniform: P.LOOKS[e.sk] ? e.sk : 'olive', camo: P.LOOKS[e.cm] ? e.cm : 'factory', gun: WEAPONS[e.weapon] ? e.weapon : 3, color: e.color, x, z, turn: 0.32 - x * 0.12 }))); shot(lobShot, snap); return;
   }

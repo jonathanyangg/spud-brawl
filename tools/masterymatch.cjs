@@ -74,7 +74,20 @@ async function main() {
           access_token: crypto.randomUUID(), refresh_token: crypto.randomUUID(), expires_at: Date.now() / 1000 + 3600 }));
       });
     }
+    const finish = process.argv.includes('--finish');
+    const tier = process.argv.includes('--high') ? 'high' : 'low';
+    if (finish) await page.addInitScript(quality => {
+      localStorage.spudbrawl = JSON.stringify({ quality, game: 'ffa', map: 'depot', bots: 0 });
+      localStorage.setItem('spudbrawl-progress', JSON.stringify({
+        wk: [250, 25, 10], wh: [50], camo: ['factory', 'desert', 'woodland'], news: ['c0gold']
+      }));
+    }, tier);
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (finish) {
+      await require('./finish.cjs')(page, tier);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--returncamo')) {
       await require('./returncamo.cjs')(page, touch);
       assert.deepEqual(errors, []);
