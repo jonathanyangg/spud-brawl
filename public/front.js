@@ -4,7 +4,7 @@
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
-import { weaponGoal, weaponReport } from './mastery.js';
+import { playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
 import { shop, showGuestSave } from './account.js';
@@ -114,13 +114,25 @@ function peek(id) { // looking down the lists changes the picture
 
 const V = {};
 // ---------- Play ----------
+function nextCamo(mode) {
+  const report = playGoal(prog, mode);
+  if (!report) return '';
+  const { title, heading, summary, target: { camo, goals } } = report;
+  const pending = goals.filter(([, count, total]) => count < total);
+  const counts = pending.map(([label, count, total]) =>
+    `<span>${count}/${total} ${label.toLowerCase()}</span>`).join('');
+  const fraction = Math.min(...pending.map(([, count, total]) => count / total));
+  return `<div class="playGoal">${chip(camo)}<div><small>${heading} · ${summary}</small>
+    <strong>${title}</strong></div><div class="goalCounts">${counts}</div>
+    <i aria-hidden="true" style="width:${100 * fraction}%"></i></div>`;
+}
 V.play = {
   html() {
     const S = setup(), o = options(S), line = o.filter(q => ['ts', 'sq', 'bots', 'diff', 'lim'].includes(q[0])).slice(0, 2).map(q => (q[0] === 'bots' ? `${q[3]} bots` : q[0] === 'lim' ? `First to ${q[3]}` : optName(q))), opp = row('net', 'Opponents', cyc('net', S.online ? 'Online' : 'Bots'), S.online ? 'Real players, in a room of up to 12.' : 'Play offline against bots.');
     const name = row('name', 'Callsign', val(esc(settings.name)), 'The name other players see.');
     const body = S.online
       ? row('find', 'Find a game', '', 'Join a public room, or a friend with their code.', 'big') + row('new', 'Create a room', '', 'Pick the game and map, then invite friends.') + opp + name
-      : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + rows(S) + opp + name;
+      : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + nextCamo(S.g) + rows(S) + opp + name;
     return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col"><div class="guestSave" hidden></div>${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], equal() || `Carrying ${prog.loadout.map(g => WEAPONS[g].name).join(', ')}`);
   },
   find: () => `<div class="col fly find"><div id="roomList" aria-live="polite"></div><div class="inp"><label for="joinIn">Join with a code</label><input type="text" id="joinIn" maxlength="20" autocomplete="off" spellcheck="false" placeholder="spud-"><button type="button" class="btn" data-f="join" id="joinBtn">Join</button></div><p>Private rooms aren't listed: use their code or an invite link. In public rooms each player's game reports its own hits, so a modded one can cheat.</p></div>`,
@@ -147,7 +159,7 @@ export function drawRooms() {
 V.create = {
   html() {
     const S = setup();
-    return head('Create a room', tabs(), 'play') + `<div class="col">${row('make', 'Create room', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', '', 'id="makeBtn"')}${rows(S)}
+    return head('Create a room', tabs(), 'play') + `<div class="col">${row('make', 'Create room', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', '', 'id="makeBtn"')}${nextCamo(S.g)}${rows(S)}
       <div class="row inp"><label class="l" for="roomIn"><span class="n">Room code</span><input type="text" id="roomIn" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(code)}"></label></div>${row('inv', 'Copy invite link', copied ? val('Copied') : '', 'Opening it brings your friend straight to this room.')}</div>${flys()}${card(S)}` + foot([BACK, ['Enter', 'Select', 'Enter'], [ARROWS, 'Change']], 'You lead the room you create');
   },
   first: 'make', focus: peek,
@@ -166,7 +178,7 @@ const ready = e => (e === player ? net.ready : e.ready), group = t => (teamsOn()
 V.lobby = {
   html() {
     const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, n = 1 + net.remotes.size, e = pick && net.remotes.get(pick);
-    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${n} player${n > 1 ? 's' : ''}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${rows(S, can)}
+    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${n} player${n > 1 ? 's' : ''}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${nextCamo(S.g)}${rows(S, can)}
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
       <div class="lh" id="lobbyMsg"></div><div class="seats">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(q.color)}"><b><span>${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready'}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`

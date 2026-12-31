@@ -75,6 +75,11 @@ async function main() {
       });
     }
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (process.argv.includes('--goals')) {
+      await require('./playgoal.cjs')(page, touch);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--modes')) {
       await require('./modecheck.cjs')(page);
       assert.deepEqual(errors, []);
@@ -240,6 +245,7 @@ async function main() {
     if (quota) {
       assert.equal(await page.locator('#over .guestSave').getAttribute('data-save'), 'tab');
       await click(page.locator('#menuBtn'));
+      assert.match(await page.locator('#ui .playGoal').textContent(), /SMG\s*Urban\s*40\/50 kills/);
       const retry = page.locator('#ui .guestSave button');
       assert.ok(await retry.isVisible());
       if (process.env.CAPTURE_DIR) await page.screenshot({ path: `${process.env.CAPTURE_DIR}/menu.png` });
@@ -299,6 +305,7 @@ async function main() {
     }
     await page.reload({ timeout: 120000 });
     assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0], __spud.prog.matches]), ['woodland', 40, 2]);
+    if (!interrupt) assert.match(await page.locator('#ui .playGoal').textContent(), /SMG\s*Urban\s*40\/50 kills/);
     await loadout(false);
     if (interrupt) {
       // A direct invite starts in the lobby, bypassing the main menu.

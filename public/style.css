@@ -336,3 +336,24 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
   #overTbl :is(th,td){padding-inline:5px}
   #over .actions .btn{padding-inline:10px}
 }
+
+/* One passive weapon objective below the match action. */
+.playGoal{position:relative;display:flex;align-items:center;gap:9px;flex:none;padding:7px 10px 9px;background:linear-gradient(105deg,#1b2c38ed,#101b24ef);color:#f1f6fa;line-height:1.2;border-bottom:2px solid #344956}
+.playGoal .chip{width:34px;height:34px}
+.playGoal small,.playGoal strong{display:block}
+.playGoal small{font:600 max(11px,1.2rem)/1.25 SairaC,sans-serif;letter-spacing:.07em;text-transform:uppercase;color:#a7daf7}
+.playGoal strong{font-size:max(14px,1.55rem);font-weight:600}
+.goalCounts{margin-left:auto;text-align:right;color:#d6e6ef;font-size:max(12px,1.3rem)}
+.goalCounts span{display:block;white-space:nowrap}
+.playGoal>i:last-child{position:absolute;left:0;bottom:-2px;height:2px;background:#6bc6ff}
+@media(max-height:520px) and (orientation:landscape){
+  .playGoal{gap:6px;padding:4px 6px 5px}
+  .playGoal .chip{height:26px;width:26px}
+  .playGoal small{font-size:10px;letter-spacing:.02em}
+  .goalCounts{font:500 12px/1.2 SairaC,sans-serif}
+}
+@media(max-width:380px){
+  #hd h1{font-size:18px}
+  #me{gap:5px}
+  #me i,#me u{width:68px;white-space:nowrap}
+}

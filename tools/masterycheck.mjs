@@ -1,6 +1,6 @@
 // node tools/masterycheck.mjs
 import assert from 'node:assert/strict';
-import { masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
+import { playGoal, masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
 import { award, newProgress } from '../public/progress.js';
 
 const p = newProgress();
@@ -68,4 +68,22 @@ const earnedCamos = [{ key: 'c2nebula' }, { key: 'c5woodland' }, { key: 'c3crims
 assert.equal(masteryReport(ladder, tied, earnedCamos).target.wi, 3);
 assert.equal(masteryReport(ladder, tied, earnedCamos.slice(0, 2)).target.wi, 0);
 assert.equal(masteryReport(ladder, ladder.wk, earnedCamos).target.wi, 0);
+const menu = newProgress();
+const initial = structuredClone(menu);
+for (const mode of ['ffa', 'tdm', 'dom', 'fest', 'zombies'])
+  assert.deepEqual(playGoal(menu, mode), masteryReport(menu, menu.wk));
+for (const mode of ['br', 'aim']) assert.equal(playGoal(menu, mode), null);
+assert.equal(playGoal(menu, 'gungame').target.wi, 3);
+assert.equal(playGoal(menu, 'snipe').target.wi, 2);
+assert.equal(playGoal(menu, 'moon').target.wi, 5);
+assert.deepEqual(menu, initial);
+menu.wk[0] = 250; menu.wh[0] = 50;
+assert.equal(playGoal(menu, 'ffa').target.wi, 1);
+menu.wk[2] = 250; menu.wh[2] = 50;
+assert.equal(playGoal(menu, 'snipe'), null);
+menu.wk[1] = 250; menu.wh[1] = 50;
+assert.equal(playGoal(menu, 'ffa'), null);
+assert.equal(playGoal(menu, 'gungame').target.wi, 3);
+menu.wk.fill(250); menu.wh.fill(50);
+assert.equal(playGoal(menu, 'gungame'), null);
 console.log('Weapon mastery checks passed');

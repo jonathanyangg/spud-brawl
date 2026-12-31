@@ -1,5 +1,5 @@
 // Read-only summary of the free camo track. Match counts never enter the save.
-import { WEAPONS } from './config.js';
+import { GUNGAME, KNIFE, SNIPER, WEAPONS } from './config.js';
 import { CAMOS, LOOKS, camoUnlocked, weaponUnlocked } from './progress.js';
 
 export function masteryGoal(p, kills, earned = []) {
@@ -21,6 +21,21 @@ export function masteryGoal(p, kills, earned = []) {
 export function weaponGoal(p, wi) {
   const next = CAMOS.find(([id]) => !camoUnlocked(p, wi, id));
   return next ? camoGoal(p, wi, next) : { wi, camo: 'nebula', goals: [] };
+}
+
+// Only suggest weapons the player can use in this match. Aim targets
+// grant no camo credit and Battle Royale weapons depend on ground loot.
+export function playGoal(p, mode) {
+  if (mode === 'aim' || mode === 'br') return null;
+  const guns = mode === 'snipe' ? [SNIPER] : mode === 'moon' ? [KNIFE]
+    : mode === 'gungame' ? GUNGAME : p.loadout;
+  for (const wi of guns) {
+    const focus = weaponGoal(p, wi);
+    // Gold on this gun cannot advance the shared Nebula requirement.
+    if (!focus.goals.length || focus.camo === 'nebula') continue;
+    return weaponReport(p, focus);
+  }
+  return null;
 }
 
 function camoGoal(p, wi, [camo, total, heads]) {
