@@ -1,6 +1,7 @@
 // Serves the game from ./public and relays presence between players in the same room over /ws.
 // Clients own their health and report deaths. Locked BR rooms can order pickups at the relay.
 // Accounts, coins and payments live under /api (api.js) and stay off until their env vars are set.
+import { sendStatic } from './static-response.js';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -53,16 +54,16 @@ const server = createServer(async (req, res) => {
       const rel = path.slice(VENDOR.length), file = join(THREE_DIR, rel);
       if (!/^(build|examples[\\/]jsm)[\\/]/.test(rel) || !file.startsWith(THREE_DIR)) throw new Error('not served');
       const body = await readFile(file);
-      return res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable' }).end(body);
+      return sendStatic(req, res, body, TYPES[extname(file)] || 'application/octet-stream', 'public, max-age=31536000, immutable');
     }
     if (path === '/index.html' || path === '/' || path === '\\') { // the import map names the three.js version
       const html = (await readFile(join(PUBLIC, 'index.html'), 'utf8')).replaceAll('/vendor/three@VERSION/', VENDOR);
-      return res.writeHead(200, { 'content-type': TYPES['.html'], 'cache-control': 'no-cache' }).end(html);
+      return sendStatic(req, res, Buffer.from(html), TYPES['.html'], 'no-cache');
     }
     const file = join(PUBLIC, /[\\/]$/.test(path) ? path + 'index.html' : path); // normalize gives '\' on Windows
     if (!file.startsWith(PUBLIC)) throw new Error('outside public');
     const body = await readFile(file);
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': cacheFor(file) }).end(body);
+    return sendStatic(req, res, body, TYPES[extname(file)] || 'application/octet-stream', cacheFor(file));
   } catch {
     res.writeHead(404).end('Not found');
   }

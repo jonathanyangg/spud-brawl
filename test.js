@@ -307,7 +307,7 @@ const tick = () => new Promise(r => setTimeout(r, 100));
 // ---------- static files: three.js from node_modules, cache headers ----------
 {
   const THREE_VER = JSON.parse(readFileSync(new URL('./node_modules/three/package.json', import.meta.url), 'utf8')).version;
-  const get = p => fetch(`http://localhost:${PORT}${p}`);
+  const get = (p, options) => fetch(`http://localhost:${PORT}${p}`, options);
   const vendor = `/vendor/three@${THREE_VER}/`;
   const LONG = /\bmax-age=(\d+)\b.*\bimmutable\b|\bimmutable\b.*\bmax-age=(\d+)\b/;
   for (const p of ['build/three.module.js', 'examples/jsm/utils/SkeletonUtils.js']) {
@@ -341,6 +341,31 @@ const tick = () => new Promise(r => setTimeout(r, 100));
     assert.equal(map.three, `${vendor}build/three.module.js`, 'import map points at the installed three');
     assert.equal(map['three/addons/'], `${vendor}examples/jsm/`);
     assert.equal((await get(map.three)).status, 200, 'and that path is served');
+  }
+  for (const path of ['/', '/game.js', '/style.css', vendor + 'build/three.module.js']) {
+    const [plain, zipped] = await Promise.all(['gzip;q=0, *;q=1', 'br, GZip;q=0.7'].map(
+      encoding => get(path, { headers: { 'accept-encoding': encoding } })));
+    assert.equal(plain.headers.get('content-encoding'), null);
+    assert.equal(zipped.headers.get('content-encoding'), 'gzip');
+    assert.equal(zipped.headers.get('vary'), 'Accept-Encoding');
+    assert.ok(+zipped.headers.get('content-length') < +plain.headers.get('content-length'));
+    assert.deepEqual(await zipped.arrayBuffer(), await plain.arrayBuffer());
+    const tag = zipped.headers.get('etag');
+    assert.ok(tag && tag === plain.headers.get('etag'));
+    const hit = await get(path, { headers: { 'if-none-match': '"old", ' + tag } });
+    assert.equal(hit.status, 304);
+    assert.equal(hit.headers.get('etag'), tag);
+    assert.equal(hit.headers.get('cache-control'), zipped.headers.get('cache-control'));
+    assert.equal(hit.headers.get('vary'), 'Accept-Encoding');
+    assert.equal((await hit.arrayBuffer()).byteLength, 0);
+    const miss = await get(path, { method: 'HEAD', headers: { 'if-none-match': '"old"' } });
+    assert.equal(miss.status, 200);
+    assert.equal(miss.headers.get('etag'), tag);
+  }
+  for (const path of ['/rooms', '/models/operator.v1.glb']) {
+    const r = await get(path, { method: 'HEAD' });
+    assert.equal(r.headers.get('content-encoding'), null);
+    assert.equal(r.headers.get('etag'), null);
   }
   // game code and styles stay no-cache, so a deploy shows up on the next load
   for (const p of ['/game.js', '/maps/depot.js', '/style.css']) {
