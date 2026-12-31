@@ -185,7 +185,7 @@ function attach(g) {
   const camo = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({ metalness: 0.25, roughness: 0.5 })), dark = new THREE.Mesh(camo.geometry, darkM), glass = new THREE.Mesh(camo.geometry, glassM), extra = new THREE.Mesh(camo.geometry, darkM);
   for (const m of [camo, dark, glass, extra]) { m.castShadow = m !== glass; gun.add(m); }
   g.add(root); gun.add(u.muzzle); // tracers start at the new gun's muzzle
-  u.model = { root, bones, lods, lod: -1, mats: Object.values(mats), gun, camo, dark, glass, extra, gunId: -1, fingers: '', s: { t: Math.random() * 9, c: 0, sl: 0, air: 0, spr: 0, dive: 0, bank: 0, kn: 0, heal: 0, rel: 0, seat: 0, rev: 0, fall: 0, glide: 0, amp: 0, mx: 0, mz: -1, y: null, blade: 1, pitch: 0 } };
+  u.model = { root, bones, skeleton: skel, lods, lod: -1, mats: Object.values(mats), gun, camo, dark, glass, extra, gunId: -1, fingers: '', s: { t: Math.random() * 9, c: 0, sl: 0, air: 0, spr: 0, dive: 0, bank: 0, kn: 0, heal: 0, rel: 0, seat: 0, rev: 0, fall: 0, glide: 0, amp: 0, mx: 0, mz: -1, y: null, blade: 1, pitch: 0 } };
   if (u.zombie) {
     const h = R.bones.Head, q = h.q.clone().invert(), eyes = new THREE.Mesh(eyeGeo(), eyeM); gun.visible = false; // the eyes, set in the head's own space
     eyes.quaternion.copy(q); eyes.position.set(0, 1.689, -0.092).sub(h.p).applyQuaternion(q); bones.Head.add(eyes); u.model.eyes = eyes; u.model.z = zombieTraits(u.zombie);
@@ -197,8 +197,26 @@ const eyeM = new THREE.MeshBasicMaterial({ color: 0xffe9a0, toneMapped: false })
 const eyeGeo = () => (eyesG ||= mergeGeometries([-1, 1].map(s => new THREE.SphereGeometry(0.0115, 8, 6).translate(s * 0.033, 0, 0))));
 // how this one carries itself: every number is fixed by its id, so it moves the same on every screen
 function zombieTraits(id) { let s = (id * 7919 + 13) % 2147483647; const r = () => (s = (s * 16807) % 2147483647) / 2147483647; r(); return { tilt: (r() - 0.5) * 1, hunch: 0.16 + r() * 0.24, side: r() < 0.5 ? -1 : 1, limp: 0.45 + r() * 0.5, armL: -0.2 + r() * 0.36, armR: -0.2 + r() * 0.36, wide: r() * 0.1, rate: 0.7 + r() * 0.7, one: r() < 0.3 ? (r() < 0.5 ? -1 : 1) : 0 }; }
-// a zombie taken off the field: what it had to itself on the graphics card
-export function dropModel(g) { waiting.delete(g); g.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.dispose(); o.material.dispose(); } }); const c = g.userData.model?.camo; if (c) c.material.dispose(); }
+// Retire a soldier, including one still waiting for the shared rig. Every
+// LOD uses the same skeleton and materials. Mesh geometry, gun parts,
+// canopy, held props and finish textures belong to shared caches.
+export function dropModel(g) {
+  waiting.delete(g);
+  g.removeFromParent();
+  const u = g.userData;
+  if (u.retired) return;
+  u.retired = true;
+  if (u.tag) {
+    u.tag.material.map.dispose();
+    u.tag.material.dispose();
+  }
+  for (const material of u.ownMaterials || []) material.dispose();
+  if (u.model) {
+    u.model.skeleton.dispose();
+    for (const material of u.model.mats) material.dispose();
+    u.model.camo.material.dispose();
+  }
+}
 function setLod(m, l) { if (m.lod === l) return; m.lod = l; m.lods.forEach((list, i) => list.forEach(o => { o.visible = i === l; })); }
 function setGun(u, id) {
   const m = u.model; if (m.gunId === id) return; m.gunId = id;
@@ -412,7 +430,8 @@ export function idleSoldier(g, dt, gun = 3) { if (g.userData.model) poseModel(g,
 export const hasModel = g => !!g?.userData.model;
 // a still copy that can fall: a soldier with no name, holding the pose this one had
 export function fallenCopy(g, make) {
-  const c = make(); if (!c.userData.model) return null;
+  if (!R) return null; // make() immediately adds the copy to the scene
+  const c = make();
   if (g) { Object.assign(c.userData.model.s, g.userData.model.s); c.userData.bob = g.userData.bob; } // (your own body has no model to copy the pose from)
   return c;
 }

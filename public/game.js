@@ -62,7 +62,7 @@ import { gunPicture } from './gun3d.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
-import { detailFor, dressSoldier, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
+import { detailFor, dressSoldier, dropModel, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
 export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zombieState } from './modes/zombies.js';
@@ -362,7 +362,7 @@ export function soldierMesh(name, color, addToScene = true, look = {}) {
   const ownGun = aim.children.filter(m => m.material === gunM);
   // the heals, held out in both hands while they use one (the gun is put away meanwhile)
   const { bandage, medkit } = heldProps(); bandage.position.set(0.09, -0.1, -0.44); medkit.position.set(0.05, -0.12, -0.46); bandage.visible = medkit.visible = false; aim.add(bandage, medkit);
-  g.userData = { legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0, zombie: look.zombie || 0, hi: !!look.hi }; // hi: the detailed gun, for close-ups
+  g.userData = { ownMaterials: [vestM, helmM, skinM, uniM, gunM], legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0, zombie: look.zombie || 0, hi: !!look.hi }; // hi: the detailed gun, for close-ups
   if (name) setTag(g, name, color, look.lv);
   if (addToScene) scene.add(g);
   if (!look.box) dressSoldier(g, color);
@@ -471,20 +471,32 @@ const piles = []; // fallen soldiers, cleared after a while
 // by: who did it (a body falls away from them)
 export function corpse(t, by) {
   if (fallenBody(t, by)) return;
-  const src = t.mesh || (t.corpseSrc ||= soldierMesh('', t.color, false, { uniform: prog.uniform }));
+  const src = t.mesh || (t.corpseSrc ||= soldierMesh('', t.color, false, { uniform: prog.uniform, box: true }));
   if (!t.mesh && t.guns[t.weapon]) applyLook(src.userData.gunM, prog.camo[t.guns[t.weapon].id]);
   const ud = src.userData; src.userData = {}; // clone() would JSON-copy userData, which holds scene objects
-  const g = src.clone(); src.userData = ud;    // shares geometry and materials
-  g.traverse(o => { if (o.isSprite) o.visible = false; });
+  const g = src.clone(); src.userData = ud;
+  // A fallback body can outlive the player that left or respawned. Give it
+  // its own mutable colours while continuing to share textures and geometry.
+  const copies = new Map(ud.ownMaterials.map(m => [m, m.clone()]));
+  g.userData.ownMaterials = [...copies.values()];
+  g.traverse(o => {
+    if (o.isSprite) o.visible = false;
+    if (copies.has(o.material)) o.material = copies.get(o.material);
+  });
   g.visible = true; g.rotation.order = 'YXZ';
   g.position.set(t.pos.x, floorBelow(t.pos.x, t.pos.y + 0.3, t.pos.z) + 0.14, t.pos.z); g.rotation.set(Math.PI / 2 * 0.96, t.yaw + rand(-0.3, 0.3), 0);
   scene.add(g);
   piles.push({ g, born: now });
   if (piles.length > 24) clearPile(piles.shift());
 }
-function clearPile(p) {
-  scene.remove(p.g);
-  if (p.e) p.g.traverse(o => { if (o.isSkinnedMesh) { o.skeleton.dispose(); o.material.dispose(); } });
+function clearPile(p) { dropModel(p.g); }
+function clearBodies() {
+  for (const p of piles) clearPile(p);
+  piles.length = 0;
+  if (player.corpseSrc) {
+    dropModel(player.corpseSrc);
+    player.corpseSrc = null;
+  }
 }
 // the realistic soldier drops where they stood, from the pose they were in, and lies still
 function fallenBody(t, by) {
@@ -1806,6 +1818,7 @@ function waitForMenu() {
 export function setState(s) {
   if (s !== 'playing') { wind(0); blimpSound(null); }
   state = s;
+  if (s === 'menu' || s === 'lobby') clearBodies();
   if ((s === 'menu' || s === 'lobby') && menuWait) {
     resolveMenu();
     menuWait = resolveMenu = null;
@@ -1872,7 +1885,7 @@ export function setMap(name) {
   if (name === currentMap) return;
   loadMap(scene, name); setLook(mapLook); resetSolids();
   for (const n of nades) scene.remove(n.m); nades.length = 0;
-  for (const pl of piles) clearPile(pl); piles.length = 0;
+  clearBodies();
 }
 // a moment of the map's picture while its shaders and textures get ready
 let loadT = 0;
@@ -1899,10 +1912,10 @@ export function startGame(fromLink = false) {
   resetZombies(); stopAim(); fx.flash = 0; resetOrder();
   player.name = settings.name;
   player.color = mode === 'online' ? myHat : PLAYER_COLOR;
-  player.corpseSrc = null; resetRun();
+  resetRun();
   net.m = 1; net.ev = [];
   for (const n of nades) scene.remove(n.m); nades.length = 0;
-  for (const pl of piles) clearPile(pl); piles.length = 0;
+  clearBodies();
   $('feed').innerHTML = '';
   setMap(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
   resetTeamScore(); resetBR(); resetCod(); clearEffects();
@@ -1949,6 +1962,7 @@ export function beginMatch(m, mine) {
   // events as new-round hits or kills. Sequence numbers stay monotonic.
   net.ev = [];
   resetOrder(); // a respawn keeps slot changes, a new round starts with the saved loadout
+  clearBodies();
   setMatch(m); net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
   resetTeamScore(); resetBR(); resetCod(); clearEffects();

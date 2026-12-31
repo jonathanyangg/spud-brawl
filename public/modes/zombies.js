@@ -11,7 +11,7 @@ import { dropModel, hasModel } from '../soldier.js';
 import { boardRow } from './runs.js';
 import {
   _b, angDiff, bleed, bodyC, corpse, damage, ents, game, grip, mode, moveEntity, newEntity, now, pick, player, poseSoldier, refreshVM,
-  relockAfterDeath, respawn, scene, setState, showOverXp, soldierMesh, state
+  relockAfterDeath, respawn, setState, showOverXp, soldierMesh, state
 } from '../game.js';
 
 // ---------- zombies: co-op waves ----------
@@ -53,7 +53,7 @@ function addZombie(id, x, z, remote) {
 }
 function removeZombie(z, died, by) {
   if (died) { bodyC(z, _b); bleed(_b, true, 1); if (hasModel(z.mesh)) corpse(z, by || null); } // it drops where it stood
-  z.alive = false; scene.remove(z.mesh); dropModel(z.mesh);
+  z.alive = false; dropModel(z.mesh);
   Z.list.splice(Z.list.indexOf(z), 1); Z.byId.delete(z.zid);
   const i = ents.indexOf(z); if (i >= 0) ents.splice(i, 1);
 }

@@ -1,4 +1,5 @@
 // Bots: their brains (offline, and on the bot host online), the roster, and drawing the host's bots on everyone else's screen.
+import { dropModel } from './soldier.js';
 import { decodeBotKit, encodeBotKit, restoreBotKit } from './botkit.js';
 import { BOT_NAMES, DIFF, H, HATS, JUMP, KNOCK, R, STEP, TEAM_COLORS, WEAPONS } from './config.js';
 import { HALF, LIMIT, PADS, PAD_R, STAIRS, boxes, currentMap } from './world.js';
@@ -7,7 +8,7 @@ import { sfxShot } from './audio.js';
 import { V3, clamp, rand } from './util.js';
 import {
   DROP_ST, FLIGHT, HEAL_KEYS, LOOT_WINDOW, _f, _h, _o, angDiff, botArm, botDrop, botLoot, botThrow, botSquads, cfg, squadBotCount, distVol, ents, eyePos, fwdVec, grip, headC, moveEntity,
-  idOf, isUp, muzzleOf, newEntity, now, oneLife, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, setCanopy, soldierMesh, squadsOn,
+  idOf, isUp, muzzleOf, newEntity, now, oneLife, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, setCanopy, soldierMesh, squadsOn,
   startHeal, startReload, startRevive, state, storm, teams, teamsOn, tracer, tryFire, versus
 } from './game.js';
 import { botHost, cleanName, net, num, quiet, r2, remoteDrop, remoteReload } from './netsync.js';
@@ -16,7 +17,7 @@ import { domGoal, domOn } from './modes/cod.js';
 
 // teams: the team of each bot (team deathmatch), or nothing
 export function setupBots(n, diff, teams) {
-  for (const e of ents) if (e.mesh) scene.remove(e.mesh);
+  for (const e of ents) if (e.mesh) dropModel(e.mesh);
   ents.length = 0; ents.push(player);
   for (let i = 0; i < n; i++) makeBot(teams ? teams[i] : undefined, diff);
 }
@@ -45,7 +46,7 @@ export function handOffBots() {
 }
 function removeBot(b, bank = true) {
   if (bank && teamsOn() && b.team !== undefined) teams.bank[b.team] += b.kills; // their kills still count for the team
-  scene.remove(b.mesh); ents.splice(ents.indexOf(b), 1); scoresChanged();
+  dropModel(b.mesh); ents.splice(ents.indexOf(b), 1); scoresChanged();
 }
 
 // ---------- bot brains ----------
@@ -311,7 +312,7 @@ function botShotFx(b) {
   sfxShot(w.id, distVol(b.pos), { sup: !!b.su, by: b });
 }
 export function removeNetBot(b) {
-  scene.remove(b.mesh); net.bots.delete(b.peer);
+  dropModel(b.mesh); net.bots.delete(b.peer);
   const i = ents.indexOf(b); if (i >= 0) ents.splice(i, 1);
   scoresChanged();
 }
