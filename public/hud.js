@@ -27,7 +27,7 @@ import { DOM, domOn, killMedals, medal, redDot, scanOn } from './modes/cod.js';
 // ---------- HUD ----------
 const txtCache = new Map();
 // screen effects other modules set: flash (a flashbang's white-out), dmg and dmgFrom (the red arrow toward who hit you)
-export const fx = { flash: 0, dmg: 0, dmgFrom: null };
+export const fx = { flash: 0, dmg: 0, dmgFrom: new V3(), armorUntil: 0 };
 // the scoreboard order, worked out again after scoresChanged()
 let leaderCache = null;
 export function scoresChanged() { leaderCache = null; }
@@ -179,7 +179,8 @@ export function updateHUD(dt, viewportHeight) {
   fx.flash = Math.max(0, fx.flash - dt); $('flashFx').style.opacity = clamp(fx.flash, 0, 1);
   $('stunFx').style.opacity = now < p.stunUntil ? clamp((p.stunUntil - now) / 1.5, 0, 0.8) : 0;
   if (game === 'zombies' || game === 'aim' || oneLife()) updateScoreTop();
-  $('reloadTxt').hidden = !p.reloading;
+  $('armorBreak').hidden = !p.alive || !!p.knock || p.armor > 0 || now >= fx.armorUntil;
+  $('reloadTxt').hidden = !p.alive || !p.reloading;
   if (p.reloading) {
     const T = Math.max(0.01, p.reloadEnd - p.reloadStart);
     $('reloadFill').style.width = (100 * clamp((now - p.reloadStart) / T, 0, 1)).toFixed(1) + '%';
@@ -196,12 +197,13 @@ export function updateHUD(dt, viewportHeight) {
   const since = now - p.lastHurt;
   $('hurt').style.opacity = clamp((since < 0.5 ? 0.6 * (1 - since / 0.5) : 0) + (p.alive && p.hp < 35 ? 0.25 + 0.1 * Math.sin(now * 5) : 0), 0, 1);
   fx.dmg = Math.max(0, fx.dmg - dt * 0.9);
-  if (fx.dmgFrom && fx.dmg > 0) {
-    const rx = fx.dmgFrom.pos.x - p.pos.x, rz = fx.dmgFrom.pos.z - p.pos.z, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
+  // The cue marks the direction of impact, even if the shooter moves away.
+  if (fx.dmg > 0) {
+    const rx = fx.dmgFrom.x, rz = fx.dmgFrom.z, sy = Math.sin(p.yaw), cy = Math.cos(p.yaw);
     const ang = Math.atan2(rx * cy - rz * sy, -rx * sy - rz * cy);
     $('dmgdir').style.transform = `rotate(${ang}rad)`;
   }
-  $('dmgdir').style.opacity = fx.dmg;
+  $('dmgdir').style.opacity = p.alive ? fx.dmg : 0;
 }
 
 // ---------- XP and unlocks ----------
@@ -445,8 +447,11 @@ function setPrompt(s) {
   $('prompt').hidden = !s; if (txtCache.get('prompt') === s) return; txtCache.set('prompt', s);
   const i = s.indexOf(' \u00b7 '), k = i > 0 ? s.slice(0, i) : '', hold = k.startsWith('Hold '), el = $('prompt'); el.textContent = '';
   if (!k || k === 'Slots full') { el.textContent = s; return; }
-  if (hold) el.append('Hold '); if (!touchUI()) { const b = document.createElement('span'); b.className = 'key'; b.textContent = hold ? k.slice(5) : k; el.append(b); }
-  el.append(hold && touchUI() ? 'Use: ' + s.slice(i + 3) : s.slice(i + 3));
+  if (!touchUI()) {
+    if (hold) el.append('Hold ');
+    const b = document.createElement('span'); b.className = 'key'; b.textContent = hold ? k.slice(5) : k; el.append(b);
+  }
+  el.append(hold && touchUI() ? 'Hold Use to revive ' + s.slice(i + 3).replace(/^Revive /, '') : s.slice(i + 3));
 }
 function lookedAtGun() {
   camera.getWorldDirection(_lf);
@@ -479,7 +484,10 @@ function updateSquadHud() {
 }
 function updateBRHud() {
   const p = player, br = oneLife() && p.alive; let s = '';
-  const nv = state === 'playing' && !p.vehicle ? nearVehicle(p) : null;
+  // Match useKey's order so a vehicle beside a downed teammate never masks Revive.
+  const busy = p.knock || p.rev || p.useT;
+  const kd = br && !busy && !p.drop && !p.vehicle ? nearKnocked(p) : null;
+  const nv = state === 'playing' && p.alive && !busy && !p.vehicle && !kd ? nearVehicle(p) : null;
   if (state === 'playing' && p.vehicle) s = `${keyName(binds.use)} · Get out`;
   else if (nv) s = `${keyName(binds.use)} · Drive ${nv.k.name}`;
   else if (br && p.drop) {
@@ -487,9 +495,9 @@ function updateBRHud() {
     if (d.stage === 'ride') s = t < FLIGHT.inStart ? 'Heading for the island…' : `${kj} · Jump (pushed out in ${Math.max(0, Math.ceil((FLIGHT.inEnd - t) * FLIGHT.dur))}s)`;
     else if (d.stage === 'fall') s = `${kj} · Open glider · ${Math.max(0, Math.round(p.pos.y))} m${d.dive < 0.3 && now - d.at < 5 ? ' · Look down to dive' : ''}`;
   } else if (br) {
-    const ku = keyName(binds.use), kd = p.knock || p.rev ? null : nearKnocked(p), c = kd || p.knock || p.rev ? null : nearChest(p);
+    const ku = keyName(binds.use), c = kd || busy ? null : nearChest(p);
     if (kd) s = `Hold ${ku} · Revive ${kd.name}`;
-    else if (p.knock || p.rev) s = '';
+    else if (busy) s = '';
     else if (c) s = `${ku} · Open chest`;
     else {
       const it = nearGun(p);
@@ -497,9 +505,13 @@ function updateBRHud() {
       else if (it) s = knifeFull(p) ? `Slots full · hold a gun to swap for ${lootName(it)}` : `${ku} · ${p.guns.length < MAX_SLOTS ? 'Pick up' : 'Swap for'} ${lootName(it)}`;
     }
   }
-  setPrompt(s); $('prompt').classList.toggle('low', !!(br && p.drop)); // clear of the blimp
+  if (touchUI()) {
+    const use = document.querySelector('.tUse');
+    if (use) use.classList.toggle('revive', !!(kd || p.rev));
+  }
+  setPrompt(p.reloading && !kd && !p.drop ? '' : s); $('prompt').classList.toggle('low', !!(br && p.drop)); // clear of the blimp
   // the gun under your crosshair (up to 15 m away) or at your feet: its rarity, name, what it does and its parts
-  const at = br && !p.drop ? lookedAtGun() || nearGun(p) : null, lk = at?.kind === 'gun' ? at : null, tag = $('lookTag');
+  const at = br && !p.drop && !busy && !kd && !p.reloading ? lookedAtGun() || nearGun(p) : null, lk = at?.kind === 'gun' ? at : null, tag = $('lookTag');
   tag.hidden = !lk;
   if (lk) {
     const W = brGun(lk.w, lk.r | 0, lk.b | 0);

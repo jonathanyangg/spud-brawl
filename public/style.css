@@ -490,3 +490,82 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
 @media(max-height:480px) and (orientation:landscape){
   html.touch #netStatus.connected{display:none}
 }
+
+/* Separate combat actions from passive rewards and the killcam. */
+#armorBreak{position:absolute;bottom:calc(100% + 5px);left:0;color:#b2e4ff;background:#071928da;border-left:2px solid var(--bl);padding:2px 6px;font-size:max(12px,1.3rem);font-weight:600;white-space:nowrap}
+#domMsg:not(:empty){background:#08131dbd;padding:1px 5px;border-radius:2px}
+#hud:has(#prompt:not([hidden])) #reloadTxt{visibility:hidden}
+@media(max-height:390px),(max-width:480px){
+  html.touch #botleft:has(#armorBreak:not([hidden])) #heals{visibility:hidden}
+}
+#death .card{min-width:min(36rem,100%);max-width:100%;overflow-wrap:anywhere}
+#deathBy,#deathHow{max-width:100%}
+#death.killcam{padding-bottom:calc(6vh + 1rem)}
+#death.killcam .card{border-top:2px solid var(--r);background:#08111bee}
+#death.killcam .lbl{display:none}
+#deathCount{font-weight:600;font-variant-numeric:tabular-nums}
+#killcamTag{top:calc(6vh + 10px);font-size:clamp(15px,2.6vh,28px)}
+#app:has(#death.killcam:not([hidden])) .hud>:not(#killcamTag){visibility:hidden}
+#useBar,#reloadTxt,#prompt{background:#08131dcc;padding:4px 8px;border-radius:2px;line-height:1.25;overflow-wrap:anywhere}
+#useBar:not(.down) #useFill{background:var(--g)}
+#prompt{max-width:90vw;text-align:center;white-space:normal}
+.tUse.revive{background:#143420db;box-shadow:inset 0 0 0 2px var(--g)}
+.tUse.revive:after{content:"USE";font:600 10px Saira,sans-serif;margin-top:-6px;color:#c8ffbb}
+#hud:has(#useBar:not([hidden])) #toast{visibility:hidden}
+@media(max-height:480px){
+  #killcamTag{top:calc(6vh + 7px)}
+  #death.killcam .card{padding:7px 14px;gap:2px}
+  #death.killcam h2{font-size:17px}
+  #useBar,#reloadTxt,#prompt:not(.low){width:clamp(160px,32vw,240px);top:calc(50% + 34px);justify-content:center}
+  #dmgdir{width:150px;height:150px;margin:-75px 0 0 -75px}
+  html.touch #armorBreak{left:auto;right:0}
+  html.touch #topleft{top:8px;left:max(10px,var(--sl));gap:3px;width:110px}
+  html.touch #mmBox{height:82px}
+  html.touch #squadHud{width:106px;gap:2px;background:#07131b8c}
+  html.touch #squadHud b{font-size:11px;line-height:1.1}
+  html.touch #feed{position:fixed;left:124px;bottom:64px;align-items:flex-start}
+  html.touch #feed li{font-size:11px;gap:3px;max-width:155px;height:16px;padding-inline:3px;background:#08121ab8}
+  html.touch #feed .sil{width:30px}
+  html.touch #feed .ic{width:12px}
+  html.touch #feed li:nth-last-child(n+3){display:none}
+  html.touch #toast{bottom:96px;max-width:38vw;text-align:center;white-space:normal;font-size:12px;overflow-wrap:anywhere}
+}
+@media(max-height:390px) and (orientation:landscape){
+  .tPad{grid-template-columns:repeat(3,44px);grid-auto-rows:44px;gap:5px;right:max(8px,var(--sr));bottom:max(8px,var(--sb))}
+  html.touch #hpbox{gap:4px}
+  html.touch #hpnum{font-size:23px;min-width:32px}
+  html.touch .bs{width:64px}
+  html.touch #heals{position:absolute;bottom:26px;right:0}
+  html.touch #armorBreak{bottom:26px}
+  html.touch #held{gap:5px}
+  html.touch #gunPic{width:64px}
+  html.touch #wpic{height:20px}
+  html.touch #ammo{min-width:24px}
+  html.touch #ammo b{font-size:22px}
+  html.touch #wname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html.touch #compass{width:220px;margin-left:-110px}
+}
+@media(max-width:480px) and (orientation:portrait){
+  html.touch #squadHud{width:106px;gap:3px}
+  html.touch #squadHud small{display:none}
+  html.touch #squadHud .sqRow b{font-size:11px}
+  html.touch #dmgdir{width:148px;height:148px;margin:-74px 0 0 -74px}
+  html.touch #armorBreak{bottom:25px;top:auto}
+  html.touch .tBand,html.touch .tMed{position:fixed;bottom:calc(186px + var(--sb));width:44px;height:44px}
+  html.touch .tBand{left:14px}
+  html.touch .tMed{left:65px}
+  html.touch :is(#reloadTxt,#useBar,#prompt:not(.low)){
+    left:auto;right:10px;top:auto;bottom:calc(50% + 34px);width:calc(100% - 136px);
+    text-align:center;transform:none;justify-content:center;margin:0;
+  }
+  html.touch #hud:has(:is(#reloadTxt,#useBar,#prompt):not([hidden])) #feed li:nth-last-child(n+3){display:none}
+  html.touch #toast{bottom:auto;top:calc(50% + 30px);left:10px;max-width:42vw;transform:none;font-size:12px;white-space:normal;overflow-wrap:anywhere}
+  html.touch #domMsg{left:calc(50% + 54px);top:146px;font-size:12px}
+  html.touch #xpPop{left:auto;right:10px;top:calc(50% - 54px);max-width:52vw;font-size:12px;text-overflow:ellipsis;overflow:hidden}
+  html.touch #medals{left:10px;top:calc(50% + 24px);font-size:12px}
+  html.touch .medal{gap:3px}
+  html.touch #hud:has(.medal:not(.out)) #toast{visibility:hidden}
+  html.touch #banner{top:78px;width:calc(100% - 136px);right:10px;left:auto;transform:none;background:#0b1823eb;z-index:1}
+  html.touch #banner .big{font-size:17px}
+  html.touch #banner .un{padding:2px 4px;white-space:normal}
+}

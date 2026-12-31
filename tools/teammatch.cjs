@@ -10,7 +10,8 @@ const { once } = require('node:events');
 const { chromium } = require('playwright');
 
 async function main() {
-  const mode = process.argv.includes('--dom') ? 'dom' : 'tdm';
+  const combat = process.argv.includes('--combat');
+  const mode = combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
   const port = 28798;
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
   let browser;
@@ -24,7 +25,9 @@ async function main() {
       return;
     }
     async function connect(peer) {
-      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+      const page = await browser.newPage(combat && peer === 'driver02'
+        ? { isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 } }
+        : { viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
       await page.addInitScript(({ jitter, retry }) => {
         localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'depot', game: 'tdm' });
@@ -84,17 +87,18 @@ async function main() {
         };
       }, { jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
-      await page.evaluate(async ({ id, mode }) => {
+      await page.evaluate(async ({ id, mode, combat }) => {
         const { net, settings, player } = __spud;
         const game = await import('/game.js'), sync = await import('/netsync.js'), cod = await import('/modes/cod.js');
         let clock = performance.now() + 500;
         net.myPeer = id;
         window.qa = { net, game, sync, cod, player, other: () => net.remotes.values().next().value,
+          draw: () => game.tick(clock += 50, true),
           send: () => sync.netSend(true), advance: n => { for (let i = 0; i < n; i++) game.tick(clock += 50, false); } };
-        document.querySelector('#nameIn').value = id;
+        document.querySelector('#nameIn').value = combat && id === 'driver01' ? 'WWWWWWWWWWWWWW01' : id;
         Object.assign(settings, { mode: 'online', room: 'teamqa', game: mode, map: 'depot', bots: 0, ts: 1, lim: 20, side: 'split', pub: false });
         __spud.startGame();
-      }, { id: peer, mode });
+      }, { id: peer, mode, combat });
       await wait(page, () => qa.net.status === 'ready');
       clients.push(page);
       return page;
@@ -108,6 +112,11 @@ async function main() {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();
       return __spud.state === 'playing' && qa.other().alive;
     }));
+    if (combat) {
+      await require('./combatcheck.cjs')(host, guest, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     const scores = pg => pg.evaluate(() => qa.game.teamScore());
     const reconnect = async (pg, other) => {
       await pg.evaluate(() => dropRelay());

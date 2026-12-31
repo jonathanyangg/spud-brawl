@@ -53,7 +53,7 @@ import {
 import { diveOf } from './config.js';
 import { listen } from './space.js';
 import { clearPendingInput, freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
-import { touchUI, updateTouch } from './touch.js';
+import { TOUCH, touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { ic } from './icons.js';
@@ -372,6 +372,12 @@ export function poseSoldier(e, dt) {
   if (u.tag) {
     const ally = sameTeam(e, player);
     u.tag.visible = ally || !versus(); // zombies and the range: everyone's on your side
+    if (u.tag.visible && viewHeight) {
+      // Limit projected width at revive distance without enlarging distant tags.
+      const depth = Math.max(0, -_b.copy(e.pos).applyMatrix4(camera.matrixWorldInverse).z);
+      const width = Math.min(2.375, Math.min(180, viewWidth * .46) * 2 * depth / (viewHeight * camera.projectionMatrix.elements[5]));
+      u.tag.scale.set(width, width / 5, 1);
+    }
     if (u.tag.material.depthTest === ally) { u.tag.material.depthTest = !ally; u.tag.renderOrder = ally ? 10 : 0; }
   }
   const run = e.seated ? 0 : Math.min(1, sp / 6) * (1 - e.slideK), c = e.seated || revTarget(e) ? 1 : e.crouch * (1 - e.slideK), s = e.slideK; // reviving: kneel
@@ -543,7 +549,10 @@ export function respawn(e) {
   if (e.vehicle) exitVehicle(e);
   e.res = { light: 0, shells: 0, heavy: 0, rockets: 0 }; e.heals = { bandage: 0, medkit: 0 }; e.frags = 0; e.useT = null; e.drop = null; e.landedAt = -99; e.hurtBy = null;
   e.knock = null; e.rev = null;
-  if (e.isPlayer) endSpec();
+  if (e.isPlayer) {
+    endSpec(); fx.dmg = 0; fx.armorUntil = 0;
+    $('killcamTag').hidden = true;
+  }
   if (!e.isPlayer) {
     e.ai.target = null; e.ai.visible = false; e.ai.goal = null; e.climb = null;
     e.mesh.visible = true; e.mesh.position.copy(e.pos); setCanopy(e, false); e.ai.loot = null;
@@ -648,7 +657,7 @@ export function gunGameStep(e) {
 // ---------- combat ----------
 export function startReload(e) {
   const w = e.guns[e.weapon];
-  if (e.reloading || e.useT || e.knock || e.ammo[e.weapon] >= w.mag) return;
+  if (!e.alive || e.reloading || e.useT || e.rev || e.knock || e.ammo[e.weapon] >= w.mag) return;
   const at = AMMO_OF[w.id];
   if (carries(e) && at && !(e.res[at] > 0)) { if (e.isPlayer && now > (e.noAmmoAt || 0)) { sfxDry(); toast('Out of <em></em>', AMMO[at].name, false); e.noAmmoAt = now + 1.5; } return; }
   const rt = w.reload * (perk(e, 'quick') ? 0.7 : 1); // Quick Peel
@@ -759,11 +768,14 @@ export function damage(t, amt, src, wname, head, pt) {
     return;
   }
   if ((wname === 'RPG' || wname === 'Frag') && perk(t, 'thick')) amt *= 0.6; // Thick Skin
-  if (t.armor > 0) { const a = Math.min(t.armor, amt); t.armor -= a; amt -= a; } // Peel Plating soaks it up first
+  if (t.armor > 0) {
+    const a = Math.min(t.armor, amt); t.armor -= a; amt -= a;
+    if (t.isPlayer && !t.armor) fx.armorUntil = now + 1.15;
+  }
   t.hp -= amt; t.lastHurt = now; t.flash = 0.12; if (src && src !== t) { t.hurtBy = src; t.hurtAt = now; }
   if (pt) bleed(pt, head);
   if (src && src.isPlayer && t !== src) { hitMarker(head, t.hp <= 0); head ? sfx.head() : sfx.hit(); }
-  if (t.isPlayer) { sfx.hurt(); if (src && src !== t) { fx.dmgFrom = src; fx.dmg = 1; } shake = Math.max(shake, 0.12); }
+  if (t.isPlayer) { sfx.hurt(); if (src && src !== t) { fx.dmgFrom.subVectors(src.pos, t.pos); fx.dmg = 1; } shake = Math.max(shake, 0.12); }
   if (t.ai && src && src !== t && src.alive && !sameTeam(src, t)) {
     const ai = t.ai;
     if (!ai.visible || ai.target !== src) { ai.target = src; ai.reactAt = now + ai.d.react * 0.6; ai.lastSeen.copy(src.pos); ai.lastSeenAt = now; ai.goal = null; }
@@ -784,7 +796,7 @@ function kill(t, src, wname, head) {
   if (t.zombie) return zombieDied(t, src, wname, head);
   const own = !src || src === t, by = creditFor(t, src); if (by) src = by; // they took themselves out: the kill goes to whoever had them
   const down = t.knock; t.knock = null; t.rev = null;
-  t.alive = false; t.hp = 0; t.deaths++;
+  t.alive = false; t.reloading = false; t.hp = 0; t.deaths++;
   const self = !src || src === t;
   if (!self) { src.kills++; gunGameStep(src); }
   // battle royale option: an elimination gives the shooter some health back (whoever runs them applies it)
@@ -812,7 +824,7 @@ function kill(t, src, wname, head) {
     // killcam: in modes where you come back, the camera goes to whoever got you (player.js) while you wait
     const cam = !oneLife() && game !== 'zombies' && !self && !down;
     $('death').classList.toggle('killcam', cam); $('killcamTag').hidden = !cam;
-    if (cam) $('deathHow').textContent += ` \u00b7 ${src.name} has ${Math.max(1, Math.ceil(src.hp || 0))} HP left`;
+    if (cam) $('deathHow').textContent += ` \u00b7 ${Math.max(1, Math.ceil(src.hp || 0))} HP left`;
     $('death').hidden = false; $('scope').hidden = true;
     deathButtons();
   }
@@ -1662,9 +1674,9 @@ function pickHeal(e) {
   const b = e.heals.bandage > 0 && e.hp < HEALS.bandage.cap, m = e.heals.medkit > 0 && e.hp < 100;
   return m && (e.hp <= 50 || !b) ? 'medkit' : b ? 'bandage' : null;
 }
-const movingKeys = () => ['fwd', 'back', 'left', 'right', 'jump'].some(bound);
+const movingKeys = () => (TOUCH.stick && (TOUCH.f !== 0 || TOUCH.s !== 0)) || ['fwd', 'back', 'left', 'right', 'jump'].some(bound);
 export function startHeal(e, want) {
-  if (!oneLife() || e.useT || !e.alive || e.drop || e.vehicle || e.knock) return;
+  if (!oneLife() || e.useT || e.rev || !e.alive || e.drop || e.vehicle || e.knock) return;
   if (e.isPlayer && (movingKeys() || !e.onGround || Math.hypot(e.vel.x, e.vel.z) > 1.5)) { toast('Stand still to heal'); return; }
   if (want) { // the player asked for this one
     const H = HEALS[want];

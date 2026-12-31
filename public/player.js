@@ -24,7 +24,7 @@ export let locked = false, plWorks = null, fireLatch = false, triggerUsed = fals
 // out of the scope (and, trigger: let go of the trigger too), from outside this file
 export function releaseAim(trigger) { zoomed = false; if (trigger) fireLatch = false; }
 // Discard taps waiting for a simulation tick without releasing held movement.
-export function clearPendingInput() { crouchTap = false; releaseAim(true); }
+export function clearPendingInput() { crouchTap = false; releaseAim(true); letGo('shoot', 'scope', 'use'); }
 export function requestLock() {
   // some views neither grant nor refuse the lock; fall back to drag-to-aim if nothing happens
   setTimeout(() => { if (!locked && plWorks === null) plWorks = false; }, 1200);
@@ -61,8 +61,9 @@ export function relockAfterDeath() {
 }
 // a pressed control: movement is read from `keys` each frame; one-shot actions fire here
 function pressCode(code) {
-  keys[code] = true;
   const a = actionFor(code);
+  if ((!player.alive || player.knock) && (a === 'shoot' || a === 'scope' || a === 'use')) return;
+  keys[code] = true;
   if (dropBar.on && /^Digit[1-7]$/.test(code)) { dropNth(+code[5] - 1); return; }
   if (a === 'shoot') { fireLatch = true; triggerUsed = false; }
   if (a === 'scores') return showScores(true);
