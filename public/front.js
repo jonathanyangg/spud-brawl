@@ -2,7 +2,7 @@
 // your profile. Each screen in V returns its own markup and says what focusing, picking and changing an entry does;
 // everything selectable has a data-f id. The pause menu opens Guns, Operator and Settings over the match.
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
-import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
+import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, TEAM_COLORS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
 import { playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
@@ -185,14 +185,19 @@ async function invite(c) { if (!await copyInvite(c)) return; copied = true; if (
 
 // ---------- the lobby: everyone in the room lined up, until everyone is ready ----------
 const isHost = () => net.host === net.myPeer, idOf = e => (e === player ? 'me' : e.peer);
-let line = [], seats = null, lobKey = '';
+let line = [], seats = null, lobKey = '', readyKey = '';
 const ready = e => (e === player ? net.ready : e.ready), group = t => (teamsOn() ? ['Blue', 'Red'][t] : squadsOn() ? `Squad ${t + 1}` : '');
+function lobbyCount() {
+  const n = line.length;
+  return n > 2 ? `${line.filter(p => ready(p.e)).length} of ${n} ready` : `${n} player${n > 1 ? 's' : ''}`;
+}
+const seatStatus = q => ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready';
 V.lobby = {
   html() {
-    const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, n = 1 + net.remotes.size, e = pick && net.remotes.get(pick);
-    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${n} player${n > 1 ? 's' : ''}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${nextCamo(S.g)}${rows(S, can)}
+    const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, e = pick && net.remotes.get(pick);
+    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${nextCamo(S.g)}${rows(S, can)}
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
-      <div class="lh" id="lobbyMsg"></div><div class="seats">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(q.color)}"><b><span>${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready'}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
+      <div class="lh" id="lobbyMsg"></div><div class="seats${line.length >= 3 ? ' roster' : ''}" role="group" aria-label="Room players">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(teamsOn() ? TEAM_COLORS[p.t] : q.color)}"><b><span title="${esc(q.name)}">${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${seatStatus(q)}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`
       + foot([['Enter', 'Select', 'Enter'], ...(can ? [[ARROWS, 'Change']] : [])], equal() || (ld ? 'You lead this room. Pick a player to hand over the lead or kick them' : 'The leader picks the game and map'));
   },
@@ -212,8 +217,29 @@ V.lobby = {
 export function lobbyChanged(groups) {
   if (!up || state !== 'lobby') return;
   const next = groups.flatMap(g => g.list.map(e => ({ e, t: g.t })));
-  const k = JSON.stringify([net.host === net.myPeer, net.host, net.ready, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.ready, e.lv, t])]);
-  if (k !== lobKey) { lobKey = k; line = next; lineUp(); if (sub === 'pl' && (!isHost() || !net.remotes.has(pick))) sub = pick = null; if (scr === 'lobby') draw(foc); } else if (scr === 'lobby') V.lobby.msg();
+  const k = JSON.stringify([net.host === net.myPeer, net.host, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.lv, t])]);
+  const flags = next.map(({ e }) => ready(e) ? '1' : '0').join('');
+  if (k !== lobKey) {
+    lobKey = k; line = next; lineUp();
+    if (scr === 'lobby' && (sub === 'mode' || sub === 'map') && (!isHost() || lobbyStatus().still)) sub = null;
+    if (sub === 'pl' && (!isHost() || !net.remotes.has(pick))) sub = pick = null;
+    if (scr === 'lobby') draw(foc);
+  } else if (scr === 'lobby') {
+    // Keep the active button, open leader menu and ongoing touch scroll intact.
+    if (flags !== readyKey) {
+      $('lobbyCount').textContent = lobbyCount();
+      const button = qs('#lobbyReady .n'), action = net.ready ? 'Not ready' : 'Ready';
+      if (button.textContent !== action) button.textContent = action;
+      qa('.seat em').forEach((label, i) => {
+        const q = next[i].e;
+        if (label.classList.contains('rdy') === ready(q)) return;
+        label.classList.toggle('rdy', ready(q));
+        label.textContent = seatStatus(q);
+      });
+    }
+    V.lobby.msg();
+  }
+  readyKey = flags;
 }
 // where everyone stands: one row of up to six, the rest behind them in the gaps
 let lobShot = null;
@@ -474,9 +500,11 @@ function hint(e) {
 }
 function draw(id) {
   if (!up) return; const cols = qa('.col').map(c => c.scrollTop), s0 = root.dataset.s, joining = $('joinIn')?.value;
+  const rosterTop = scr === 'lobby' && qs('.seats')?.scrollTop;
   root.dataset.s = scr; root.classList.toggle('sub', !!sub); root.classList.toggle('thr', scr === 'guns' && sub === 'thr'); $('profile').hidden = scr !== 'me'; $('nameIn').disabled = state !== 'menu';
   ui.innerHTML = V[scr].html(); spots = {}; if (s0 === scr) qa('.col').forEach((c, i) => { c.scrollTop = cols[i] || 0; }); if (joining && $('joinIn')) $('joinIn').value = joining;
   const want = id || V[scr].first; foc = null; V[scr].drawn?.(); if (foc !== want && !focus(want)) focus(V[scr].first); shots(); if (scr === 'smith') place();
+  if (rosterTop) qs('.seats').scrollTop = rosterTop;
 }
 function open(s, id) { sub = s; buyMsg = ''; draw(id); if (s === 'find') roomList.now?.(); }
 export function go(s, id) {
@@ -538,7 +566,7 @@ function shots(snap) {
 export const frontUp = () => up;
 // draws the stage, if this screen has one. The name plates follow the soldiers
 export function drawFront(renderer, dt) {
-  if (scr === 'guns' || scr === 'smith') return; drawStage(renderer, dt); if (scr !== 'lobby') return;
+  if (scr === 'guns' || scr === 'smith') return; drawStage(renderer, dt); if (scr !== 'lobby' || line.length >= 3 || innerWidth <= innerHeight) return;
   seats ||= [...qa('.seat').map(e => [e, line[+e.dataset.i]]), ...qa('.lpop').map(e => [e, line.find(p => idOf(p.e) === e.dataset.for)])];
   const floor = innerHeight - (qs('#ft')?.offsetHeight || 0) - 10;
   for (const [e, p] of seats) if (p) { const [x, y] = p.back ? onScreen(p.x, 2.02, p.z) : onScreen(p.x, 0.12, p.z), w = e.offsetWidth / 2; e.style.left = clamp(x, w + 8, innerWidth - w - 8) + 'px'; e.style.top = Math.min(y, floor) + 'px'; }

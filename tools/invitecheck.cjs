@@ -32,6 +32,11 @@ module.exports = async function checkInvite(browser, port, wait) {
     await draw(phone);
     await phone.screenshot({ timeout: 60000, path: process.env.CAPTURE_DIR + '/' + name + '.png' });
   };
+  if (process.argv.includes('--crowd')) {
+    await require('./crowdcheck.cjs')({ host, phone, both, draw, shot, wait, url, code, port });
+    assert.deepEqual(errors, []);
+    return;
+  }
   await host.goto(url + '?debug=1', { timeout: 120000 });
   await host.click('[data-f=new]');
   await host.fill('#roomIn', code);
