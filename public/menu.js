@@ -75,7 +75,7 @@ export function updateLobby() { if (performance.now() > lobbyAt) { lobbyAt = per
 export function renderLobbyUI() {
   // battle royale: the leader can't start the next one while anyone is still alive in the last one,
   // and the room stays locked until then, so nobody joins and the settings can't re-seat the squads mid-match
-  if (!net.catchup && net.host === net.myPeer && !stillInMatch() && net.unlockDue && net.status === 'ready') { net.unlockDue = false; sendLock(false); }
+  if (!net.finals && !net.catchup && net.host === net.myPeer && !stillInMatch() && net.unlockDue && net.status === 'ready') { net.unlockDue = false; sendLock(false); }
   status = readyTick(); if (state === 'lobby') lobbyChanged(lobbyGroups()); // (that tick may have started the match)
 }
 let status = null;
@@ -97,7 +97,7 @@ export const readyHere = () => state === 'lobby' || outOfMatch();
 function readyTick() {
   const n = 1 + net.remotes.size, still = stillInMatch(), isHost = net.host === net.myPeer;
   const waiting = [...net.remotes.values()].filter(r => !r.ready).length + (net.ready ? 0 : 1);
-  const go = net.status === 'ready' && !net.catchup && !still && !waiting && !(isHost && state === 'lobby' && net.unlockDue);
+  const go = net.status === 'ready' && !net.finals && !net.catchup && !still && !waiting && !(isHost && state === 'lobby' && net.unlockDue);
   if (!go) net.goAt = 0; else if (!net.goAt) net.goAt = performance.now() + START_DELAY;
   const left = Math.max(0, Math.ceil((net.goAt - performance.now()) / 1000));
   if (go && isHost && performance.now() >= net.goAt) { net.goAt = 0; startFromLobby(); }

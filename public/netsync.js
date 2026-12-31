@@ -28,7 +28,7 @@ import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } f
 // cfg: the room's settings; host: who runs the bots (the server says: whoever has been in the room longest);
 // bots: the host's bots as I see them (others' screens); tscore: the host's team scores
 export const net = { room: null, status: '', myPeer: Math.random().toString(36).slice(2, 12), seq: 0, ev: [], lastSeq: new Map(), remotes: new Map(), m: 1, sendAt: 0,
-  catchup: 0, lootMatch: null, lootReplay: [], cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
+  finals: null, catchup: 0, lootMatch: null, lootReplay: [], cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
   // key: secret, only ever sent to the server; it proves a reconnect is really us (myPeer is public: every presence carries it)
   key: Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'[b & 63]).join('') };
 // One snapshot per known opponent after our own socket drops. A new
@@ -90,6 +90,21 @@ export function startOnline(code) {
       if (net.catchup > 0) net.catchup--;
       applyRemote(id, presence, seat);
     },
+    onFinal: ({ m, win, places, fallback }) => {
+      if (!oneLife() || !Number.isSafeInteger(m) || m < net.m) return;
+      // The lock arrives before the leader's first presence for the round.
+      if (win === undefined && !fallback) { cancelFinish(); net.finals = m; return; }
+      if (net.finals !== m) return;
+      net.finals = null;
+      if (net.m !== m) return;
+      if (fallback) { checkWinOnline(); return; }
+      if (state === 'lobby') { sendLock(false); return; }
+      if (!activeMatch() || !squadsOn() || !Number.isInteger(win) || win < -1 || win >= 12) return;
+      const result = win === -1 ? { draw: true } :
+        { team: win, name: 'Squad ' + (win + 1), place: places?.[player.team] };
+      endGame(result);
+      netSend(true);
+    },
     onLoot: ({ m, rows }) => {
       if (game !== 'br' || !Number.isSafeInteger(m) || m < net.m || !Array.isArray(rows)) return;
       // The lock can arrive before the leader's first match presence.
@@ -100,7 +115,8 @@ export function startOnline(code) {
     },
     onHost: setHost,
     onWave: wave => setHost(net.host, wave),
-    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub, loot, catchup }) => {
+    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub, loot, catchup, finals }) => {
+      net.finals = finals ?? null;
       net.catchup = clamp(catchup | 0, 0, 11);
       net.lootMatch = loot ?? null;
       net.lootReplay = [];
@@ -162,7 +178,7 @@ export function startOnline(code) {
 export function leaveRoom() {
   cancelFinish();
   if (net.room) net.room.leave();
-  net.catchup = 0; net.lootMatch = null; net.lootReplay = []; net.room = null; net.status = ''; net.map = null;
+  net.finals = null; net.catchup = 0; net.lootMatch = null; net.lootReplay = []; net.room = null; net.status = ''; net.map = null;
   for (const r of [...net.remotes.values()]) removeRemote(r);
   for (const b of [...net.bots.values()]) removeNetBot(b);
   interrupted.clear(); net.lastSeq.clear(); net.ev = []; net.cfg = null; net.host = null; net.wave = null; net.tscore = null;
@@ -416,6 +432,7 @@ function cancelFinish() {
 const activeMatch = () => state === 'playing' || (oneLife() && state === 'paused');
 export function checkWinOnline() {
   if (mode !== 'online' || !activeMatch()) return;
+  if (oneLife() && net.finals === net.m) return;
   const w = winnerNow();
   if (!oneLife()) { if (w) endGame(w); return; }
   if (!w) { if (finishTimer !== undefined) cancelFinish(); return; }

@@ -1980,6 +1980,7 @@ export function endGame(winner) {
   if (state === 'over') return;
   setState('over'); sendLock(false);
   const won = !winner.draw && (winner.isPlayer || (alliesOn() && winner.team === player.team));
+  if (oneLife() && Number.isInteger(winner.place)) brPlace = winner.place;
   if (oneLife() && !winner.draw && (won || brPlace)) {
     $('resultLabel').textContent = (squadsOn() ? 'Squad place #' : 'Place #') + (won ? 1 : brPlace);
   }

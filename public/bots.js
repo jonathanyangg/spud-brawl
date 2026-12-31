@@ -324,7 +324,11 @@ export function updateRoster() {
   if (oneLife() && state !== 'lobby' && !FLIGHT.on) return; // battle royale: the bots are set while the blimp flies, then never change
   const c = cfg(), hum = humansInMatch(), want = new Map();
   if (teamsOn()) { for (const t of [0, 1]) want.set(t, Math.max(0, c.ts - hum.filter(h => (h.team | 0) === t).length)); }
-  else if (squadsOn()) { for (const t of botSquads(hum, c.sq, squadBotCount(hum, c), c.fill !== 0)) want.set(t, (want.get(t) || 0) + 1); }
+  else if (squadsOn()) {
+    // Keep disconnected players' seats empty in a human-only round.
+    const n = net.finals === net.m ? 0 : squadBotCount(hum, c);
+    for (const t of botSquads(hum, c.sq, n, c.fill !== 0)) want.set(t, (want.get(t) || 0) + 1);
+  }
   else want.set(undefined, Math.max(0, Math.min(c.bots, 12 - hum.length)));
   const bots = ents.filter(e => e.ai);
   for (const b of bots) if (!want.has(b.team)) removeBot(b); // left over from another game type

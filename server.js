@@ -10,6 +10,7 @@ import { WebSocketServer } from 'ws';
 import { handleApi } from './api.js';
 import { updateRunner } from './wavelead.js';
 import { filterPresence } from './hitcheck.js';
+import { startFinals, observeFinal, leaveFinal, advanceFinal } from './finals.js';
 import { startLoot, observeLoot, grantLoot } from './lootrelay.js';
 
 const PORT = process.env.PORT || 3000;
@@ -78,6 +79,19 @@ const TRUST_PROXY = process.env.TRUST_PROXY ? process.env.TRUST_PROXY === '1' : 
 const addrOf = req => (TRUST_PROXY && String(req.headers['x-forwarded-for'] || '').split(',').pop().trim()) || req.socket.remoteAddress || '?';
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 
+function scheduleFinal(room) {
+  const f = room.final;
+  if (!f || f.result) return;
+  clearTimeout(f.timer);
+  const next = advanceFinal(f, Date.now());
+  if (f.result) {
+    const msg = JSON.stringify(f.result);
+    for (const peer of room.peers.values()) if (peer.readyState === 1) peer.send(msg);
+  } else if (next !== undefined) {
+    f.timer = setTimeout(() => scheduleFinal(room), Math.max(0, next - Date.now()));
+  }
+}
+
 wss.on('connection', (ws, req) => {
   const q = new URL(req.url, 'http://x').searchParams;
   const code = String(q.get('room') || '').toLowerCase().replace(/[^a-z0-9_-]/g, '').slice(0, 20) || 'brawl';
@@ -117,6 +131,7 @@ wss.on('connection', (ws, req) => {
   if (old) { ws.team = old.team; old.terminate(); } // same player reconnecting: drop the stale socket, keep the seat
   else if (peers.size >= MAX_PLAYERS) { ws.send('{"t":"full"}'); ws.close(); return; }
   else ws.team = room.locked && room.seats.has(id) ? room.seats.get(id) : pickTeam(room);
+  ws.finals = q.get('finals') === '1';
   ws.loot = q.get('loot') === '1';
   ws.historyRefs = q.get('hist') === '1';
   peers.set(id, ws); room.keys.set(id, key);
@@ -131,6 +146,7 @@ wss.on('connection', (ws, req) => {
   // catch the newcomer up on everyone already here
   for (const [k, peer] of peers) if (k !== id && peer.last) ws.send(relay(k, peer.last, peer.team));
 
+  if (room.final?.result) ws.send(JSON.stringify(room.final.result));
   ws.alive = true;
   ws.on('pong', () => { ws.alive = true; });
   // token buckets: MSG_RATE messages and BYTE_RATE bytes a second, with some burst; every dropped message is a strike
@@ -158,7 +174,15 @@ wss.on('connection', (ws, req) => {
       if (peers.keys().next().value !== id) return;
       if (o.t === 'lock') { // the leader started a battle royale (on) or it's over / they're back in the lobby (off)
         if (room.game === 'br' && room.locked && o.on === true) return; // preserve seats and claims through a handoff
+        if (room.final && (!room.final.result || o.m !== room.final.m)) return;
+        clearTimeout(room.final?.timer);
         room.locked = o.on === true;
+        room.final = room.locked ? startFinals(room, o.m, now) : undefined;
+        if (room.final) {
+          const msg = JSON.stringify({ t: 'final', m: o.m });
+          for (const peer of peers.values()) if (peer.readyState === 1) peer.send(msg);
+          scheduleFinal(room);
+        }
         room.loot = room.locked ? startLoot(room, o.m, code) : null;
         if (room.loot) {
           const msg = JSON.stringify({ t: 'loot', m: room.loot.m, rows: [] });
@@ -194,6 +218,8 @@ wss.on('connection', (ws, req) => {
       updateRunner(room, now);
     }
     if (room.loot && ws.loot && peers.get(id) === ws && room.inMatch.has(id)) observeLoot(room.loot, id, o);
+    if (room.final && peers.get(id) === ws && room.inMatch.has(id) && observeFinal(room.final, id, o))
+      scheduleFinal(room);
     ws.last = out;
     // Compare only accepted updates. WebSockets are ordered, and ws.last
     // remains complete even when all existing viewers receive a reference.
@@ -219,7 +245,8 @@ wss.on('connection', (ws, req) => {
     const wasHost = peers.keys().next().value === id;
     peers.delete(id);
     if (!(room.locked && room.inMatch.has(id))) room.keys.delete(id); // a player from a locked match keeps their key to come back
-    if (!peers.size) { rooms.delete(code); return; }
+    if (!peers.size) { clearTimeout(room.final?.timer); rooms.delete(code); return; }
+    if (room.final) { leaveFinal(room.final, id, Date.now()); scheduleFinal(room); }
     // A Domination substitute can still be running when the owner leaves.
     // Transfer room controls without moving the simulation to a sleeping peer.
     const successor = peers.keys().next().value;
@@ -241,7 +268,7 @@ wss.on('connection', (ws, req) => {
 });
 
 // what a player is told about the room: its map, game, settings, their seat, and who leads
-const roomMsg = (room, ws, catchup) => JSON.stringify({ t: 'room', catchup, loot: room.loot?.m, wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
+const roomMsg = (room, ws, catchup) => JSON.stringify({ t: 'room', catchup, finals: room.final?.m, loot: room.loot?.m, wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
 // the leader's changes, checked like a new room's
 function setRoom(room, o) {
   room.wave = null;

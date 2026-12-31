@@ -117,10 +117,20 @@ vehicle scenarios one at a time because they share a local relay port.
   open. A fully suspended browser can miss simulation time. On receiving a
   fresh update it can catch up one missed pulse, avoiding a burst of old
   damage. At zero radius even the center is exposed.
-- Offline matches resolve the entire storm pulse together. Online clients
-  wait 180 ms after a possible finish and recheck the current round, roster
-  and surviving sides. This lets ordinary trades and final kill events arrive.
-  A server restart or longer network partition can still split results.
+- Offline matches resolve the entire storm pulse together. Solos, rooms with
+  bots and mixed-version rooms recheck the surviving sides locally after
+  180 ms. Longer delays can still split those results.
+- In supported all-human squad matches the relay announces a common
+  result. It uses the locked seats and each player's own elimination
+  status. A player cannot send a winner, squad assignment, or XP amount.
+  The relay still relies on clients to simulate health. It waits 600 ms
+  after only one side remains to include late mutual eliminations.
+- A disconnected finalist has five seconds to return before the relay
+  can decide without them. A silent connected player keeps their last
+  reported status. No leader vote is required. If the initial roster
+  never completes, the relay falls back to the local rules after 15 s.
+  The result can be replayed while the room is locked. Unlocking, losing
+  the entire room or restarting the server discards it.
 - When no side survives, the result is a draw. Everyone receives the usual
   match XP and nobody earns the win bonus. Squadmates share placement even
   when eliminated earlier. Placement uses the surviving sides observed at
@@ -128,4 +138,8 @@ vehicle scenarios one at a time because they share a local relay port.
 
 Run `node --test tools/stormcheck.mjs` for timing and compatibility and
 `node tools/vehiclematch.cjs --endgame` for five local clients, a draw,
-a rematch, host migration, storm credit, XP and an offline center tie.
+a 380 ms delayed elimination, reconnect, host migration, a lobby leader,
+storm credit, XP and an offline center tie. Run
+`node --test tools/finalscheck.mjs` for seat and relay rules and
+`node tools/islandbandwidth.cjs` to measure an eleven-bot host's outgoing
+JSON at a simulated 30 Hz. This excludes TLS and relay fanout.

@@ -14,6 +14,7 @@ module.exports = async function endgame(clients, wait) {
       qa.send();
     }));
     await all(pg => wait(pg, () => qa.net.remotes.size === 4 && [...qa.net.remotes.values()].every(r => r.alive && r.m === qa.round)));
+    assert.ok((await all(pg => pg.evaluate(() => qa.net.finals === qa.round))).every(Boolean));
     assert.deepEqual(await all(pg => pg.evaluate(() => qa.player.team)), [0, 0, 0, 0, 1]);
     for (const pg of [left, right]) await pg.evaluate(() => { __spud.kill(qa.player, null); qa.send(); });
     await all(pg => wait(pg, () => ['driver04', 'driver05'].every(id => qa.net.myPeer === id || qa.net.remotes.get(id)?.dead)));
@@ -29,10 +30,24 @@ module.exports = async function endgame(clients, wait) {
   await setup();
   await host.evaluate(() => { __spud.kill(qa.player, null); qa.send(); });
   await all(pg => wait(pg, () => qa.net.myPeer === 'driver01' || qa.net.remotes.get('driver01').dead));
+  // Only one member of each squad remains. Lose the opponent while
+  // spectators are sending updates, then reconnect on the original seat.
+  await rival.evaluate(() => { qa.socket = dropRelay; dropRelay(); });
+  await wait(host, () => !qa.net.remotes.has('driver03'));
+  await phone.evaluate(() => qa.send());
+  await wait(rival, () => qa.socket !== dropRelay && qa.net.status === 'ready');
+  await all(pg => wait(pg, () => qa.net.remotes.size === 4));
+  assert.ok((await all(pg => pg.evaluate(() => __spud.state === 'playing' && !__spud.prog.matches))).every(Boolean));
   // The first elimination reaches the other client just before its own fatal tick.
   await phone.evaluate(() => { __spud.kill(qa.player, null); qa.send(); });
   await wait(rival, () => qa.net.remotes.get('driver02').dead);
-  await rival.evaluate(() => { __spud.kill(qa.player, null); qa.send(); });
+  // Delay this socket's outgoing updates in order, as on a slow uplink.
+  await rival.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function (data) { setTimeout(() => send.call(this, data), 380); };
+    __spud.kill(qa.player, null); qa.send();
+    WebSocket.prototype.send = send;
+  });
   assert.deepEqual(await result(), clients.map(() => ['Draw', 200, 0, 1, 0]));
   assert.equal(await phone.textContent('#resultLabel'), 'Match over');
   await all(pg => pg.evaluate(() => { document.querySelector('#againBtn').click(); qa.send(); }));
@@ -77,7 +92,22 @@ module.exports = async function endgame(clients, wait) {
     assert.ok(b && b.x >= 0 && b.y >= 0 && b.x + b.width <= width && b.y + b.height <= height);
     if (process.env.CAPTURE_DIR) await phone.screenshot({ path: process.env.CAPTURE_DIR + '/result-' + width + '.png' });
   }
-  await phone.locator('#lobbyBtn').tap();
+  // In the third round the current host dies, returns to lobby and
+  // sends no more frames. The other squad can still win on the relay.
+  await all(pg => pg.evaluate(() => { document.querySelector('#againBtn').click(); qa.send(); }));
+  await wait(phone, () => { qa.game.readyOutFrame(); return __spud.state === 'playing'; });
+  await all(pg => wait(pg, () => qa.net.m > qa.round && __spud.state === 'playing'));
+  await setup();
+  await phone.evaluate(() => { __spud.kill(qa.player, null); qa.game.deathToLobby(false); });
+  await wait(rival, () => qa.net.remotes.get('driver02').lobby);
+  await host.evaluate(() => { __spud.kill(qa.player, null); qa.send(); });
+  const active = [host, left, right, rival];
+  for (const pg of active) await wait(pg, () => __spud.state === 'over');
+  assert.deepEqual(await all(pg => pg.evaluate(() => [__spud.prog.matches, __spud.prog.wins, __spud.prog.xp - qa.startXP])),
+    [[3, 1, 200], [2, 1, 0], [3, 1, 200], [3, 1, 200], [3, 1, 700]]);
+  const b = await rival.locator('#lobbyBtn').boundingBox();
+  await rival.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+  await wait(rival, () => __spud.state === 'lobby');
   await wait(phone, () => __spud.state === 'lobby');
   // Offline, everyone at the exact storm center dies on the same pulse.
   const offline = await phone.evaluate(() => {
@@ -93,5 +123,5 @@ module.exports = async function endgame(clients, wait) {
     return [document.querySelector('#overTitle').textContent, prog.matches, prog.wins, ents.filter(e => e.alive).length];
   });
   assert.deepEqual(offline, ['Draw', 3, 1, 0]);
-  console.log('Draw, rematch, spectator reconnect, final shrink handoff, paused storm kill, single XP payout and touch lobby passed');
+  console.log('Draw, rematch, spectator reconnect, final shrink handoff, paused storm kill, single XP payout, active reconnect and idle lobby host passed');
 };
