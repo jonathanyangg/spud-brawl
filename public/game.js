@@ -1800,10 +1800,18 @@ function updateLoot(dt) {
   }
   for (const e of [...ents]) if (e.alive && !e.drop && !e.remote && !e.zombie && (e.isPlayer ? state === 'playing' : e.ai)) autoPickup(e);
 }
-export function resetBR() {
+export function resetBR(map = currentMap) {
+  // setMap builds the collision grid and places vehicles on a map change.
+  // On a same-map rematch we still need to put every tractor back.
+  const changed = map !== currentMap;
+  if (changed) setMap(map);
   brPlace = 0;
   newBrSeed();
-  resetFlight(); resetLoot(); resetSupply(); resetStorm(); resetSolids(); hideSelf();
+  resetFlight(); resetLoot(); resetSupply(); resetStorm();
+  if (!changed) resetSolids();
+  hideSelf();
+  // The next drop can have a different uniform, team colour or weapon.
+  if (selfMesh) { dropModel(selfMesh); selfMesh = null; }
   MM.at = 0;
 }
 
@@ -1860,7 +1868,8 @@ function updateSnow(dt) {
   _snowAt.copy(c); snow.position.copy(c); snowGeo.attributes.position.needsUpdate = true;
 }
 // How the world is lit: each realistic map names one of looks.js. A map without one keeps the older look
-const hemi = scene.children.find(o => o.isHemisphereLight), skies = new Map(), SUN_AT = new V3(25, 42, 15);
+const hemi = scene.children.find(o => o.isHemisphereLight), pendingSkies = new Set(), SUN_AT = new V3(25, 42, 15);
+let sky = null;
 export function setLook(name) {
   const L = LOOKS[name]; scene.userData.look = name;
   renderer.toneMapping = L ? THREE.ACESFilmicToneMapping : R128_TONE; renderer.toneMappingExposure = L ? L.exposure : 1.1;
@@ -1868,18 +1877,40 @@ export function setLook(name) {
   if (L) { const [a, e] = L.light; SUN_AT.set(Math.cos(a) * Math.cos(e), Math.sin(e), Math.sin(a) * Math.cos(e)).multiplyScalar(51); } else SUN_AT.set(25, 42, 15);
   scene.environment = null; if (!L) return;
   scene.background = new THREE.Color(L.haze); scene.fog = new THREE.Fog(L.haze, ...L.fog);
-  const use = s => {
-    if (scene.userData.look !== name) return;
-    scene.background = s.bg; scene.environment = Q.maps ? s.env : null; scene.environmentIntensity = L.env; scene.backgroundIntensity = 0.92; if (!Q.maps) hemi.intensity = L.hemi * 2.3;
-    scene.backgroundRotation.y = scene.environmentRotation.y = (L.at - 0.5) * Math.PI * 2 - L.light[0]; // the sky's sun where the light comes from
-  };
-  if (skies.has(L.sky)) return use(skies.get(L.sky));
-  new THREE.TextureLoader().load(`/textures/${L.sky}.v1.webp`, t => {
-    if (skies.has(L.sky)) return use(skies.get(L.sky));
-    for (const [k, o] of skies) { o.bg.dispose(); o.rt.dispose(); skies.delete(k); } // one sky at a time: they're big
-    t.colorSpace = THREE.SRGBColorSpace; t.mapping = THREE.EquirectangularReflectionMapping;
-    const pm = new THREE.PMREMGenerator(renderer), rt = pm.fromEquirectangular(t), s = { bg: t, rt, env: rt.texture }; pm.dispose(); skies.set(L.sky, s); use(s);
-  });
+  if (sky?.key !== L.sky) {
+    if (pendingSkies.has(L.sky)) return;
+    pendingSkies.add(L.sky);
+    new THREE.TextureLoader().load(`/textures/${L.sky}.v1.webp`, t => {
+      pendingSkies.delete(L.sky);
+      // A late map response must never evict the current background.
+      // Yard and Island share a photograph but have different fog.
+      const active = scene.userData.look;
+      if (LOOKS[active]?.sky !== L.sky) { t.dispose(); return; }
+      sky?.bg.dispose();
+      sky?.rt?.dispose();
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.mapping = THREE.EquirectangularReflectionMapping;
+      sky = { key: L.sky, bg: t, rt: null };
+      setLook(active);
+    }, undefined, () => pendingSkies.delete(L.sky));
+    return;
+  }
+  // Keep the photograph on Low, but only generate the reflection map
+  // when the selected quality uses it. Auto can step down mid-match.
+  if (Q.maps && !sky.rt) {
+    const pm = new THREE.PMREMGenerator(renderer);
+    try { sky.rt = pm.fromEquirectangular(sky.bg); }
+    finally { pm.dispose(); }
+  } else if (!Q.maps && sky.rt) {
+    sky.rt.dispose();
+    sky.rt = null;
+  }
+  scene.background = sky.bg;
+  scene.environment = sky.rt?.texture ?? null;
+  scene.environmentIntensity = L.env;
+  scene.backgroundIntensity = 0.92;
+  if (!Q.maps) hemi.intensity = L.hemi * 2.3;
+  scene.backgroundRotation.y = scene.environmentRotation.y = (L.at - 0.5) * Math.PI * 2 - L.light[0];
 }
 export function setMap(name) {
   if (name === currentMap) return;
@@ -1917,8 +1948,8 @@ export function startGame(fromLink = false) {
   for (const n of nades) scene.remove(n.m); nades.length = 0;
   clearBodies();
   $('feed').innerHTML = '';
-  setMap(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
-  resetTeamScore(); resetBR(); resetCod(); clearEffects();
+  resetBR(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
+  resetTeamScore(); resetCod(); clearEffects();
   player.team = teamsOn() || (game === 'br' && mode !== 'online' && (settings.sq | 0) > 1) ? 0 : undefined; // online, the server seats you once connected
   endSpec();
   if (mode === 'online' || !versus()) setupBots(0, settings.diff);
@@ -2006,7 +2037,7 @@ export function toMenu() {
   leaveRoom(); mode = 'bots'; game = 'ffa'; stopAim(); fx.flash = 0; updateNetStatus();
   setState('menu');
   player.alive = false; player.respawnAt = Infinity;
-  setMap(menuMap()); resetBR(); setupBots(5, 'normal');
+  resetBR(menuMap()); setupBots(5, 'normal');
 }
 
 

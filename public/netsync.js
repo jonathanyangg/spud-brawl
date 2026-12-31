@@ -12,7 +12,7 @@ import { $, V3, clamp } from './util.js';
 import {
   CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bleed, bodyC, cancelInvDrag, cfg, corpse, damage, decItems, distVol,
   endGame, ents, game, gunGameStep, hostPeer, idOf, mode, muzzleOf, nearestZombie, newEntity, now, oneLife, openChest, outOfMatch, readyHere, player, poseSoldier, prog,
-  receiveLoot, refreshVM, resetBR, resetZombies, respawn, revProg, revived, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
+  receiveLoot, refreshVM, resetBR, resetZombies, respawn, revProg, revived, setCanopy, setGame, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
 } from './game.js';
 import { applyBotKit, botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
@@ -133,8 +133,7 @@ export function startOnline(code) {
       player.color = teamsOn() ? TEAM_COLORS[player.team] : myHat;
       setHost(host, wave);
       const mapChanged = map !== currentMap;
-      if (mapChanged) setMap(map);
-      if (changed || mapChanged) { interrupted.clear(); resetBR(); respawn(player); refreshVM(); }
+      if (changed || mapChanged) { interrupted.clear(); resetBR(map); respawn(player); refreshVM(); }
       scoresChanged(); updateScoreTop(); netSend(true);
       updateNetStatus();
     },
