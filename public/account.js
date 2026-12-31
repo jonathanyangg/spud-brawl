@@ -2,7 +2,7 @@
 // coin packs (Stripe Checkout) and cloud save. All of it stays hidden unless GET /api/config says accounts are on.
 // The client only asks: the server decides rewards, prices and balances (api.js).
 import { COPIES, localCopy, preserveLocal, readGuest, saveGuest, retryGuest, discardGuestRetry,
-  persist, acknowledge, signInSave } from './device-progress.js';
+  persist, saveAccount, canRetry, acknowledge, signInSave } from './device-progress.js';
 import * as P from './progress.js';
 import { SPIN, SPIN_TOTAL, spinLabel } from './economy.js';
 import { BOARDS } from './boards.js';
@@ -105,6 +105,7 @@ function install(p) {
 function signedOut(msg, otherTab = false) {
   const had = !!me || !!session;
   clearTimeout(pushT); pushT = 0;
+  retryOnline = false;
   accountEpoch++;
   if (otherTab) session = null;
   else saveSession(null);
@@ -184,19 +185,37 @@ async function loadMe() {
     }
     const cloud = P.loadProgress(JSON.stringify(r.progress), profile.owned);
     const next = r.kept === 'capped' ? P.restoreCapped(upload, cloud, profile.owned) : cloud;
-    if (r.kept === 'capped') persist(next, profile);
-    else if (upload) acknowledge(profile, JSON.stringify(upload));
+    // install() shares nested loadout arrays with the game. Keep an
+    // independent baseline for detecting equal-XP edits after a reload.
+    profile.progress = P.loadProgress(JSON.stringify(cloud), profile.owned);
+    if (r.kept === 'capped') {
+      const stored = saveAccount(next, profile);
+      if (stored === 'memory') say(memoryWarning);
+      if (stored === 'tab') say(tabWarning);
+    } else if (upload) acknowledge(profile, JSON.stringify(upload));
     me = profile;
     install(next); render();
     if (r.kept === 'cloud') say('Cloud save loaded. Sign out to return to your guest save.');
     return;
   }
 }
+let retryOnline = false;
+const tabWarning = 'Saved in this tab only. Keep it open until cloud sync finishes.';
+const offlineWarning = 'Cloud save unavailable. Keep this tab open until progress syncs.';
+const memoryWarning = 'Could not save locally. Keep this tab open until cloud sync finishes.';
 // Keep the guest slot untouched while installing a profile or signing out.
 export function progressSaved(p) {
   if (installing) return;
   if (!me) { saveGuest(p); return; }
-  if (!persist(p, me)) say('Could not save locally. Keep this tab open until cloud sync finishes.');
+  const result = saveAccount(p, me);
+  retryOnline = false;
+  if (result === 'newer') {
+    clearTimeout(pushT); pushT = 0;
+    say('Another tab has more progress. Reload to sync it.');
+    return;
+  }
+  if (result === 'tab') say(tabWarning);
+  if (result === 'memory') say(memoryWarning);
   clearTimeout(pushT); pushT = setTimeout(push, 4000);
 }
 function push(keepalive = false, retry = true) {
@@ -205,11 +224,23 @@ function push(keepalive = false, retry = true) {
   const current = me, snapshot = JSON.stringify(prog);
   if (!keepalive) {
     api('/api/progress', { progress: JSON.parse(snapshot) }).then(r => {
-      if (r.kept === 'yours') acknowledge(current, snapshot);
+      if (r.kept === 'yours') {
+        acknowledge(current, snapshot);
+        if (current !== me || snapshot !== JSON.stringify(prog)) return;
+        current.progress = r.progress;
+        retryOnline = false;
+        if ([tabWarning, memoryWarning, offlineWarning].includes($('acctMsg').textContent)) say('Progress synced.');
+      }
     }).catch(e => {
-      if (current !== me || pushT || e.status !== 409) return;
+      if (current !== me || pushT || snapshot !== JSON.stringify(prog)) return;
+      if (!e.status || e.status >= 500) {
+        retryOnline = true;
+        say(offlineWarning);
+        return;
+      }
+      if (e.status !== 409) return;
       if (retry) pushT = setTimeout(() => push(false, false), 2000);
-      else say('Another device is saving. Progress saved locally.');
+      else say('Another device is saving. Keep this tab open to retry.');
     });
     return;
   }
@@ -396,6 +427,17 @@ export async function initAccount(p, h) {
     const latest = loadSession();
     if (latest?.login && latest.login === session.login) { session = latest; return; }
     signedOut('Account changed in another tab. Reload to sign in here.', true);
+  });
+  addEventListener('online', async () => {
+    if (!retryOnline || !me || pushT) return;
+    retryOnline = false;
+    const current = me, snapshot = JSON.stringify(prog);
+    try {
+      const fresh = await api('/api/me');
+      if (current !== me || pushT || snapshot !== JSON.stringify(prog)) return;
+      if (canRetry(prog, current, fresh)) push();
+      else say('Another save is available. Reload to sync it.');
+    } catch { if (me === current && !pushT) retryOnline = true; }
   });
   addEventListener('pagehide', () => { if (pushT) push(true); }); // don't lose the last few seconds of XP
   // a magic link opened in this same tab only changes the hash

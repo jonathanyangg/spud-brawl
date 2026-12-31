@@ -40,8 +40,8 @@ try {
       return route.fulfill({ path: new URL('../public' + path, import.meta.url).pathname });
     return route.abort();
   });
-  async function panel(key, duringPost = false) {
-    const page = await context.newPage();
+  async function panel(key, duringPost = false, existing) {
+    const page = existing || await context.newPage();
     page.on('pageerror', e => errors.push(e.name));
     if (duringPost) await page.route('**/api/progress', async route => {
       await page.evaluate(() => {
@@ -117,6 +117,7 @@ try {
     p.xp = 700; p.wk[0] = 12; p.camo[0] = 'woodland'; save();
   });
   await e.evaluate(() => { p.xp = 900; p.wk[1] = 14; save(); });
+  await g.waitForFunction(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).xp === 900);
   const recovered = await g.evaluate(() => {
     Storage.prototype.setItem = window.write;
     dispatchEvent(new Event('pagehide'));
@@ -136,6 +137,91 @@ try {
     await window.loaded;
   });
   assert.deepEqual(await delayed.evaluate(() => [p.xp, document.querySelector('#acctIn').hidden]), [900, true]);
+  // Device quota and a dropped cloud write during an account switch.
+  const owner = createAccount(4100, 'hazard'), other = createAccount(2300, 'olive');
+  const tab = await panel(owner);
+  let dropped = 0;
+  await tab.route('**/api/progress', route => { dropped++; return route.abort(); });
+  const failed = tab.waitForEvent('requestfailed', req => req.url().endsWith('/api/progress'));
+  const denyPending = () => tab.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key.startsWith('spudbrawl-pending-'))
+        throw new DOMException('Full', 'QuotaExceededError');
+      return write.call(this, key, value);
+    };
+  });
+  await denyPending();
+  await tab.evaluate(() => {
+    p.xp = 5400; p.wk[0] = 20; p.camo[0] = 'woodland';
+    save();
+    document.querySelector('#acctOutBtn').click();
+  });
+  await failed;
+  assert.equal(dropped, 1);
+  await tab.unroute('**/api/progress');
+  const stats = () => tab.evaluate(() => [p.xp, p.wk[0], p.camo[0], p.uniform]);
+  assert.deepEqual(await stats(), [900, 0, 'factory', 'olive']);
+  const before = uploads.length;
+  await panel(other, false, tab);
+  assert.deepEqual(await stats(), [2300, 0, 'factory', 'olive']);
+  assert.equal(uploads.length, before);
+  await panel(owner, false, tab);
+  assert.deepEqual(await stats(), [5400, 20, 'woodland', 'hazard'], 'same account recovers the failed save');
+  assert.deepEqual(uploads.slice(before), [5400]);
+  profiles.get(owner).progress = await tab.evaluate(() => p);
+  await panel(owner, false, tab);
+  assert.equal(uploads.length, before + 1, 'acknowledged retry is not uploaded again');
+  assert.equal(await tab.evaluate(() => JSON.parse(localStorage.getItem('spudbrawl-progress')).xp), 900);
+  // The same tab can recover without a sign-out or earning another kill.
+  await denyPending();
+  await tab.route('**/api/progress', route => route.abort(), { times: 1 });
+  const offline = tab.waitForEvent('requestfailed', req => req.url().endsWith('/api/progress'));
+  await tab.evaluate(() => { p.xp = 5900; p.wk[0]++; save(); });
+  await offline;
+  await tab.waitForFunction(() => document.querySelector('#acctMsg').textContent.includes('Cloud save unavailable'));
+  await tab.evaluate(() => dispatchEvent(new Event('online')));
+  await tab.waitForFunction(() => document.querySelector('#acctMsg').textContent === 'Progress synced.');
+  assert.deepEqual(uploads.slice(before), [5400, 5900]);
+  assert.equal(await tab.evaluate(() => Object.keys(sessionStorage).some(k => k.startsWith('spudbrawl-pending-'))), false);
+  assert.deepEqual(await stats(), [5900, 21, 'woodland', 'hazard']);
+  // A loadout-only edit must survive at identical XP even though the
+  // active profile's camo array is mutated in place.
+  profiles.get(owner).progress = await tab.evaluate(() => p);
+  await panel(owner, false, tab);
+  await denyPending();
+  await tab.route('**/api/progress', route => route.abort(), { times: 1 });
+  const missedEdit = tab.waitForEvent('requestfailed', req => req.url().endsWith('/api/progress'));
+  await tab.evaluate(() => {
+    p.camo[0] = 'factory';
+    save();
+    document.querySelector('#acctOutBtn').click();
+  });
+  await missedEdit;
+  await panel(owner, false, tab);
+  assert.deepEqual(await stats(), [5900, 21, 'factory', 'hazard']);
+  assert.deepEqual(uploads.slice(before), [5400, 5900, 5900]);
+  // With neither storage area writable, keep progress in memory and
+  // decline to upload a stale equal-XP loadout when the network returns.
+  const current = profiles.get(owner);
+  current.progress = await tab.evaluate(() => p);
+  await panel(owner, false, tab);
+  await tab.route('**/api/progress', route => route.abort(), { times: 1 });
+  const rejected = tab.waitForEvent('requestfailed', req => req.url().endsWith('/api/progress'));
+  await tab.evaluate(() => {
+    Storage.prototype.setItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };
+    p.camo[0] = 'woodland';
+    save();
+  });
+  assert.match(await tab.textContent('#acctMsg'), /Could not save locally/);
+  await rejected;
+  await tab.waitForFunction(() => document.querySelector('#acctMsg').textContent.includes('Cloud save unavailable'));
+  current.progress.uniform = 'olive';
+  await tab.evaluate(() => dispatchEvent(new Event('online')));
+  await tab.waitForFunction(() => document.querySelector('#acctMsg').textContent.includes('Another save'));
+  assert.deepEqual(uploads.slice(before), [5400, 5900, 5900]);
+  await panel(owner, false, tab);
+  assert.deepEqual(await stats(), [5900, 21, 'factory', 'olive']);
   assert.deepEqual(errors, []);
   console.log('Shared tabs, account recovery, backup widths and storage denial ok');
 } finally { await browser.close(); }

@@ -213,3 +213,139 @@ test('a pending guest loadout survives an equal XP account login without changin
   assert.deepEqual((await reload()).readGuest(), guest);
   assert.equal(account.progress.camo[0], 'cherry');
 });
+
+test('quota fallback is scoped to the verified account and rechecks inventory', async t => {
+  const { values } = tab(t);
+  const a = profile(), b = profile('b');
+  const device = await reload();
+  const run = { ...a.progress, xp: 1900 };
+  assert.equal(device.saveAccount(run, a), 'tab');
+  assert.equal(values.size, 1);
+  const next = await reload();
+  assert.equal(next.readGuest().xp, 0);
+  assert.deepEqual(next.signInSave(next.readGuest(), b), { accepted: b.progress });
+  const restricted = { ...a, owned: [] };
+  const { upload } = next.signInSave(next.readGuest(), restricted);
+  assert.deepEqual([upload.xp, upload.uniform, upload.camo[0], upload.owned], [1900, 'olive', 'factory', []]);
+  next.acknowledge(restricted, JSON.stringify(upload));
+  assert.equal(values.size, 0);
+});
+
+test('a delayed acknowledgement cannot erase a later account retry or a longer shared run', async t => {
+  const { values, restore } = tab(t);
+  const device = await reload(), a = profile();
+  const run = { ...a.progress, xp: 1800 };
+  device.saveAccount(run, a);
+  const next = { ...run, xp: 2100 };
+  device.saveAccount(next, a);
+  device.acknowledge(a, JSON.stringify(run));
+  assert.equal(values.size, 1);
+  assert.equal(device.saveAccount(run, a), 'newer');
+  restore();
+  const shared = { ...run, xp: 3000 };
+  persist(shared, a);
+  assert.equal(device.saveAccount(next, a), 'newer');
+  assert.deepEqual(device.signInSave(device.readGuest(), a).upload, shared);
+  device.acknowledge(a, JSON.stringify(next));
+  assert.deepEqual(device.signInSave(device.readGuest(), a).upload, shared);
+});
+
+test('a tab-only loadout wins a tie only if the cloud still matches its baseline', async t => {
+  const { values } = tab(t);
+  const device = await reload(), a = profile();
+  const edit = { ...a.progress, uniform: 'olive' };
+  device.saveAccount(edit, a);
+  const guest = device.readGuest();
+  assert.deepEqual(device.signInSave(guest, a), { upload: edit });
+  const changed = structuredClone(a);
+  changed.progress.camo[0] = 'factory';
+  assert.deepEqual(device.signInSave(guest, changed), { accepted: changed.progress });
+  assert.equal(values.size, 0);
+});
+
+test('a lost POST response does not replay accepted XP or override newer cloud progress', async t => {
+  const { values } = tab(t);
+  const device = await reload(), a = profile(), guest = device.readGuest();
+  const run = { ...a.progress, xp: 1800 };
+  for (const xp of [1800, 1900]) {
+    device.saveAccount(run, a);
+    const progress = { ...run, xp };
+    assert.deepEqual(device.signInSave(guest, { ...a, progress }), { accepted: progress });
+    assert.equal(values.size, 0);
+  }
+});
+
+test('denial of both storage areas leaves no account data in the guest slot', async t => {
+  const { session, restore } = tab(t);
+  session.setItem = () => { throw Error('blocked'); };
+  const device = await reload(), a = profile();
+  assert.equal(device.saveAccount(a.progress, a), 'memory');
+  assert.deepEqual(device.readGuest(), P.newProgress());
+  restore();
+  assert.equal(device.saveAccount(a.progress, a), 'device');
+  assert.deepEqual(device.signInSave(device.readGuest(), a), { upload: a.progress });
+});
+
+test('a tab edit supersedes its unchanged device predecessor without resurrecting it', async t => {
+  const a = profile(), guest = P.newProgress();
+  const disk = { ...a.progress, xp: 4000, uniform: 'olive' };
+  persist(disk, a);
+  const { values } = tab(t);
+  const device = await reload(), edit = { ...disk, uniform: 'hazard' };
+  assert.equal(device.saveAccount(edit, a), 'tab');
+  assert.deepEqual(device.signInSave(guest, a), { upload: edit });
+  device.acknowledge(a, JSON.stringify(edit));
+  assert.equal(values.size, 0);
+  assert.deepEqual(device.signInSave(guest, { ...a, progress: edit }), { accepted: edit });
+});
+
+test('an equally advanced edit from another tab survives an older retry and its delayed reply', async t => {
+  const a = profile(), guest = P.newProgress();
+  const disk = { ...a.progress, xp: 4000, uniform: 'olive' };
+  persist(disk, a);
+  const { restore } = tab(t);
+  const device = await reload(), edit = { ...disk, uniform: 'hazard' };
+  device.saveAccount(edit, a);
+  restore();
+  const competing = structuredClone(disk);
+  competing.camo[0] = 'factory';
+  storage.setItem('spudbrawl-pending-a', JSON.stringify(competing));
+  assert.deepEqual(device.signInSave(guest, a), { upload: competing });
+  device.acknowledge(a, JSON.stringify(edit));
+  assert.deepEqual(device.signInSave(guest, a), { upload: competing });
+});
+
+test('reconnect checks fresh cloud and device edits before sending an older loadout', async t => {
+  const a = profile(), guest = P.newProgress();
+  const { restore } = tab(t);
+  const device = await reload();
+  const edit = { ...a.progress, uniform: 'olive' };
+  device.saveAccount(edit, a);
+  assert.equal(device.canRetry(edit, a, profile('b')), false);
+  assert.equal(device.canRetry(edit, a, a), true);
+  const changed = structuredClone(a);
+  changed.progress.camo[0] = 'factory';
+  assert.equal(device.canRetry(edit, a, changed), false);
+  device.saveAccount(edit, a);
+  restore();
+  storage.setItem('spudbrawl-pending-a', JSON.stringify(changed.progress));
+  assert.equal(device.canRetry(edit, a, a), false);
+  device.acknowledge(a, JSON.stringify(changed.progress));
+  assert.deepEqual(device.signInSave(guest, changed), { accepted: changed.progress });
+});
+
+test('quota fallback retains only the server-approved inventory and the capped remainder', async t => {
+  const a = profile();
+  tab(t);
+  const device = await reload();
+  const run = { ...a.progress, xp: 35000, wk: [100, 0, 0, 0, 0, 0] };
+  const capped = P.capGain(run, a.progress, undefined, Date.now(), a.owned);
+  assert.equal(capped.capped, true);
+  const remaining = P.restoreCapped(run, capped.save, a.owned);
+  const fresh = { ...a, progress: capped.save };
+  device.saveAccount(remaining, fresh);
+  const got = (await reload()).signInSave(P.newProgress(), fresh).upload;
+  assert.equal(got.xp, run.xp);
+  assert.equal(got.wk[0], 100);
+  assert.ok(capped.save.xp < got.xp);
+});
