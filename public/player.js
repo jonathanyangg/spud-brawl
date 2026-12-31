@@ -60,7 +60,7 @@ export function relockAfterDeath() {
   setTimeout(() => { if (!locked && state === 'playing' && player.alive) toast('Click to keep playing'); }, 400);
 }
 function openMap() {
-  if (!oneLife() || invOpen || state !== 'playing') return;
+  if (!oneLife() || invOpen || state !== 'playing' || (!player.alive && !spec.who)) return;
   resetTouch();
   clearPendingInput();
   closeDropBar(true);
@@ -254,7 +254,7 @@ export function initInput() {
       plWorks = true;
       if (state === 'paused') setState('playing');
       // The browser may finish a request after the match has ended.
-      if (state !== 'playing' || invOpen) freeMouse();
+      if (state !== 'playing' || invOpen || (oneLife() && !player.alive)) freeMouse();
     }
     else if (freeing) { freeing = false; if (!invOpen) takeMouse(); }
     else if (state === 'playing' && !invOpen && player.alive) { setState('paused'); } // dead: the mouse is free for the death screen buttons
@@ -277,7 +277,7 @@ export function initInput() {
     if (invOpen) { closeInv(); return; }
     if (MM.big && locked && e.button === 0) { pingMap(); return; } // a click on the full map pings there
     if (MM.big) return;
-    if (!player.alive && mode !== 'online') return;
+    if (!player.alive && (oneLife() || mode !== 'online')) return;
     if (!locked && plWorks !== false) { requestLock(); return; }
     pressCode('Mouse' + e.button);
   });
@@ -332,6 +332,7 @@ export function initInput() {
     // times it isn't: dead with the mouse freed for the death buttons, or after the browser refused to recapture it
     if (e.code === 'Escape' && !e.repeat && !locked) { e.preventDefault(); setState('paused'); return; }
     if (!locked && player.alive && !e.repeat) softLock(); // a key press counts as a gesture: take the mouse if we can
+    if (MM.big && !player.alive && ![binds.map, binds.ping].includes(e.code)) return;
     if (e.code === 'Enter' && !e.repeat && !player.alive && mode !== 'online' && oneLife()) { e.preventDefault(); playAgain(); return; }
     if (e.code === 'Enter' && !e.repeat && outOfMatch() && state !== 'over') { e.preventDefault(); toggleReadyOut(); return; }
     if (e.code === binds.jump && !e.repeat && !player.alive && spec.who && state === 'playing') { e.preventDefault(); nextSpec(); return; }

@@ -203,11 +203,12 @@
   <div id="spec" hidden>
     <div class="specWho"><small>Spectating</small> <b id="specName"></b> <span id="specHp"></span></div>
     <small id="specKeys"></small>
-    <div class="row" id="specBtns">
-      <button class="btn small" id="specNext" type="button">Next teammate</button>
+    <div id="specBtns">
+      <button id="specMap" class="btn small ghost" type="button">Map</button>
+      <button class="btn small" id="specNext" aria-label="Next teammate" type="button">Next</button>
       <button class="btn ghost small" id="specAgain" type="button" hidden>Play again</button>
       <button class="btn small" id="specReady" type="button" hidden>Ready up</button>
-      <button class="btn ghost small" id="specLobby" type="button" hidden>Back to lobby</button>
+      <button class="btn ghost small" id="specLobby" type="button" hidden>Lobby</button>
     </div>
     <small class="readyMsg" id="specReadyMsg" hidden></small>
   </div>

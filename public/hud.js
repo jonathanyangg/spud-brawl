@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { brGun, gunTitle, nextPart, partNames, styleName, unpackGun } from './brguns.js';
 import { ATTACH } from './attachments.js';
-import { AMMO_OF, GAMES, HEALS, KNIFE, MAX_SLOTS, TEAM_COLORS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
+import { AMMO, AMMO_OF, FRAGS, GAMES, HEALS, KNIFE, MAX_SLOTS, TEAM_COLORS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
 import { LIMIT, currentMap } from './world.js';
 import { drawMap } from './mapart.js';
 import { NADE_ICON, ic, sil } from './icons.js';
@@ -133,19 +133,39 @@ export function showScores(down) {
   $('board').hidden = !down || state !== 'playing';
   if (!$('board').hidden) refreshBoard(true);
 }
-// whose health and guns the HUD shows: mine, or while I'm down, the squadmate I spectate
+// Spectating follows the selected teammate's latest inventory. Cache the
+// decoded guns until the actual contents change, even across presence ticks.
+let watched = null;
 function shown() {
   const e = !player.alive && spec.who;
-  if (!e) return player;
-  if (e.ai) return e; // an offline squadmate bot: the real thing
-  const v = e.iv, guns = []; // a player sends what they carry (netsync's invState)
-  if (v) for (let i = 6; i + 2 < v.length && guns.length < MAX_SLOTS; i += 3) {
-    const g = unpackGun(v[i] + 10 * v[i + 1]) || (v[i] === KNIFE ? { w: KNIFE } : null); if (g) guns.push({ ...brGun(g.w, g.r, g.b), slot: v[i + 2] | 0, mine: true }); // the second number: rarity + 10 x build
+  if (!e) { watched = null; return player; }
+  if (e.ai) return e;
+  if (e.netbot && e.kit) return { ...e.kit, hp: e.hp, ai: true };
+  const v = e.iv;
+  if (v && watched?.who === e && watched.held === e.weapon &&
+      watched.raw.length === v.length && v.every((n, i) => watched.raw[i] === n)) {
+    watched.view.hp = e.hp;
+    return watched.view;
   }
-  if (!guns.length) return { hp: e.hp, guns: [WEAPONS[e.weapon] || WEAPONS[0]], weapon: 0, ammo: [], res: {}, heals: null, frags: null }; // a host's bot: no inventory
-  const weapon = clamp(v[0] | 0, 0, guns.length - 1), ammo = [], res = {}, at = AMMO_OF[guns[weapon].id];
-  ammo[weapon] = Math.max(0, v[1] | 0); if (at) res[at] = Math.max(0, v[2] | 0);
-  return { hp: e.hp, guns, weapon, ammo, res, heals: { bandage: Math.max(0, v[3] | 0), medkit: Math.max(0, v[4] | 0) }, frags: Math.max(0, v[5] | 0), isPlayer: true };
+  const guns = [];
+  if (v && v.length >= 9 && v.length <= 6 + 3 * MAX_SLOTS && v.length % 3 === 0 && v.every(Number.isInteger)) {
+    for (let i = 6; i < v.length; i += 3) {
+      const g = v[i] === KNIFE ? { w: KNIFE } : unpackGun(v[i] + 10 * v[i + 1]);
+      if (!g || g.w !== v[i]) break;
+      guns.push({ ...brGun(g.w, g.r, g.b), slot: v[i + 2], mine: true });
+    }
+  }
+  if (!guns.length || guns.length * 3 + 6 !== v.length || guns[v[0]]?.id !== e.weapon) {
+    // Older bot hosts send only the visible weapon. Leave unknown counts blank.
+    return { hp: e.hp, guns: [WEAPONS[e.weapon] || WEAPONS[0]], weapon: 0, ammo: [], res: {}, heals: null, frags: null };
+  }
+  const weapon = v[0], ammo = [], res = {}, at = AMMO_OF[guns[weapon].id];
+  ammo[weapon] = clamp(v[1], 0, guns[weapon].mag);
+  if (at) res[at] = clamp(v[2], 0, AMMO[at].max);
+  const heals = { bandage: clamp(v[3], 0, HEALS.bandage.max), medkit: clamp(v[4], 0, HEALS.medkit.max) };
+  const view = { hp: e.hp, guns, weapon, ammo, res, heals, frags: clamp(v[5], 0, FRAGS.max), isPlayer: true };
+  watched = { who: e, held: e.weapon, raw: v, view };
+  return view;
 }
 export function updateHUD(dt, viewportHeight) {
   if (!$('board').hidden && performance.now() >= nextBoardUpdate) refreshBoard(false);
@@ -192,7 +212,7 @@ export function updateHUD(dt, viewportHeight) {
   $('cross').style.setProperty('--gap', (3 + currentSpread(p) * px).toFixed(1) + 'px');
   if (txtCache.get('xhair') !== settings.xhair) { txtCache.set('xhair', settings.xhair); $('cross').style.setProperty('--xc', XHAIR[settings.xhair] || '#fff'); }
   $('cross').style.opacity = zoomed || !p.alive || p.drop ? 0 : 1;
-  updateBRHud();
+  updateBRHud(v);
   hitT = Math.max(0, hitT - dt); $('hitm').style.opacity = hitT > 0 ? Math.min(1, hitT * 6) : 0;
   const since = now - p.lastHurt;
   $('hurt').style.opacity = clamp((since < 0.5 ? 0.6 * (1 - since / 0.5) : 0) + (p.alive && p.hp < 35 ? 0.25 + 0.1 * Math.sin(now * 5) : 0), 0, 1);
@@ -357,6 +377,7 @@ export function toggleBigMap(on = !MM.big) {
   on = on && oneLife() && state === 'playing';
   if (on === MM.big) return;
   document.querySelector('#touch [data-k=map]')?.setAttribute('aria-label', on ? 'Close map' : 'Map');
+  setText('specMap', on ? 'Close' : 'Map');
   MM.big = on; MM.at = 0; MM.w = 0;
   if (on) mapCursorHome(); else MM.cur = null;
   $('minimap').classList.toggle('big', on); $('hud').classList.toggle('mapOpen', on);
@@ -477,7 +498,7 @@ function updateSquadHud() {
   const head = document.createElement('small'); head.textContent = `Squad ${(player.team | 0) + 1}`; el.append(head);
   for (const e of [player, ...mates]) {
     const up = e === player ? player.alive : isUp(e), down = up && !!e.knock, row = document.createElement('div');
-    row.className = 'sqRow' + (up ? '' : ' out') + (down ? ' down' : '') + (e === player ? ' me' : '');
+    row.className = 'sqRow' + (e === spec.who ? ' watching' : '') + (up ? '' : ' out') + (down ? ' down' : '') + (e === player ? ' me' : '');
     const n = document.createElement('b'); n.textContent = e === player ? `${e.name} (you)` : e.name;
     const bar = document.createElement('span'), fill = document.createElement('i'); fill.style.width = (up ? clamp(down ? e.knock.hp : e.hp || 0, 0, 100) : 0) + '%'; bar.append(fill);
     row.append(n, bar); el.append(row);
@@ -500,9 +521,9 @@ function navigationHUD(p, br) {
     setText('mapGuide', action + ' · ' + status);
   }
 }
-function updateBRHud() {
+function updateBRHud(view) {
   const p = player, br = oneLife() && p.alive; let s = '', target = null;
-  navigationHUD(p, br);
+  navigationHUD(spec.who || p, br || !!spec.who);
   let stage = br && p.drop ? p.drop.stage : '';
   if (stage === 'ride' && flightT() < FLIGHT.inStart) stage = 'approach';
   if ($('hud').dataset.flight !== stage) {
@@ -549,7 +570,7 @@ function updateBRHud() {
     setText('lookStats', `${Math.round(W.dmg)} dmg${W.pellets > 1 ? ' × ' + W.pellets : ''} · ${lk.qty}/${W.mag} · ${W.reload.toFixed(1)}s reload`);
     setText('lookParts', partNames(W).join(' · ')); $('lookParts').hidden = !W.att.length;
   }
-  const hl = shown().heals; $('heals').hidden = !oneLife() || !hl;
+  const hl = view.heals; $('heals').hidden = !oneLife() || !hl;
   if (oneLife() && hl) { const k = `${hl.bandage | 0}|${hl.medkit | 0}`; if (txtCache.get('heals') !== k) { txtCache.set('heals', k); $('heals').innerHTML = ['bandage', 'medkit'].map(q => `<span class="${hl[q] ? '' : 'off'}" aria-label="${HEALS[q].name}">${ic(q)}${hl[q] | 0}</span>`).join(''); } }
   // the bar under the crosshair: your heal or revive, going down, or the squadmate you're watching
   const act = state === 'playing' ? actionOf(!p.alive && spec.who ? spec.who : p) : null; $('useBar').hidden = !act;

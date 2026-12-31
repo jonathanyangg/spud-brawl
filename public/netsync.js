@@ -14,7 +14,7 @@ import {
   receiveLoot, refreshVM, resetBR, resetZombies, respawn, revProg, revived, scene, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
 } from './game.js';
-import { botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
+import { applyBotKit, botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
 import { addFeed, awardKill, scoresChanged, toast, updateScoreTop } from './hud.js';
 import { DOM, domState, noteKill, perk, remoteStreak, resumeDom, syncDom } from './modes/cod.js';
 import { claimZombieKill, rememberWaveKill } from './modes/zombies.js';
@@ -28,7 +28,7 @@ import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } f
 // cfg: the room's settings; host: who runs the bots (the server says: whoever has been in the room longest);
 // bots: the host's bots as I see them (others' screens); tscore: the host's team scores
 export const net = { room: null, status: '', myPeer: Math.random().toString(36).slice(2, 12), seq: 0, ev: [], lastSeq: new Map(), remotes: new Map(), m: 1, sendAt: 0,
-  lootMatch: null, lootReplay: [], cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
+  catchup: 0, lootMatch: null, lootReplay: [], cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
   // key: secret, only ever sent to the server; it proves a reconnect is really us (myPeer is public: every presence carries it)
   key: Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'[b & 63]).join('') };
 // One snapshot per known opponent after our own socket drops. A new
@@ -86,7 +86,10 @@ function invState(p) {
 export function startOnline(code) {
   const opts = { map: mapFor(game, settings.map), game, bots: settings.bots, diff: settings.diff, ts: settings.ts, lim: settings.lim, side: settings.side, sq: settings.sq, hok: settings.hok, fill: settings.fill === 0 ? 0 : 1, teams: settings.teams | 0, pub: settings.pub ? 1 : 0 };
   net.room = joinRoom(code, net.myPeer, net.key, opts, {
-    onPeer: applyRemote,
+    onPeer: (id, presence, seat) => {
+      if (net.catchup > 0) net.catchup--;
+      applyRemote(id, presence, seat);
+    },
     onLoot: ({ m, rows }) => {
       if (game !== 'br' || !Number.isSafeInteger(m) || m < net.m || !Array.isArray(rows)) return;
       // The lock can arrive before the leader's first match presence.
@@ -97,7 +100,8 @@ export function startOnline(code) {
     },
     onHost: setHost,
     onWave: wave => setHost(net.host, wave),
-    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub, loot }) => {
+    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub, loot, catchup }) => {
+      net.catchup = clamp(catchup | 0, 0, 11);
       net.lootMatch = loot ?? null;
       net.lootReplay = [];
       net.map = map; net.pub = pub !== false;
@@ -157,7 +161,7 @@ export function startOnline(code) {
 }
 export function leaveRoom() {
   if (net.room) net.room.leave();
-  net.lootMatch = null; net.lootReplay = []; net.room = null; net.status = ''; net.map = null;
+  net.catchup = 0; net.lootMatch = null; net.lootReplay = []; net.room = null; net.status = ''; net.map = null;
   for (const r of [...net.remotes.values()]) removeRemote(r);
   for (const b of [...net.bots.values()]) removeNetBot(b);
   interrupted.clear(); net.lastSeq.clear(); net.ev = []; net.cfg = null; net.host = null; net.wave = null; net.tscore = null;
@@ -172,6 +176,9 @@ function removeRemote(r) {
 export function applyRemote(id, s, seat) {
   if (typeof id !== 'string' || !/^[a-z0-9]{4,16}$/.test(id) || id === net.myPeer) return;
   let r = net.remotes.get(id);
+  // Once a new BR round is running, stale snapshots cannot restore the
+  // previous squad's inventory, spectator targets or ready votes.
+  if (oneLife() && state === 'playing' && (s.m | 0) < net.m && (!s.lb || r?.m === net.m)) return;
   if (s.v !== 1 || !Array.isArray(s.p)) { if (r) removeRemote(r); return; }
   // During recovery the owner may be silent. Only the assigned simulator
   // can bring a ready player into that round. The owner starts later rounds.
@@ -405,7 +412,10 @@ export function checkWinOnline() {
 
 // Reconcile local and remote bots when a match-scoped assignment expires.
 export function setMatch(m) {
-  if (net.m !== m) interrupted.clear();
+  if (net.m !== m) {
+    interrupted.clear();
+    if (oneLife()) for (const b of [...net.bots.values()]) removeNetBot(b);
+  }
   if (game === 'dom') setHost(net.host, net.wave?.match === m ? net.wave : null, m);
   else net.m = m;
 }
@@ -419,12 +429,20 @@ function setHost(id, wave = null, match = net.m) {
   if (wasHost && !botHost()) handOffBots();
   if (!botHost() || wasHost) return;
   if (game === 'dom') resumeDom();
+  const promoted = [];
   for (const nb of [...net.bots.values()]) {
     removeNetBot(nb);
     const b = makeBot(nb.team, cfg().diff, nb.name, nb.bid);
     b.kills = nb.kills; b.deaths = nb.deaths;
-    if (nb.alive) { b.pos.copy(nb.target); b.yaw = nb.tyaw; b.mesh.position.copy(b.pos); } else { b.alive = false; b.mesh.visible = false; b.respawnAt = oneLife() ? Infinity : now + 2; }
+    if (nb.alive) {
+      b.pos.copy(nb.target); b.yaw = nb.tyaw; b.mesh.position.copy(b.pos);
+      if (oneLife()) promoted.push([b, nb]);
+    } else {
+      b.alive = false; b.drop = null; b.mesh.visible = false; b.respawnAt = oneLife() ? Infinity : now + 2;
+    }
   }
+  // Resolve knock credit only after every promoted bot has a local identity.
+  for (const [b, nb] of promoted) applyBotKit(b, nb);
   // A late joiner may never have seen some departed players or removed
   // bots. Preserve only the difference from the previous host's totals.
   if (net.tscore && game === 'tdm') {

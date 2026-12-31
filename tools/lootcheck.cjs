@@ -172,5 +172,43 @@ module.exports = async function loot(clients, wait) {
   await all(page => wait(page, () => __spud.CH.items.some(it => it.kind === 'gun' && it.w === 2 && it.qty === 2)));
   assert.deepEqual(await observer.evaluate(() => qa.player.ammo), [0, 3, spec[0].qty, 4]);
   await compare();
-  console.log('Contested chest and gun, partial ammo, host handoff, reconnect, reload, late supply drop and full slots passed');
+  // Lose the winning reply after the relay commits it. Keep the socket's
+  // normal reconnect path so only the journal can finish the pending pickup.
+  const pickup = await host.evaluate(() => {
+    const { player: p, game } = qa;
+    const chest = __spud.CH.list.find(c => !c.open && !c.falling &&
+      __spud.CH.list.every(b => b === c || Math.hypot(b.x - c.x, b.z - c.z) > 4));
+    qa.go(chest); game.useKey(p);
+    const item = __spud.CH.byId.get('c' + chest.i + ':0');
+    qa.go(item);
+    const send = WebSocket.prototype.send;
+    WebSocket.prototype.send = function(data) {
+      WebSocket.prototype.send = send;
+      const receive = this.onmessage;
+      this.onmessage = event => {
+        const msg = JSON.parse(event.data);
+        if (msg.t !== 'loot' || !msg.rows.some(row => row[0] === item.id && row[2] === qa.net.myPeer))
+          return receive.call(this, event);
+        qa.missed = { count: p.guns.length, onGround: __spud.CH.byId.has(item.id) };
+        this.close();
+      };
+      send.call(this, data);
+    };
+    const count = p.guns.length;
+    game.useKey(p);
+    return { id: item.id, w: item.w, qty: item.qty, count };
+  });
+  await wait(host, () => !!qa.missed);
+  assert.deepEqual(await host.evaluate(() => qa.missed), { count: pickup.count, onGround: true });
+  const restored = async () => {
+    await all(page => wait(page, id => qa.net.status === 'ready' && qa.net.remotes.size === 2 && !__spud.CH.byId.has(id), pickup.id));
+    assert.deepEqual(await host.evaluate(() => [qa.player.guns.length, qa.player.guns.at(-1).id, qa.player.ammo.at(-1)]),
+      [pickup.count + 1, pickup.w, pickup.qty], 'one awarded gun after journal replay');
+    await compare();
+  };
+  await restored();
+  await host.evaluate(() => { qa.oldDrop = window.dropRelay; dropRelay(); });
+  await wait(host, () => window.dropRelay !== qa.oldDrop);
+  await restored();
+  console.log('Contested and interrupted pickups, partial ammo, host handoff, repeat reconnect, reload, late supply and full slots passed');
 };

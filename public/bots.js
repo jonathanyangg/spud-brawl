@@ -1,4 +1,5 @@
 // Bots: their brains (offline, and on the bot host online), the roster, and drawing the host's bots on everyone else's screen.
+import { decodeBotKit, encodeBotKit, restoreBotKit } from './botkit.js';
 import { BOT_NAMES, DIFF, H, HATS, JUMP, KNOCK, R, STEP, TEAM_COLORS, WEAPONS } from './config.js';
 import { HALF, LIMIT, PADS, PAD_R, STAIRS, boxes, currentMap } from './world.js';
 import { buildNav, navToward } from './nav.js';
@@ -6,7 +7,7 @@ import { sfxShot } from './audio.js';
 import { V3, clamp, rand } from './util.js';
 import {
   DROP_ST, FLIGHT, HEAL_KEYS, LOOT_WINDOW, _f, _h, _o, angDiff, botArm, botDrop, botLoot, botThrow, botSquads, cfg, squadBotCount, distVol, ents, eyePos, fwdVec, grip, headC, moveEntity,
-  idOf, isUp, muzzleOf, newEntity, now, oneLife, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, soldierMesh, squadsOn,
+  idOf, isUp, muzzleOf, newEntity, now, oneLife, pick, player, poseK, poseSoldier, randomLook, rayWorld, respawn, revProg, sameTeam, scene, setCanopy, soldierMesh, squadsOn,
   startHeal, startReload, startRevive, state, storm, teams, teamsOn, tracer, tryFire, versus
 } from './game.js';
 import { botHost, cleanName, net, num, quiet, r2, remoteDrop, remoteReload } from './netsync.js';
@@ -252,15 +253,17 @@ export const byId = id => (!id ? null : id === net.myPeer ? player : net.remotes
 export const humansInMatch = () => [player, ...[...net.remotes.values()].filter(r => r.m === net.m)];
 // [id, name, team (-1 none), x, y, z, yaw, pitch, weapon, alive, kills, deaths, fired since last time, crouch, hp, drop stage,
 //  reload length (0: not reloading), knock bar (0: standing), heal in hand (0 none, else 1 + its HEAL_KEYS index), how far
-//  along, who they're reviving ('' nobody), how far along, how quiet the gun in hand is]
+//  along, who they're reviving ('' nobody), how far along, how quiet the gun in hand is, optional BR kit]
 export function botState() {
   return ents.filter(e => e.ai).map(b => {
     const f = b.fired ? 1 : 0; b.fired = false;
-    return [b.bid, b.name, b.team === undefined ? -1 : b.team, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.yaw), r2(b.pitch), b.guns[b.weapon].id,
+    const row = [b.bid, b.name, b.team === undefined ? -1 : b.team, r2(b.pos.x), r2(b.pos.y), r2(b.pos.z), r2(b.yaw), r2(b.pitch), b.guns[b.weapon].id,
       b.alive ? 1 : 0, b.kills, b.deaths, f, r2(b.crouch), Math.ceil(b.hp), b.drop ? DROP_ST.indexOf(b.drop.stage) : 0,
       b.reloading ? r2(b.reloadEnd - b.reloadStart) : 0, b.knock ? Math.max(1, Math.ceil(b.knock.hp)) : 0,
       b.useT ? HEAL_KEYS.indexOf(b.useT.type) + 1 : 0, b.useT ? r2(clamp((now - b.useT.start) / (b.useT.end - b.useT.start), 0, 1)) : 0,
       b.rev ? idOf(b.rev.who) : '', b.rev ? r2(revProg(b)) : 0, quiet(b.guns[b.weapon])];
+    if (oneLife() && b.alive) row.push(encodeBotKit(b, now, idOf(b.knock?.by)));
+    return row;
   });
 }
 export function syncBots(list) {
@@ -288,9 +291,16 @@ export function syncBots(list) {
     b.knock = b.alive && num(a[17]) > 0 ? { hp: clamp(num(a[17]), 0, 100) } : null;
     b.healT = b.alive ? HEAL_KEYS[(a[18] | 0) - 1] || null : null; b.healP = clamp(num(a[19]), 0, 1);
     b.revId = b.alive && typeof a[20] === 'string' && a[20] ? a[20].slice(0, 16) : null; b.revP = clamp(num(a[21]), 0, 1); b.su = a[22] === 1; b.hush = b.su || a[22] === 2;
+    b.kit = oneLife() && b.alive ? decodeBotKit(a[23], b.weapon, b.kit) : null;
     if (a[12] === 1 && b.alive) botShotFx(b);
   }
   for (const [id, b] of net.bots) if (!seen.has(id)) removeNetBot(b);
+}
+// Resolve attackers only after every promoted bot has its new entity.
+export function applyBotKit(b, nb) {
+  restoreBotKit(b, nb, now, byId);
+  b.mesh.visible = b.drop?.stage !== 'ride';
+  setCanopy(b, b.drop?.stage === 'glide');
 }
 // a host bot fired: a tracer along its aim and the sound
 function botShotFx(b) {

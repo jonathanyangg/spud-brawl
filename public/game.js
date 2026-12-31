@@ -372,7 +372,7 @@ export function poseSoldier(e, dt) {
   const m = e.mesh, u = m.userData, sp = Math.hypot(e.vel.x, e.vel.z);
   if (u.tag) {
     const ally = sameTeam(e, player);
-    u.tag.visible = ally || !versus(); // zombies and the range: everyone's on your side
+    u.tag.visible = (ally || !versus()) && spec.who !== e; // zombies and the range: everyone's on your side
     if (u.tag.visible && viewHeight) {
       // Limit projected width at revive distance without enlarging distant tags.
       const depth = Math.max(0, -_b.copy(e.pos).applyMatrix4(camera.matrixWorldInverse).z);
@@ -630,6 +630,7 @@ export function teamScore() {
 export function winnerNow() {
   if (!versus()) return null;
   if (oneLife()) { // last one standing, once there were at least two
+    if (mode === 'online' && (net.status !== 'ready' || net.catchup)) return null;
     const field = ents.filter(inMatch), up = field.filter(isAliveNow);
     if (squadsOn()) { // last squad standing
       const sq = new Set(field.map(e => e.team)), live = new Set(up.map(e => e.team));
@@ -865,7 +866,7 @@ function finishKnock(t) { const k = t.knock; kill(t, k.by, k.wname, k.head); }
 // the owner's side, every frame: bleed (not while someone's reviving), and out once the squad has nobody standing
 function updateKnock(e, dt) {
   const k = e.knock; if (!k || !e.alive) return;
-  if (!mateUp(e)) return finishKnock(e);
+  if (!mateUp(e) && (mode !== 'online' || (net.status === 'ready' && !net.catchup))) return finishKnock(e);
   if (!reviverOf(e)) k.hp -= KNOCK.bleed * dt;
   if (k.hp <= 0) finishKnock(e);
 }
@@ -904,11 +905,11 @@ export function revived(k, by) {
 // what the bar under the crosshair shows for someone: going down, reviving, being revived, or healing
 export function actionOf(e) {
   if (!e || !e.alive) return null;
-  const me = e === player, nm = me ? '' : e.name + ': ';
+  const me = e === player, nm = me || e === spec.who ? '' : e.name + ': ';
   if (e.knock) {
     const r = reviverOf(e);
     return r ? { name: `${r === player ? 'You are' : r.name + ' is'} reviving ${me ? 'you' : e.name}`, k: revProg(r) }
-      : { name: me ? 'Knocked down \u00b7 bleeding out' : `${e.name} is down`, k: clamp(e.knock.hp / KNOCK.hp, 0, 1), down: true };
+      : { name: me ? 'Knocked down \u00b7 bleeding out' : e === spec.who ? 'Bleeding out' : `${e.name} is down`, k: clamp(e.knock.hp / KNOCK.hp, 0, 1), down: true };
   }
   const rv = revTarget(e); if (rv) return { name: `${nm}Reviving ${rv === player ? 'you' : rv.name}`, k: revProg(e) };
   const h = healOf(e); if (h) return { name: `${nm}${HEALS[h].name}\u2026`, k: healProg(e) };
@@ -1066,14 +1067,20 @@ export let killer = null, shake = 0;
 initInput(); // player.js's wiring, here where it always ran
 
 // ---------- spectating your squad ----------
-export const spec = { who: null };
-export const isUp = e => (e.remote && !e.netbot ? !e.dead && e.m === net.m : e.alive);
+export const spec = { who: null, cameraTarget: null };
+export const isUp = e => (e.remote && !e.netbot ? !e.dead && !e.lobby && !e.over && e.m === net.m : e.alive);
 export const squadmates = () => (squadsOn() && player.team !== undefined ? ents.filter(e => e !== player && !e.zombie && sameTeam(e, player) && isUp(e)) : []);
 export function spectate(dt) {
   const mates = squadmates();
-  if (!mates.length) { if (spec.who) endSpec(true); return false; }
+  if (!mates.length) {
+    if (spec.who || $('deathBtns').hidden) endSpec(true);
+    return false;
+  }
   if (!mates.includes(spec.who)) { spec.who = mates[0]; $('death').hidden = true; $('spec').hidden = false; }
-  const e = spec.who; setText('specName', e.name); setText('specHp', `${Math.ceil(e.hp || 0)} HP`);
+  const e = spec.who;
+  setText('specName', e.name);
+  setText('specHp', e.knock ? 'Down' : e.remote && !e.alive ? 'Paused' : `${Math.ceil(clamp(e.hp || 0, 0, 100))} HP`);
+  $('specHp').classList.toggle('down', !!e.knock);
   const enter = mode !== 'online' ? 'Enter play again' : net.ready ? 'Enter not ready' : 'Enter ready up';
   setText('specKeys', mates.length > 1 ? `${keyName(binds.jump)} next teammate \u00b7 ${enter}` : enter);
   $('specNext').hidden = mates.length < 2; $('specAgain').hidden = mode === 'online';
@@ -1082,8 +1089,13 @@ export function spectate(dt) {
   fwdVec(e.yaw, 0, _f); _o.set(e.pos.x, e.pos.y + 1.9, e.pos.z);
   const back = Math.min(4.2, rayWorld(_o, _sd.copy(_f).negate(), 4.6) - 0.4);
   _b.copy(_o).addScaledVector(_f, -Math.max(0.6, back));
-  camera.position.lerp(_b, 1 - Math.pow(0.002, dt));
-  camera.lookAt(e.pos.x + _f.x * 6, e.pos.y + 1.4, e.pos.z + _f.z * 6);
+  // Cut between teammates. Interpolating across the island flies through walls.
+  if (spec.cameraTarget !== e) {
+    camera.position.copy(_b); spec.cameraTarget = e;
+  } else camera.position.lerp(_b, 1 - Math.pow(0.002, dt));
+  // Lower the framing with a crawling teammate so the controls stay clear.
+  const reach = e.knock ? 1.5 : 4;
+  camera.lookAt(e.pos.x + _f.x * reach, e.pos.y + (e.knock ? 0.2 : 1.15), e.pos.z + _f.z * reach);
   return true;
 }
 export function nextSpec() {
@@ -1092,7 +1104,8 @@ export function nextSpec() {
 }
 // stop watching: back to the death card if you're still out (squad wiped), or nothing at all
 function endSpec(showDeath) {
-  spec.who = null; $('spec').hidden = true;
+  if (spec.who) toggleBigMap(false);
+  spec.who = spec.cameraTarget = null; $('spec').hidden = true;
   if (showDeath && !player.alive && state === 'playing') { $('death').hidden = false; deathButtons(); }
 }
 // the death card's buttons: only once you're out for good (battle royale, with nobody left in your squad). In modes
@@ -1104,10 +1117,11 @@ function deathButtons() {
   $('deathMenu').textContent = online ? 'Back to lobby' : 'Main menu';
   $('deathKeys').textContent = online ? 'or press Enter to ready up' : 'or press Enter to play again';
   if (online && on) updateReadyOut();
-  if (on) { closeInv(false); if (document.pointerLockElement) document.exitPointerLock(); }
+  if (oneLife()) { closeInv(false); freeMouse(); }
 }
 export function deathToLobby(ready) { net.ready = ready; endSpec(); enterLobby(); }
 $('specNext').addEventListener('click', nextSpec);
+$('specMap').addEventListener('click', () => { if (spec.who) toggleBigMap(); });
 $('specReady').addEventListener('click', () => toggleReadyOut());
 $('specLobby').addEventListener('click', () => deathToLobby(false));
 $('specAgain').addEventListener('click', () => playAgain());
@@ -2057,7 +2071,7 @@ export function tick(t, draw = true) {
   if (mode === 'online') readyOutFrame(); // also on the match-over card, where the world stands still
   // camera fov for scope
   const baseFov = state === 'menu' ? 75 : settings.fov;
-  const targetFov = state !== 'playing' ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
+  const targetFov = state !== 'playing' || !player.alive ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
   if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14 * (zoomed ? curW().adsK || 1 : 1)); camera.updateProjectionMatrix(); }
 
   // view model

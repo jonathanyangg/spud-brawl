@@ -85,3 +85,24 @@ avoids rolling back shots, reloads or swaps after a disputed pickup.
 Run `node --test tools/lootrelaycheck.mjs` for ordering and compatibility.
 With Playwright available, run `node tools/vehiclematch.cjs --loot` and
 `node tools/vehiclematch.cjs --inventory` sequentially for multiplayer checks.
+
+## Returning to an Island squad
+
+- A locked BR room includes the count of cached peer updates in its join
+  reply. The relay sends those updates in order. Until they arrive, the
+  returning client holds off on declaring a winner, ending a knock for lack
+  of teammates, and starting a rematch. Ordinary bleeding continues.
+  Older relays omit the count and retain their previous timing.
+- An eliminated player can watch teammates, switch views, check the map,
+  ready up or leave. A downed teammate remains watchable until eliminated.
+  A new round clears old bot targets and ignores late match updates.
+- The new host resumes surviving bots from the last received snapshot.
+  An optional inventory at bot row index 23 carries the equipped slot,
+  ammunition, supplies, landing age, knock credit and packed guns.
+  A transfer interrupts healing and revival without spending supplies.
+  An older host provides no complete inventory, so promotion keeps the
+  starting knife without awarding extra ammunition.
+
+Run `node --test tools/botkitcheck.mjs` for inventory compatibility and
+`node tools/vehiclematch.cjs --spectate` for the three-client test. Run the
+vehicle scenarios one at a time because they share a local relay port.

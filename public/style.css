@@ -226,7 +226,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{f
 #app:has(#death.killcam:not([hidden])) :is(#compass,#domHud,#medals){visibility:hidden}
 #app:has(#death:not([hidden])) :is(#hpbox,#wbox,#streakHud){opacity:0}
 .readyMsg{color:#dbe6ee;font-size:max(12px,1.35rem)}
-#spec{position:absolute;left:50%;top:15rem;transform:translateX(-50%);z-index:4;background:rgba(8,14,19,.82);padding:1.2rem 2rem;text-align:center;display:flex;flex-direction:column;gap:.5rem;align-items:center;max-width:calc(100% - 32px)}#spec small{font-size:max(12px,1.2rem);color:#c6d3dc}#spec b{font-weight:500;font-size:max(15px,1.8rem)}#specHp{color:var(--g);margin-left:.6rem}#specBtns .btn{min-height:max(28px,3.2rem)}
+#spec{position:absolute;left:50%;bottom:calc(9rem + var(--sb));transform:translateX(-50%);z-index:4;background:rgba(8,14,19,.82);padding:1.2rem 2rem;text-align:center;display:flex;flex-direction:column;gap:.5rem;align-items:center;max-width:calc(100% - 32px)}#spec small{font-size:max(12px,1.2rem);color:#c6d3dc}#spec b{font-weight:500;font-size:max(15px,1.8rem)}#specHp{color:var(--g);margin-left:.6rem}#specBtns .btn{min-height:max(28px,3.2rem)}
 #pause:not([hidden])~#spec,.inMenu #spec,#over:not([hidden])~#spec,#app:has(#over:not([hidden])) #spec{display:none}
 #board{background:rgba(5,9,13,.52)}
 #overXp{display:flex;flex-direction:column;gap:.7rem}.xpline{display:flex;justify-content:space-between}#overGain{color:var(--y);font-weight:600;font-size:max(15px,1.9rem)}#overBar{height:100%;background:var(--bl)}#overXp .bar{height:3px}#overUnlocks{display:flex;flex-wrap:wrap;gap:.6rem}#overUnlocks li{background:rgba(34,70,97,.7);color:#fff;padding:.4rem 1.2rem}
@@ -323,7 +323,7 @@ html.touch #wbox{right:auto;left:calc(50% + 1rem);bottom:calc(10px + var(--sb))}
 .seat{width:122px;padding:3px 8px 4px}.seat.back{width:96px}.lh{top:66px}.lh h2{font-size:15px}.lh p{font-size:12px;margin:0}.lpop{margin-top:-46px;width:190px}
 #topleft{top:12px;width:124px;gap:4px}#mmBox{height:104px}#compass{width:280px;margin-left:-140px;top:6px;height:24px}#domHud{top:36px;gap:12px}.flag{width:20px;height:22px}#domMsg{top:68px}#squadHud{width:110px;margin:0;gap:2px}#squadHud small{display:none}.ln>span{font-size:14px;min-width:22px}.ln{gap:6px}
 #hpnum{font-size:26px;min-width:44px}.bs{width:84px}#hpbox{gap:8px}#botleft{gap:4px;bottom:14px}#wbox{bottom:12px}#held{gap:10px}#gunPic{width:92px}#wpic{height:32px}#wname,.wn{margin:0}#ammo{min-width:36px}#ammo b{font-size:26px}#nade .ic,#heals .ic{width:18px;height:20px}#nade{min-width:0}
-html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#streakHud{gap:6px}.ks>.ic{width:20px;height:20px}#banner{top:64px}#death{padding-bottom:70px}#death .card{min-width:240px;padding:8px 16px}#spec{top:64px;padding:6px 14px}#prompt{top:calc(50% + 50px)}#lookTag,#reloadTxt:not([hidden])~#lookTag{top:auto;bottom:calc(50% + 22px);padding:3px 10px}#lookTag #lookParts{max-width:46vw}#reloadTxt,#useBar{top:calc(50% + 40px);width:140px}#toast{bottom:92px}
+html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#streakHud{gap:6px}.ks>.ic{width:20px;height:20px}#banner{top:64px}#death{padding-bottom:70px}#death .card{min-width:240px;padding:8px 16px}#spec{padding:6px 14px}#prompt{top:calc(50% + 50px)}#lookTag,#reloadTxt:not([hidden])~#lookTag{top:auto;bottom:calc(50% + 22px);padding:3px 10px}#lookTag #lookParts{max-width:46vw}#reloadTxt,#useBar{top:calc(50% + 40px);width:140px}#toast{bottom:92px}
 .overlay{padding:8px}.card{padding:12px 18px;gap:6px}.side{padding-top:18px;width:calc(222px + var(--x));gap:4px}.side .row.big{min-height:32px}.side p{margin:0}td,th{padding:1px 10px}#invBar{bottom:8px}.invGun,#invGuns .invItem{height:88px}#invGuns .invItem img{top:22px;height:44px}.invGun img{top:22px;height:38px}#invTip{padding:8px 12px}#invTip.gun{gap:4px 16px}#invTip ul{gap:3px}#invTip dl div{padding:0}#invTip.gun{grid-template-rows:auto auto 1fr}#invTip.gun ul{grid-column:2;grid-row:2/4}#invTip.gun footer{grid-column:1;border:0;padding:4px 0 0}#invTip li{line-height:1.1}#invTip footer button{min-height:36px}
 }
 /* an upright phone: still usable, though the game is made for a wide screen */
@@ -621,3 +621,38 @@ html.touch #prompt.low{bottom:max(10px,var(--sb));justify-content:center;width:m
 @media(max-height:480px) and (orientation:landscape){
   html.touch #hud:has(#prompt:not([hidden])) #toast{visibility:hidden}
 }
+
+/* Squad camera. Keep the watched player and the center lane visible. */
+#spec{background:#08131ded;border-top:2px solid var(--bl);width:max-content;max-width:min(90vw,550px)}
+#spec .specWho{display:flex;align-items:center;justify-content:center;gap:8px;max-width:100%}
+#specName{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#specHp{white-space:nowrap;margin:0;font-variant-numeric:tabular-nums}
+#specHp.down{color:var(--r)}
+#specBtns{margin:0;gap:5px;justify-content:center}
+#specBtns .btn{padding:4px 12px}
+#specReadyMsg{line-height:1.25}
+.sqRow.watching{border-left:2px solid var(--bl);padding-left:4px;background:#0b2438bf}
+html.touch :is(#specKeys,#deathKeys){display:none}
+html.touch #specBtns .btn{min-height:44px;min-width:44px}
+#app:has(#spec:not([hidden])) #useBar{top:auto;bottom:calc(50% + 48px)}
+@media(max-width:650px),(max-height:530px){
+  #spec{bottom:calc(68px + var(--sb));padding:7px 8px;max-width:calc(100% - 16px);gap:5px}
+  #specBtns .btn{padding:3px 7px;font-size:12px;letter-spacing:0}
+  #specBtns{flex-wrap:nowrap;width:100%}
+  #specBtns .btn{flex:auto}
+  #spec .specWho{gap:5px}
+  #app:has(#spec:not([hidden])) :is(#toast,#feed){visibility:hidden}
+  #app:has(#spec:not([hidden])) #useBar{top:auto;bottom:calc(50% + 34px)}
+}
+@media(max-height:530px) and (orientation:landscape){
+  #spec{left:auto;right:max(8px,var(--sr));top:50%;bottom:auto;transform:translateY(-50%);width:clamp(146px,28vw,204px)}
+  #spec .specWho{display:grid;width:100%;gap:0}
+  #specBtns{display:grid;grid-template-columns:1fr 1.4fr}
+  #specBtns .btn{line-height:1.15;padding:3px;min-width:0}
+  #specReadyMsg{overflow-wrap:anywhere}
+  #app:has(#spec:not([hidden])) #useBar{width:clamp(132px,31vw,210px)}
+}
+#hud.mapOpen ~ #spec{display:contents}
+#hud.mapOpen ~ #spec > :not(#specBtns),#hud.mapOpen ~ #spec #specBtns > :not(#specMap){display:none}
+#hud.mapOpen ~ #spec #specBtns{display:contents}
+#hud.mapOpen ~ #spec #specMap{position:absolute;z-index:8;right:max(8px,var(--sr));top:10px;background:#122b3d;border:1px solid #83caef}

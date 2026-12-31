@@ -121,7 +121,11 @@ wss.on('connection', (ws, req) => {
   ws.historyRefs = q.get('hist') === '1';
   peers.set(id, ws); room.keys.set(id, key);
   if (fitSquads(room)) reseat(room, ws); // the party outgrew its squads: they grow so it stays together
-  ws.send(roomMsg(room, ws));
+  // The client must see every cached presence before deciding whether a
+  // squad is wiped. Count exactly the ordered frames sent after admission.
+  const catchup = room.locked && room.game === 'br'
+    ? [...peers.values()].filter(peer => peer !== ws && peer.last).length : undefined;
+  ws.send(roomMsg(room, ws, catchup));
   if (room.loot && ws.loot) ws.send(JSON.stringify({ t: 'loot', m: room.loot.m, rows: room.loot.rows }));
 
   // catch the newcomer up on everyone already here
@@ -237,7 +241,7 @@ wss.on('connection', (ws, req) => {
 });
 
 // what a player is told about the room: its map, game, settings, their seat, and who leads
-const roomMsg = (room, ws) => JSON.stringify({ t: 'room', loot: room.loot?.m, wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
+const roomMsg = (room, ws, catchup) => JSON.stringify({ t: 'room', catchup, loot: room.loot?.m, wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
 // the leader's changes, checked like a new room's
 function setRoom(room, o) {
   room.wave = null;
