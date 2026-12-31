@@ -7,7 +7,7 @@ import { ATTACH, attachFits } from './attachments.js';
 import { gunBuild } from './guns.js';
 import { FORE, GRIPS } from './grips.js';
 import { MED, medkitParts, rollModel, stripModel, clipModel, TAKE, windings } from './heals.js';
-import { makeArms } from './soldier.js';
+import { backupArms, makeArms } from './soldier.js';
 import { applyLook, paintGun } from './skins.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, smooth = k => k * k * (3 - 2 * k);
@@ -148,7 +148,17 @@ export function initVM(scene) {
   const idle = window.requestIdleCallback || (f => setTimeout(f, 300)); let i = 0;
   const next = () => { if (i < 6) { vmGun(i++); idle(next); } else healParts(); }; idle(next); // the rest of the guns, then the heals, one at a time, when there's nothing better to do
 }
-function armsReady() { if (!arms && waiting) { arms = makeArms(); if (arms) { arms.look(sleeveM); waiting.add(arms.root); } } return arms; }
+function armsReady() {
+  if (!waiting || (arms && !arms.temporary)) return arms;
+  const rig = makeArms();
+  if (rig || !arms) {
+    arms?.dispose();
+    arms = rig || backupArms();
+    arms.look(sleeveM);
+    waiting.add(arms.root);
+  }
+  return arms;
+}
 
 // ---------- muzzle flash ----------
 const flash = { root: new THREE.Group(), light: new THREE.PointLight(0xffb060, 0, 3, 1.5) };

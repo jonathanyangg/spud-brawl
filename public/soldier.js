@@ -12,7 +12,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { diveOf } from './config.js';
 import { gunModel } from './guns.js';
-import { loadModel, modelReady } from './models.js';
+import { loadModel } from './models.js';
 import { finishSurface } from './skins.js';
 import { Q } from './quality.js';
 
@@ -106,14 +106,54 @@ const darkM = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.
 const glassM = new THREE.MeshStandardMaterial({ color: 0x1a2230, metalness: 0.9, roughness: 0.12, transparent: true, opacity: 0.72 });
 
 // ---------- putting the model on a soldier ----------
-const waiting = new Set(); // box soldiers made before the model finished loading
+const waiting = new Set();
+const detail = new Map();
+let pending = true;
+
+// Both files have the same bones, vertex masks and LODs. The small JPEG
+// version also works if the Basis decoder fails. Whichever arrives first
+// owns the skeleton for this session, even halfway through a reload.
 export function preloadSoldier() {
-  loadModel(SOLDIER_URL).then(g => { readRest(g); for (const b of waiting) attach(b); waiting.clear(); }, () => waiting.clear());
+  const install = gltf => {
+    readRest(gltf);
+    for (const b of waiting) attach(b);
+    waiting.clear();
+  };
+  const preview = loadModel('/models/operator.v1.glb').then(g => {
+    if (!R) install(g);
+  });
+  const full = loadModel(SOLDIER_URL).then(g => {
+    if (!R) return install(g);
+    g.scene.traverse(o => {
+      if (o.isSkinnedMesh) detail.set(o.material.name, o.material);
+    });
+  });
+  Promise.allSettled([preview, full]).then(() => {
+    pending = false;
+    waiting.clear();
+  });
 }
-// called by soldierMesh with the finished box soldier. color: the team (or hat) colour
+
+// Upgrade only active materials. No list retaining dead soldiers while
+// downloading, and no change to sleeve tint, team, hit flash or grip.
+function refine(m) {
+  if (m.normalMap || !detail.size) return;
+  const src = detail.get(m.name);
+  if (!src) return;
+  m.map = src.map;
+  m.normalMap = src.normalMap;
+  m.normalScale.copy(src.normalScale);
+  m.aoMap = src.aoMap;
+  m.metalnessMap = src.metalnessMap;
+  m.roughnessMap = src.roughnessMap;
+  m.roughness = src.roughness;
+  m.needsUpdate = true;
+}
+
+// Called by soldierMesh with the finished box soldier.
 export function dressSoldier(g, color) {
   g.userData.teamHex = color;
-  if (R) attach(g); else if (!modelReady(SOLDIER_URL)) waiting.add(g);
+  if (R) attach(g); else if (pending) waiting.add(g);
 }
 function attach(g) {
   const u = g.userData; if (u.model) return;
@@ -346,7 +386,7 @@ const D0 = new THREE.Quaternion(), D1 = ctx => (ctx.dead ? ctx.dead.side : 0);
 // the box soldier's materials say how everyone looks (the menus, other players and the hit flash all paint those)
 function syncLook(u) {
   const m = u.model;
-  for (const mt of m.mats) { const un = mt.userData.un; un.uUni.value = u.uniM.map || white; un.uUniC.value.copy(u.uniM.color); mt.emissive.copy(u.vestM.emissive).multiplyScalar(0.4); }
+  for (const mt of m.mats) { refine(mt); const un = mt.userData.un; un.uUni.value = u.uniM.map || white; un.uUniC.value.copy(u.uniM.color); mt.emissive.copy(u.vestM.emissive).multiplyScalar(0.4); }
   const g = m.camo.material; if (g.map !== u.gunM.map) { if (!!g.map !== !!u.gunM.map) g.needsUpdate = true; g.map = u.gunM.map; finishSurface(g); } g.color.copy(u.gunM.color);
 }
 
@@ -370,6 +410,55 @@ export function fallenCopy(g, make) {
 
 // ---------- first person: just the arms, in the camera's space (see viewmodel.js) ----------
 const FP_FINGERS = { trigger: { curl: 1.15, trigger: 0.5, thumb: 0.9 }, guard: { curl: 1.0, thumb: 0.45 }, mag: { curl: 0.8, thumb: 0.6 }, pinch: { curl: 0.75, thumb: 0.8 }, fist: { curl: 1.35, thumb: 1.1 } };
+// If both model responses are still in flight (or unreachable), attach
+// a light glove and sleeve to the same grip and reload targets. Local to
+// the view model, with no skeleton or downloads of its own.
+export function backupArms() {
+  const root = new THREE.Group(), sleeve = new THREE.MeshLambertMaterial();
+  root.name = 'backupArms';
+  const glove = new THREE.MeshLambertMaterial({ color: 0x34332a });
+  const cuff = new THREE.CylinderGeometry(0.038, 0.063, 1, 10);
+  const pad = (x, y, z, w, h, d) => new THREE.SphereGeometry(1, 10, 7).scale(w,h,d).translate(x,y,z);
+  const hands = [-1,1].map(side => {
+    // Local X follows the fingers, Y faces the grip.
+    const parts = [pad(-0.039,-0.015,0,0.065,0.026,0.047),
+      pad(-0.078,-0.026,0,0.026,0.031,0.042),
+      pad(-0.02,0.014,side*0.038,0.038,0.019,0.014)];
+    for (let i = 0; i < 4; i++) {
+      const z = side * (0.03 - i * 0.02);
+      parts.push(pad(0.013,-0.006,z,0.028,0.016,0.011),
+        pad(0.032,0.015,z,0.011,0.029,0.01));
+    }
+    const palm = new THREE.Mesh(mergeGeometries(parts), glove);
+    const forearm = new THREE.Mesh(cuff, sleeve);
+    root.add(forearm, palm);
+    return { palm, forearm, elbow: V(side * 0.24, -0.32, -0.08) };
+  });
+  function reach({ palm, forearm, elbow }, h) {
+    const f = h.f.normalize(), n = h.n.addScaledVector(f, -h.n.dot(f)).normalize();
+    palm.position.copy(h.p);
+    frame(f, n, palm.quaternion);
+    const wrist = wristOf(h, f, n);
+    forearm.position.lerpVectors(elbow, wrist, 0.5);
+    forearm.scale.y = wrist.distanceTo(elbow);
+    forearm.quaternion.setFromUnitVectors(Y, a1.subVectors(wrist, elbow).normalize());
+    return wrist;
+  }
+  return {
+    root, temporary: true,
+    look(m) { sleeve.color.copy(m.color).multiplyScalar(0.55); sleeve.map = m.map; sleeve.needsUpdate = true; },
+    pose({ L, R }) {
+      const wrist = reach(hands[0], L);
+      reach(hands[1], typeof R === 'function' ? R(hands[0].elbow, wrist) : R);
+    },
+    dispose() {
+      root.removeFromParent();
+      for (const h of hands) h.palm.geometry.dispose();
+      cuff.dispose(); sleeve.dispose(); glove.dispose();
+    }
+  };
+}
+
 export function makeArms() {
   if (!R?.arms) return null;
   const root = R.arms, bones = {}, look = { team: new THREE.Color(), skinTone: new THREE.Color(1, 1, 1) }, fingers = {}; let mat = null;
@@ -380,6 +469,7 @@ export function makeArms() {
     root,
     look(m) { const un = mat.userData.un; un.uUni.value = m.map || white; un.uUniC.value.copy(m.color); }, // the uniform you wear
     pose({ R: r, L: l, Rpole, Lpole, dt }) { // r may be a function (elbow, wrist) => hand, for a right hand at work on the left arm
+      refine(mat);
       const rig = new Rig(bones); rig.at = {}; rig.put('Hips', I, V(0, R.hipY - 1.66, 0.1));
       for (const b of ['Spine', 'Spine1', 'LeftShoulder', 'RightShoulder']) rig.put(b, I);
       for (const [h, x, side, pole] of [[l, -1, 'Left', Lpole], [r, 1, 'Right', Rpole]]) {

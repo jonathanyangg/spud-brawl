@@ -7,6 +7,7 @@ Checked 2026-12-24 by opening each page (licence as each page shows it that day)
 - Licence: Creative Commons Attribution 4.0 (CC BY 4.0), http://creativecommons.org/licenses/by/4.0/
 - The creator's description: "this model was created with the great help of asset shared by amazing creators: ... All shared under CC-BY licence."
 - Spud Brawl uses a modified version (see below), so the credits must say it was changed.
+- The lightweight operator.v1.glb is derived from soldier.v1.glb by tools/soldier/preview.mjs. It retains the same rig and mesh and uses reduced 256 px JPEG color textures while the full materials load.
 
 | Part | Author | Source | Licence shown | Notes |
 |---|---|---|---|---|

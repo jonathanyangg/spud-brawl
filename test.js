@@ -348,10 +348,10 @@ const tick = () => new Promise(r => setTimeout(r, 100));
     assert.equal(r.status, 200, p); assert.equal(r.headers.get('cache-control'), 'no-cache', `${p} no-cache`);
   }
   assert.match((await get('/game.js')).headers.get('content-type'), /javascript/);
-  { // the soldier model: its own type, and cached for good because its version is in its name
-    const r = await fetch(`http://localhost:${PORT}/models/soldier.v1.glb`); assert.equal(r.status, 200);
+  for (const [file, limit] of [['soldier.v1.glb', 4096], ['operator.v1.glb', 400]]) { // the soldier model: its own type, and cached for good because its version is in its name
+    const r = await fetch(`http://localhost:${PORT}/models/${file}`); assert.equal(r.status, 200);
     assert.equal(r.headers.get('content-type'), 'model/gltf-binary'); assert.match(r.headers.get('cache-control'), /immutable/);
-    assert.ok((await r.arrayBuffer()).byteLength < 4 * 1024 * 1024, 'the soldier stays under 4 MB');
+    assert.ok((await r.arrayBuffer()).byteLength < limit * 1024, file + ' exceeds its size budget');
   }
   console.log('static ok');
 }
