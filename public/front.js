@@ -409,7 +409,7 @@ const plates = () => [...(WEAPONS[G()].noAtt ? [] : SLOTS.filter(([s]) => attach
 // a gun that carries all it can takes a part only in place of the one in the same slot
 const full = s => !isPerk(s) && !inSlot(s) && attOf(G()).length >= P.carryMax(prog, G());
 function fullText() { const g = G(), n = P.carryMax(prog, g), next = P.carryNext(prog, g); return `Your ${WEAPONS[g].name} carries ${n} parts and has ${n} on. Take one off first${next ? `, or get ${next[1]} kills with it to carry ${next[0]}` : ''}.`; }
-function carryText() { const g = G(), n = attOf(g).length, max = P.carryMax(prog, g), next = P.carryNext(prog, g); return `<span>${n} of ${max} parts${tag(`n${g}${max}`)}</span>${pips(g)}${next ? `<span class="nx">Carry ${next[0]} at ${next[1]} kills<u><i style="width:${100 * prog.wk[g] / next[1]}%"></i></u>${prog.wk[g]}/${next[1]}</span>` : ''}`; }
+function carryText() { const g = G(), n = attOf(g).length, max = P.carryMax(prog, g), next = P.carryNext(prog, g); return `<span>${n} of ${max} parts${tag(`n${g}${max}`)}</span>${pips(g)}${next ? `<span class="nx"><span>Carry ${next[0]} at ${next[1]} kills</span><u><i style="width:${100 * prog.wk[g] / next[1]}%"></i></u>${prog.wk[g]}/${next[1]}<span class="nextParts">kills for ${next[0]} parts</span></span>` : ''}`; }
 const camos = () => [...P.CAMOS.map(c => c[0]), ...(shop.on ? P.premiumOf('camo') : P.premiumOf('camo').filter(id => prog.owned.includes(id)))];
 // a shop look you don't own yet: its price, or that only the spin gives it
 const price = id => (P.PREMIUM[id] && !prog.owned.includes(id) ? P.PREMIUM[id].price : null), priceText = n => (n ? `${n.toLocaleString()} coins` : 'Daily spin only');
@@ -492,7 +492,13 @@ let spots = {}; // where each plate is: [x, y, w, h, under the gun]
 // Parts sit in two rows, over and under the gun, in the order they come along it; perks stack at the right; the open list
 // takes the right side, and the gun moves over for it (.opt)
 function place() {
-  root.classList.toggle('opt', !!qs('.opts')); if (!$('pls') || !view) return; if (sub) { spots = {}; return callout(); }
+  root.classList.toggle('opt', !!qs('.opts')); if (!$('pls') || !view) return;
+  // Compact layouts flow in CSS. The hidden leader lines also disable projection work.
+  const compact = !$('ln').getClientRects().length, stats = $('sb');
+  const panel = compact ? qs('.opts') || $('pls') : ui;
+  if (stats.parentNode !== panel) panel.append(stats);
+  if (compact) { spots = {}; return; }
+  if (sub) { spots = {}; return callout(); }
   const st = view.state, k = [st.yaw, st.pitch, st.zoom], p0 = qs('.plate'); if (!p0) return; [st.yaw, st.pitch, st.zoom] = REST; view.render();
   const sr = $('stage').getBoundingClientRect(), W = innerWidth, H = innerHeight, phone = H < 480, B = $('sb').getBoundingClientRect(), m = B.left, w = p0.offsetWidth, h = p0.offsetHeight, gap = phone ? 6 : Math.max(12, w * 0.09), top = qs('#hd').offsetHeight + (phone ? 6 : 16), low = H - qs('#ft').offsetHeight - (phone ? 6 : 18) - h, at = {};
   for (const [id] of plates()) at[id] = spotAt(partOf(id) || id).x + sr.left; [st.yaw, st.pitch, st.zoom] = k; view.render();
@@ -507,7 +513,7 @@ function place() {
   callout();
 }
 function callout() { // a thin line from every slot to its place on the gun, a bright one for the slot you're on
-  const L = $('ln'); if (!L) return; if (scr !== 'smith' || camoTab || !view) { L.innerHTML = ''; return; }
+  const L = $('ln'); if (!L || !L.getClientRects().length) return; if (scr !== 'smith' || camoTab || !view) { L.innerHTML = ''; return; }
   const r = $('stage').getBoundingClientRect(), on = (p, x0, y0, hot) => { const X = p.x + r.left, Y = p.y + r.top; return `<path d="M${x0(X)} ${y0(Y)}L${X} ${Y}" stroke="#bfe3fb" stroke-opacity="${hot ? 0.75 : 0.2}" fill="none"/>${hot ? `<circle cx="${X}" cy="${Y}" r="4.5" fill="none" stroke="#d9f0ff" stroke-width="1.4"/><circle cx="${X}" cy="${Y}" r="1.5" fill="#fff"/>` : `<circle cx="${X}" cy="${Y}" r="1.8" fill="#bfe3fb" fill-opacity=".45"/>`}`; };
   const pop = qs('.opts'); if (pop) { const p = spot && spotAt(spot), q = pop.getBoundingClientRect(), e = qs('.row.on', pop)?.getBoundingClientRect() || q; L.innerHTML = p ? on(p, () => q.left, () => clamp(e.top + e.height / 2, q.top, q.bottom), true) : ''; return; }
   L.innerHTML = Object.entries(spots).filter(([id]) => id === foc || !isPerk(id)).sort(([a]) => (a === foc ? 1 : -1)).map(([id, [x, y, w, h, u]]) => { const p = spotAt(partOf(id) || id); return p ? on(p, X => (u === 'side' ? x : clamp(X, x + 14, x + w - 14)), () => (u === 'side' ? y + h / 2 : u ? y : y + h), id === foc) : ''; }).join('');
