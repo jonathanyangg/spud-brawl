@@ -55,3 +55,33 @@ points come from search excerpts of them.
 [pg]: https://www.gamespot.com/articles/new-pubg-ps4-and-xbox-one-update-adds-an-apex-lege/1100-6468132/
 [fn1]: https://dexerto.com/fortnite/how-fortnite-weapon-mods-work-attachments-explained-2412527
 [fn2]: https://charlieintel.com/fortnite/fortnite-players-slam-complicated-weapon-mods-in-chapter-5-290538
+
+## Contested pickups
+
+An updated Battle Royale room orders pickups at the relay. Each item has one
+identity across clients. Opening the same chest twice still produces one set
+of items. When two players want the gun, the relay accepts the first valid
+request it sees. The winner waits one round trip before equipping it. This
+avoids rolling back shots, reloads or swaps after a disputed pickup.
+
+- All players opt in at join. The leader's match lock activates ordering if
+  every peer supports it. Mixed rooms at lock and offline games retain the
+  original immediate pickup behavior.
+- Chest contents use the same seeded roll on the relay and clients. A dropped
+  weapon keeps its actual magazine count, including zero. The relay records
+  observed sources and validates the match, item slot, type of request and
+  remaining quantity. Clients still determine proximity, capacity and the
+  location of drops.
+- Requests include the amount already collected. Grants return the new
+  cumulative amount, or -1 for a whole gun or kit. Repeated replies have no
+  additional effect. A partial pickup leaves the balance on the ground.
+  If the player's chosen slot changes in transit, the item drops back into play.
+- The room keeps up to 512 sources and 2,048 grant records until unlock.
+  The relay stops accepting additions at those limits. The record survives
+  a leader change and lets a returning socket replay events missed during
+  the interruption. An early supply grant also applies when the crate lands.
+  Restarting the server or losing the entire room discards this history.
+
+Run `node --test tools/lootrelaycheck.mjs` for ordering and compatibility.
+With Playwright available, run `node tools/vehiclematch.cjs --loot` and
+`node tools/vehiclematch.cjs --inventory` sequentially for multiplayer checks.

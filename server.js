@@ -1,5 +1,5 @@
 // Serves the game from ./public and relays presence between players in the same room over /ws.
-// The server keeps no game logic: clients own their own health and report their own deaths.
+// Clients own their health and report deaths. Locked BR rooms can order pickups at the relay.
 // Accounts, coins and payments live under /api (api.js) and stay off until their env vars are set.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
@@ -10,6 +10,7 @@ import { WebSocketServer } from 'ws';
 import { handleApi } from './api.js';
 import { updateRunner } from './wavelead.js';
 import { filterPresence } from './hitcheck.js';
+import { startLoot, observeLoot, grantLoot } from './lootrelay.js';
 
 const PORT = process.env.PORT || 3000;
 const PUBLIC = fileURLToPath(new URL('./public/', import.meta.url));
@@ -116,10 +117,12 @@ wss.on('connection', (ws, req) => {
   if (old) { ws.team = old.team; old.terminate(); } // same player reconnecting: drop the stale socket, keep the seat
   else if (peers.size >= MAX_PLAYERS) { ws.send('{"t":"full"}'); ws.close(); return; }
   else ws.team = room.locked && room.seats.has(id) ? room.seats.get(id) : pickTeam(room);
+  ws.loot = q.get('loot') === '1';
   ws.historyRefs = q.get('hist') === '1';
   peers.set(id, ws); room.keys.set(id, key);
   if (fitSquads(room)) reseat(room, ws); // the party outgrew its squads: they grow so it stays together
   ws.send(roomMsg(room, ws));
+  if (room.loot && ws.loot) ws.send(JSON.stringify({ t: 'loot', m: room.loot.m, rows: room.loot.rows }));
 
   // catch the newcomer up on everyone already here
   for (const [k, peer] of peers) if (k !== id && peer.last) ws.send(relay(k, peer.last, peer.team));
@@ -137,11 +140,26 @@ wss.on('connection', (ws, req) => {
     if (isBinary) return;
     const raw = data.toString();
     let o; try { o = JSON.parse(raw); if (!o || typeof o !== 'object' || Array.isArray(o)) return; } catch { return; }
+    if (o.t === 'take') {
+      if (!room.loot || !ws.loot || peers.get(id) !== ws || !room.inMatch.has(id)) return;
+      const result = grantLoot(room.loot, id, o);
+      if (!result) return;
+      const msg = JSON.stringify({ t: 'loot', m: room.loot.m, rows: [result.row] });
+      if (result.stale) ws.send(msg);
+      else for (const peer of peers.values()) if (peer.readyState === 1) peer.send(msg);
+      return;
+    }
     // the room's leader (its first peer) can change the room's settings and hand the lead to someone else
     if (o.t === 'set' || o.t === 'lead' || o.t === 'lock' || o.t === 'kick') {
       if (peers.keys().next().value !== id) return;
       if (o.t === 'lock') { // the leader started a battle royale (on) or it's over / they're back in the lobby (off)
+        if (room.game === 'br' && room.locked && o.on === true) return; // preserve seats and claims through a handoff
         room.locked = o.on === true;
+        room.loot = room.locked ? startLoot(room, o.m, code) : null;
+        if (room.loot) {
+          const msg = JSON.stringify({ t: 'loot', m: room.loot.m, rows: [] });
+          for (const peer of peers.values()) if (peer.readyState === 1) peer.send(msg);
+        }
         room.inMatch = new Set(room.locked ? peers.keys() : []);
         room.seats = new Map(room.locked ? [...peers].map(([k, v]) => [k, v.team]) : []);
         if (!room.locked) for (const k of [...room.keys.keys()]) if (!peers.has(k)) room.keys.delete(k); // match over: forget who left
@@ -171,6 +189,7 @@ wss.on('connection', (ws, req) => {
       ws.waveFrame = now;
       updateRunner(room, now);
     }
+    if (room.loot && ws.loot && peers.get(id) === ws && room.inMatch.has(id)) observeLoot(room.loot, id, o);
     ws.last = out;
     // Compare only accepted updates. WebSockets are ordered, and ws.last
     // remains complete even when all existing viewers receive a reference.
@@ -218,7 +237,7 @@ wss.on('connection', (ws, req) => {
 });
 
 // what a player is told about the room: its map, game, settings, their seat, and who leads
-const roomMsg = (room, ws) => JSON.stringify({ t: 'room', wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
+const roomMsg = (room, ws) => JSON.stringify({ t: 'room', loot: room.loot?.m, wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
 // the leader's changes, checked like a new room's
 function setRoom(room, o) {
   room.wave = null;

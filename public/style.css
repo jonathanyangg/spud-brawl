@@ -606,3 +606,18 @@ html.touch #prompt.low{bottom:max(10px,var(--sb));justify-content:center;width:m
   html.touch #stormWarning{top:86px;left:auto;right:10px;transform:none}
   html.touch #hud.mapOpen #stormWarning{top:auto;right:auto;left:50%;transform:translateX(-50%)}
 }
+
+/* Keep the weapon readout with its pickup action, above the touch controls. */
+@media(max-width:480px) and (orientation:portrait){
+  html.touch #lookTag{
+    left:auto;right:10px;transform:none;top:auto;bottom:calc(50% + 100px);
+    width:calc(100% - 136px);padding:4px 6px;background:#08131de6;
+    white-space:normal;font-size:12px;line-height:1.3;
+  }
+  html.touch #lookTag #lookParts{width:auto;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html.touch #hud:has(#lookTag:not([hidden])) #feed{visibility:hidden}
+  html.touch #hud:has(#lookTag:not([hidden])) #prompt{border-left:2px solid var(--bl)}
+}
+@media(max-height:480px) and (orientation:landscape){
+  html.touch #hud:has(#prompt:not([hidden])) #toast{visibility:hidden}
+}

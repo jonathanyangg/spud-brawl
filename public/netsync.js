@@ -11,7 +11,7 @@ import { $, V3, clamp } from './util.js';
 import {
   CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bleed, bodyC, cancelInvDrag, cfg, corpse, damage, decItems, distVol,
   endGame, ents, game, gunGameStep, hostPeer, idOf, mode, muzzleOf, nearestZombie, newEntity, now, oneLife, openChest, outOfMatch, readyHere, player, poseSoldier, prog,
-  refreshVM, resetBR, resetZombies, respawn, revProg, revived, scene, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
+  receiveLoot, refreshVM, resetBR, resetZombies, respawn, revProg, revived, scene, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
 } from './game.js';
 import { botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
@@ -28,7 +28,7 @@ import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } f
 // cfg: the room's settings; host: who runs the bots (the server says: whoever has been in the room longest);
 // bots: the host's bots as I see them (others' screens); tscore: the host's team scores
 export const net = { room: null, status: '', myPeer: Math.random().toString(36).slice(2, 12), seq: 0, ev: [], lastSeq: new Map(), remotes: new Map(), m: 1, sendAt: 0,
-  cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
+  lootMatch: null, lootReplay: [], cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
   // key: secret, only ever sent to the server; it proves a reconnect is really us (myPeer is public: every presence carries it)
   key: Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'[b & 63]).join('') };
 // One snapshot per known opponent after our own socket drops. A new
@@ -37,7 +37,7 @@ const interrupted = new Map();
 const simulationPeer = () => game === 'dom' && net.wave?.match === net.m ? net.wave.id : net.host;
 export const botHost = () => mode === 'online' && simulationPeer() === net.myPeer;
 // the leader locks the room while a battle royale is on (newcomers are turned away) and unlocks it after
-export const sendLock = on => { if (mode === 'online' && net.room && net.host === net.myPeer) net.room.control({ t: 'lock', on }); };
+export const sendLock = on => { if (mode === 'online' && net.room && net.host === net.myPeer) net.room.control({ t: 'lock', on, m: net.m }); };
 export const myHat = HATS[(Math.random() * HATS.length) | 0];
 export const r2 = v => Math.round(v * 100) / 100;
 export const num = v => (Number.isFinite(+v) ? +v : 0);
@@ -87,9 +87,19 @@ export function startOnline(code) {
   const opts = { map: mapFor(game, settings.map), game, bots: settings.bots, diff: settings.diff, ts: settings.ts, lim: settings.lim, side: settings.side, sq: settings.sq, hok: settings.hok, fill: settings.fill === 0 ? 0 : 1, teams: settings.teams | 0, pub: settings.pub ? 1 : 0 };
   net.room = joinRoom(code, net.myPeer, net.key, opts, {
     onPeer: applyRemote,
+    onLoot: ({ m, rows }) => {
+      if (game !== 'br' || !Number.isSafeInteger(m) || m < net.m || !Array.isArray(rows)) return;
+      // The lock can arrive before the leader's first match presence.
+      if (net.lootMatch !== m) net.lootReplay = [];
+      net.lootMatch = m;
+      if (m === net.m && state !== 'lobby') receiveLoot(rows);
+      else net.lootReplay.push(...rows);
+    },
     onHost: setHost,
     onWave: wave => setHost(net.host, wave),
-    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub }) => {
+    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub, loot }) => {
+      net.lootMatch = loot ?? null;
+      net.lootReplay = [];
       net.map = map; net.pub = pub !== false;
       const changed = GAMES[g] && g !== 'aim' && g !== game;
       if (changed) { setGame(g); resetZombies(); player.kills = player.deaths = 0; toast('This room plays <em></em>', GAMES[g], false); }
@@ -147,7 +157,7 @@ export function startOnline(code) {
 }
 export function leaveRoom() {
   if (net.room) net.room.leave();
-  net.room = null; net.status = ''; net.map = null;
+  net.lootMatch = null; net.lootReplay = []; net.room = null; net.status = ''; net.map = null;
   for (const r of [...net.remotes.values()]) removeRemote(r);
   for (const b of [...net.bots.values()]) removeNetBot(b);
   interrupted.clear(); net.lastSeq.clear(); net.ev = []; net.cfg = null; net.host = null; net.wave = null; net.tscore = null;
@@ -326,7 +336,7 @@ function handleNetEvent(r, e) {
     if (t === 'rocket') sfxShot(4, distVol(who.pos), { by: who });
   } else if (type === 'c') {
     openChest(e[2] | 0, r, true);
-  } else if (type === 'pk') {
+  } else if (type === 'pk' && net.lootMatch !== net.m) {
     const it = CH.byId.get(String(e[2])); if (it) takeItem(it, true);
   } else if (type === 'dp' && oneLife()) {
     const pl = LIMIT * 1.5;

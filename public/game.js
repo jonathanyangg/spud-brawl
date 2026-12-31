@@ -7,7 +7,7 @@ export { rayWorld };
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
 import {
-  ACTIONS, AMMO, AMMO_OF, CHEST_GUNS, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
+  ACTIONS, AMMO, AMMO_OF, DEFAULT_BINDS, DOM as DOM_RULES, EVENT, EYE, FRAGS, G, GAMES, GUNGAME, H, HEALS, JUMP, KNIFE, KNOCK, MAX_SLOTS, MOVE, PLAYER_COLOR, R,
   RARITY, SCORE_LIMIT, SNIPER, STEP, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, eventOn, keyName, validCode
 } from './config.js';
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
@@ -17,7 +17,8 @@ import { underfoot } from './footing.js';
 import { blimpSound, initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
 import * as P from './progress.js';
-import { brGun, gunTitle, nextPart, packGun, partNames, rollBuild, styleName, unpackGun } from './brguns.js';
+import { chestLoot as rollChest } from './chestroll.js';
+import { brGun, gunTitle, nextPart, packGun, partNames, styleName, unpackGun } from './brguns.js';
 import { ATTACH } from './attachments.js';
 import { applyLook } from './skins.js';
 import { drawFront, frontState, frontUp, profileChanged } from './front.js';
@@ -42,7 +43,7 @@ import { resetZombies, updateZombies, Z, zombieDied } from './modes/zombies.js';
 import { DOM, KS, noteKill, perk, resetCod, updateCod, updateCodHud } from './modes/cod.js';
 import {
   brAlive, brKey, dropPress, FLIGHT, floorBelow, hashStr, inMatch, isAliveNow, newBrSeed, resetFlight, resetStorm, resetSupply, rng, setCanopy,
-  startDrop, storm, SUPPLY, supplyLoot, updateDrop, updateFlight, updateStorm, updateSupply
+  startDrop, storm, SUPPLY, updateDrop, updateFlight, updateStorm, updateSupply
 } from './modes/br.js';
 export {
   botDrop, brAlive, DROP_ST, FLIGHT, flightT, LOOT_WINDOW, setCanopy, storm, stormState, stormText, SUPPLY, supplyStatus, syncStorm, updateSupply
@@ -1375,7 +1376,56 @@ export function chestMesh(c) {
 function fallbackChests() {
   return SPAWNS.map(s => [s[0], s[1], 0]).filter(([x, z, y]) => !boxes.some(b => x + 0.6 > b.min.x && x - 0.6 < b.max.x && z + 0.6 > b.min.z && z - 0.6 < b.max.z && y + 0.5 > b.min.y && y < b.max.y - 0.05));
 }
+// A locked room of updated clients waits for one relay decision per item.
+// A cumulative count makes replays harmless, even when a crate is still falling.
+const taken = new Map(), spills = new Set(), pendingLoot = new Map();
+let lootRequest = 0;
+function claim(e, it, n, grant) {
+  if (mode !== 'online' || net.lootMatch !== net.m || !it.shared) {
+    grant();
+    if (n !== -1) it.qty -= n;
+    if (n === -1 || !it.qty) takeItem(it);
+    return;
+  }
+  if (pendingLoot.size >= 24 || pendingLoot.has(it.id) || net.status !== 'ready') return;
+  const msg = { t: 'take', m: net.m, id: it.id, prev: taken.get(it.id) || 0, n, req: ++lootRequest };
+  pendingLoot.set(it.id, { e, it, msg, grant, retry: now + 1, attempts: 1 });
+  net.room.control(msg);
+}
+
+export function receiveLoot(rows) {
+  for (const row of rows) {
+    const [id, total, peer, req] = row;
+    if (id === 'c') { openChest(total, null, true); continue; }
+    if (id === 'dp') {
+      const [, key, x, y, z, ...items] = row, limit = LIMIT * 1.5;
+      spillItems(key, decItems(items), clamp(x, -limit, limit), clamp(y, 0, 120), clamp(z, -limit, limit));
+      continue;
+    }
+    const prev = taken.get(id) || 0;
+    if (prev === -1 || (total !== -1 && total <= prev)) continue;
+    taken.set(id, total);
+    const request = pendingLoot.get(id), item = CH.byId.get(id);
+    pendingLoot.delete(id);
+    if (item) {
+      if (total !== -1) item.qty -= total - prev;
+      if (total === -1 || item.qty <= 0) takeItem(item, true);
+    }
+    if (!request || peer !== net.myPeer || req !== request.msg.req) continue;
+    const { e, it, grant, msg } = request;
+    // A gun may have changed hands, a bag filled or a player died in transit.
+    // Return unaccepted items to the world instead of replacing a different slot.
+    const valid = e.alive && !e.knock && ents.includes(e) && (e.isPlayer || botHost());
+    const left = valid ? grant() : msg.n;
+    if (left) {
+      const { kind, type, w, r, b, qty } = it;
+      dropItems(e, [{ kind, type, w, r, b, qty: left === -1 ? qty : left }]);
+    }
+  }
+}
+
 function resetLoot() {
+  taken.clear(); spills.clear(); pendingLoot.clear();
   for (const c of CH.list) scene.remove(c.mesh);
   for (const it of CH.items) scene.remove(it.mesh);
   CH.list = []; CH.items = []; CH.byId.clear();
@@ -1385,31 +1435,8 @@ function resetLoot() {
     const c = { i, x, y, z, rot: r() * Math.PI * 2, open: false, claim: null }; chestMesh(c); CH.list.push(c);
   });
 }
-const KIT_CHANCE = 0.3; // chests that also hold a parts kit: it takes the gun in your hands up a rarity, with its next part
-// what chest i holds this match: a gun by weight with the parts its rarity brings, a pack of its ammo, maybe more ammo,
-// a heal, frags or a parts kit. Seeded, and nothing about whoever opens it counts
 export const rarCss = r => '#' + RARITY[r | 0].color.toString(16).padStart(6, '0');
-function rollRarity(r) {
-  let x = r() * RARITY.reduce((a, t) => a + t.w, 0);
-  for (let i = 0; i < RARITY.length; i++) if ((x -= RARITY[i].w) < 0) return i;
-  return 0;
-}
-function chestLoot(i) {
-  if (CH.list[i]?.supply) return supplyLoot(i);
-  const r = rng(hashStr(brKey() + ':c' + i)), out = [];
-  let x = r() * CHEST_GUNS.reduce((a, g) => a + g[1], 0), gid = CHEST_GUNS[0][0];
-  for (const [id, w] of CHEST_GUNS) if ((x -= w) < 0) { gid = id; break; }
-  const rar = rollRarity(r), b = rollBuild(gid, r);
-  out.push({ kind: 'gun', w: gid, qty: brGun(gid, rar, b).mag, r: rar, b });
-  out.push({ kind: 'ammo', type: AMMO_OF[gid], qty: AMMO[AMMO_OF[gid]].pack });
-  if (r() < 0.5) { const t = ['light', 'shells', 'heavy', 'light'][(r() * 4) | 0]; out.push({ kind: 'ammo', type: t, qty: AMMO[t].pack }); }
-  const h = r();
-  if (h < 0.55) out.push({ kind: 'heal', type: 'bandage', qty: r() < 0.4 ? 2 : 1 });
-  else if (h < 0.77) out.push({ kind: 'heal', type: 'medkit', qty: 1 });
-  if (r() < 0.4) out.push({ kind: 'frag', qty: r() < 0.35 ? 2 : 1 });
-  if (r() < KIT_CHANCE) out.push({ kind: 'kit', qty: 1 });
-  return out;
-}
+const chestLoot = i => rollChest(brKey(), i, CH.list[i]?.supply);
 function itemMesh(it) {
   const g = new THREE.Group(), spin = new THREE.Group(); g.add(spin);
   if (it.kind === 'gun') { const r = RARITY[it.r | 0], k = it.r | 0; spin.add(gunProp(it.w, brGun(it.w, it.r | 0, it.b | 0).att)); g.add(lootGlow(r.color), lootBeam(r.color, 1.8 + k * 0.5, 0.09 + k * 0.02)); }
@@ -1429,9 +1456,11 @@ function spillSpot(x, y, z, k, n, a0 = 0, r0 = 1) {
   const under = floorBelow(x, y + 0.6, z); // not off a ledge or down a stairwell: closer in, then
   for (const q of [d, d * 0.5, 0]) { const px = x + dx * q, pz = z + dz * q, py = floorBelow(px, y + 0.6, pz); if (py > under - 0.6 || !q) return [px, py, pz]; }
 }
-function addItem(id, spec, x, y, z, fx = x, fz = z) {
+function addItem(id, spec, x, y, z, fx = x, fz = z, shared = false) {
   if (CH.byId.has(id)) return;
-  const it = { id, ...spec, x, y, z, fx, fz, born: now, ph: Math.random() * 6, ...itemMesh(spec) };
+  const used = taken.get(id);
+  if (used === -1 || (used && used >= spec.qty)) return;
+  const it = { id, ...spec, shared, qty: spec.qty - (used || 0), x, y, z, fx, fz, born: now, ph: Math.random() * 6, ...itemMesh(spec) };
   CH.items.push(it); CH.byId.set(id, it);
   if (CH.items.length > 140) takeItem(CH.items.find(o => o.kind !== 'gun') || CH.items[0], true); // too much on the ground: the oldest ammo, heal or kit goes, so no chest is left without its gun
 }
@@ -1448,8 +1477,8 @@ export function openChest(i, by, fromNet) {
   c.open = true; c.beam.visible = false; c.trims.forEach(m => { m.material = chestSpent; });
   if (state === 'playing') sfx.chest(by === player ? 1 : distVol(c.mesh.position), c.mesh.position);
   const loot = chestLoot(i);
-  loot.forEach((it, k) => { const [x, y, z] = spillSpot(c.x, c.y, c.z, 0, 1, c.rot + (k - (loot.length - 1) / 2) * 0.75, 1.3); addItem('c' + i + ':' + k, it, x, y, z, c.x, c.z); });
-  if (!fromNet && mode === 'online') netEvent('c', i);
+  loot.forEach((it, k) => { const [x, y, z] = spillSpot(c.x, c.y, c.z, 0, 1, c.rot + (k - (loot.length - 1) / 2) * 0.75, 1.3); addItem('c' + i + ':' + k, it, x, y, z, c.x, c.z, true); });
+  if (!fromNet && mode === 'online') netEvent('c', i, c.supply ? 1 : 0);
 }
 // someone I run went down (or swapped a gun): their things fall where they stand, on every screen
 const encItems = list => list.flatMap(it => [it.kind === 'gun' ? 0 : it.kind === 'ammo' ? 1 : it.kind === 'frag' ? 3 : it.kind === 'kit' ? 4 : 2, it.kind === 'gun' ? packGun(it.w, it.r, it.b) : it.kind === 'ammo' ? AMMO_KEYS.indexOf(it.type) : it.kind === 'frag' || it.kind === 'kit' ? 0 : HEAL_KEYS.indexOf(it.type), it.qty]);
@@ -1466,7 +1495,9 @@ export function decItems(flat) {
   return out;
 }
 export function spillItems(key, list, x, y, z) {
-  list.forEach((it, k) => { const [px, py, pz] = spillSpot(x, y, z, k, list.length, 0.4, list.length > 1 ? 1 : 0.6); addItem(key + ':' + k, it, px, py, pz, x, z); });
+  if (spills.has(key)) return;
+  spills.add(key);
+  list.forEach((it, k) => { const [px, py, pz] = spillSpot(x, y, z, k, list.length, 0.4, list.length > 1 ? 1 : 0.6); addItem(key + ':' + k, it, px, py, pz, x, z, true); });
 }
 function dropItems(e, list) {
   if (!list.length) return;
@@ -1555,9 +1586,12 @@ function giveGun(e, it, slot = e.guns.length) {
 // a parts kit on gun i: up one rarity, with the next part of its build. Ammo, slot and all else stay
 export function fitKit(e, i, it) {
   const old = e.guns[i], part = old && nextPart(old); if (!part) return false;
-  e.guns[i] = Object.assign(brGun(old.id, old.rar + 1, old.build), { slot: old.slot, mine: old.mine }); takeItem(it);
-  if (e.reloading && e.reloadWeapon === i) e.reloading = false; // you were working on it
-  if (e.isPlayer) { dressVM(); refreshVM(); sfx.pick(); toast(part === 'tune' ? 'Now <em></em>' : `${ATTACH[part].name} fitted: <em></em>`, gunTitle(e.guns[i]), false); }
+  claim(e, it, -1, () => {
+    if (e.guns[i] !== old || (e.isPlayer && e.weapon !== i)) return -1;
+    e.guns[i] = Object.assign(brGun(old.id, old.rar + 1, old.build), { slot: old.slot, mine: old.mine });
+    if (e.reloading && e.reloadWeapon === i) e.reloading = false; // you were working on it
+    if (e.isPlayer) { dressVM(); refreshVM(); sfx.pick(); toast(part === 'tune' ? 'Now <em></em>' : `${ATTACH[part].name} fitted: <em></em>`, gunTitle(e.guns[i]), false); }
+  });
   return true;
 }
 export const lootName = it => (it.kind === 'kit' ? 'Parts kit' : it.kind === 'frag' ? `${it.qty} Frag${it.qty > 1 ? 's' : ''}` : it.kind === 'gun' ? gunTitle(brGun(it.w, it.r | 0, it.b | 0)) : it.kind === 'ammo' ? `${it.qty} ${AMMO[it.type].name}` : `${it.qty} ${HEALS[it.type].name}${it.qty > 1 ? 's' : ''}`);
@@ -1568,24 +1602,29 @@ function autoPickup(e) {
     // what you put down stays down until you've walked away from it once
     if (it.left === e && (Math.abs(it.y - e.pos.y) > 1.6 || Math.hypot(it.x - e.pos.x, it.z - e.pos.z) > 2.4)) it.left = null;
     if (it.left === e || now - it.born < 0.45 || Math.abs(it.y - e.pos.y) > 1.6 || Math.hypot(it.x - e.pos.x, it.z - e.pos.z) > (e.isPlayer ? 1.3 : 2)) continue;
-    let took = null;
-    if (e.isPlayer && (it.kind === 'gun' || it.kind === 'kit')) continue; // you pick guns up, and choose which gets a kit, yourself (E)
-    if (it.kind === 'kit') { const k = kitGun(e); if (k >= 0) fitKit(e, k, it); continue; }
-    if (it.kind === 'gun') {
-      if (e.guns.length < MAX_SLOTS && !e.guns.some(g => g.id === it.w)) { giveGun(e, it); took = it.qty; }
-    } else if (it.kind === 'ammo') {
-      const n = Math.min(AMMO[it.type].max - (e.res[it.type] || 0), it.qty);
-      if (n > 0) { e.res[it.type] = (e.res[it.type] || 0) + n; it.qty -= n; took = n; }
-    } else if (it.kind === 'frag') {
-      const n = Math.min(FRAGS.max - (e.frags || 0), it.qty);
-      if (n > 0) { e.frags = (e.frags || 0) + n; it.qty -= n; took = n; }
-    } else {
-      const n = Math.min(HEALS[it.type].max - (e.heals[it.type] || 0), it.qty);
-      if (n > 0) { e.heals[it.type] = (e.heals[it.type] || 0) + n; it.qty -= n; took = n; }
+    if (pendingLoot.has(it.id) || now < it.retryAfter) continue;
+    if (it.kind === 'kit') {
+      if (!e.isPlayer) { const k = kitGun(e); if (k >= 0) fitKit(e, k, it); }
+      continue;
     }
-    if (took === null) continue;
-    if (e.isPlayer) { sfx.pick(); toast('+ <em></em>', lootName({ ...it, qty: took }), false); }
-    if (it.kind === 'gun' || it.qty <= 0) takeItem(it);
+    if (it.kind === 'gun') {
+      if (!e.isPlayer && botWants(e, it)) claim(e, it, -1, () => {
+        if (!botWants(e, it)) return -1;
+        giveGun(e, it);
+      });
+      continue;
+    }
+    const bag = it.kind === 'ammo' ? e.res : it.kind === 'heal' ? e.heals : e;
+    const key = it.kind === 'frag' ? 'frags' : it.type;
+    const max = it.kind === 'ammo' ? AMMO[key].max : it.kind === 'heal' ? HEALS[key].max : FRAGS.max;
+    const n = Math.min(max - (bag[key] || 0), it.qty);
+    if (n <= 0) continue;
+    claim(e, it, n, () => {
+      const count = Math.min(max - (bag[key] || 0), n);
+      bag[key] = (bag[key] || 0) + count;
+      if (count && e.isPlayer) { sfx.pick(); toast('+ <em></em>', lootName({ ...it, qty: count }), false); }
+      return n - count;
+    });
   }
 }
 const nearTo = (e, x, y, z, reach) => Math.abs(y - e.pos.y) < 1.6 && Math.hypot(x - e.pos.x, z - e.pos.z) < reach;
@@ -1616,11 +1655,17 @@ export function useKey(p) {
   if (it.kind === 'kit') { if (!fitKit(p, p.weapon, it)) toast(kitNo(p)); return; }
   if (knifeFull(p)) { toast('Slots full: hold the gun you want to swap'); return; }
   // any three guns, doubles included: a free slot takes it, otherwise it swaps for the gun in your hands
-  if (p.guns.length < MAX_SLOTS) { giveGun(p, it); takeItem(it); sfx.pick(); return; }
-  const slot = p.weapon, old = p.guns[slot];
-  dropItems(p, [gunItem(old, p.ammo[slot])]);
-  takeItem(it); giveGun(p, it, slot); p.guns[slot].slot = old.slot; switchWeapon(p, slot); sfx.pick();
-  toast('Swapped for <em></em>', lootName(it), false);
+  const slot = p.weapon, old = p.guns[slot], swap = p.guns.length >= MAX_SLOTS;
+  claim(p, it, -1, () => {
+    if (!swap) {
+      if (p.guns.length >= MAX_SLOTS) return -1;
+      giveGun(p, it); sfx.pick(); return;
+    }
+    if (p.weapon !== slot || p.guns[slot] !== old) return -1;
+    dropItems(p, [gunItem(old, p.ammo[slot])]);
+    giveGun(p, it, slot); p.guns[slot].slot = old.slot; switchWeapon(p, slot); sfx.pick();
+    toast('Swapped for <em></em>', lootName(it), false);
+  });
 }
 // the gun a bot puts a kit on: its best one that can still take a part, or -1
 const kitGun = b => b.guns.reduce((k, g, i) => (nextPart(g) && (k < 0 || g.rar > b.guns[k].rar) ? i : k), -1);
@@ -1716,6 +1761,16 @@ function finishReload(e) {
 }
 
 function updateLoot(dt) {
+  for (const request of pendingLoot.values()) if (now >= request.retry && net.status === 'ready') {
+    // A missing source (or exhausted journal) must not flood the room.
+    if (net.lootMatch !== net.m || request.attempts >= 4) {
+      pendingLoot.delete(request.msg.id);
+      request.it.retryAfter = now + 10;
+      continue;
+    }
+    request.retry = now + 2 ** request.attempts++;
+    net.room.control(request.msg);
+  }
   if (!CH.list.length && !CH.items.length) return;
   chestLight.emissiveIntensity = 1.4 + 0.7 * Math.sin(now * 3);
   for (const c of CH.list) if (c.open && c.lid.rotation.x < 1.85) c.lid.rotation.x += (1.9 - c.lid.rotation.x) * Math.min(1, dt * 10);
@@ -1884,6 +1939,8 @@ export function beginMatch(m, mine) {
   setMatch(m); net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
   resetTeamScore(); resetBR(); resetCod(); clearEffects();
+  if (oneLife() && net.lootMatch === m) receiveLoot(net.lootReplay);
+  net.lootReplay = [];
   for (const e of ents) if (e.ai) { e.kills = e.deaths = 0; respawn(e); }
   respawn(player); refreshVM(); endSpec();
   scoresChanged(); updateScoreTop(); $('death').hidden = true;

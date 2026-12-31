@@ -15,7 +15,8 @@ async function main() {
     const errors = [], clients = [];
     const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 });
     const flight = process.argv.includes('--flight'), revive = process.argv.includes('--revive');
-    const inventory = flight || revive || process.argv.includes('--inventory');
+    const loot = process.argv.includes('--loot');
+    const inventory = loot || flight || revive || process.argv.includes('--inventory');
     const peers = inventory ? ['driver01', 'driver02', 'driver03'] : ['driver01', 'driver02'];
     for (const peer of peers) {
       const page = await browser.newPage({ hasTouch: inventory && peer === 'driver02', viewport: { width: 640, height: 360 } });
@@ -28,17 +29,17 @@ async function main() {
         };
       });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
-      await page.evaluate(async ({ id, inventory, revive, flight }) => {
+      await page.evaluate(async ({ id, inventory, revive, trio }) => {
         const { net, settings, player } = __spud;
         const game = await import('/game.js'), sync = await import('/netsync.js'), cars = await import('/vehicles.js');
         net.myPeer = id;
         window.qa = { net, game, sync, cars, player, car: () => cars.VEH[0], other: () => net.remotes.values().next().value,
           send: () => sync.netSend(true), settle: () => { for (let i = 0; i < 35; i++) cars.updateVehicles(.05); } };
         document.querySelector('#nameIn').value = revive && id === 'driver01' ? 'WWWWWWWWWWWWWW01' : id;
-        if (revive || flight) Object.assign(settings, { fill: 0, teams: 2 });
-        Object.assign(settings, { mode: 'online', room: 'tractorqa', game: 'br', map: 'island', bots: 0, sq: flight ? 3 : inventory ? 2 : 1, pub: false });
+        if (revive || trio) Object.assign(settings, { fill: 0, teams: 2 });
+        Object.assign(settings, { mode: 'online', room: 'tractorqa', game: 'br', map: 'island', bots: 0, sq: trio ? 3 : inventory ? 2 : 1, pub: false });
         __spud.startGame();
-      }, { id: peer, inventory, revive, flight });
+      }, { id: peer, inventory, revive, trio: flight || loot });
       await wait(page, () => qa.net.status === 'ready');
       clients.push(page);
     }
@@ -55,6 +56,11 @@ async function main() {
       return;
     }
     await both(pg => pg.evaluate(() => { qa.player.drop = null; qa.send(); }));
+    if (loot) {
+      await require('./lootcheck.cjs')(clients, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (inventory) {
       await require(revive ? './revivecheck.cjs' : './brinventory.cjs')(driver, observer, wait);
       assert.deepEqual(errors, []);

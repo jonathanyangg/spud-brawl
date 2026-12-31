@@ -89,13 +89,16 @@ module.exports = async function checkInventory(page, mate, wait) {
 
   // Use the ground SMG to fill the gap, then replace the shotgun while
   // dragging it. Its replacement occupies the exact same array index.
-  const replacement = await page.evaluate(() => {
+  await page.evaluate(() => {
     const { player: p, game } = qa;
     game.closeInv(false);
     const gun = __spud.CH.items.find(it => it.kind === 'gun' && it.w === 0);
     p.pos.set(gun.x, gun.y, gun.z);
     game.useKey(p);
-    game.openInv();
+  });
+  await wait(page, () => qa.player.guns.length === 4);
+  const replacement = await page.evaluate(() => {
+    qa.game.openInv();
     return qa.snapshot();
   });
   assert.deepEqual(replacement.at(-1), [0, 1, 0]);

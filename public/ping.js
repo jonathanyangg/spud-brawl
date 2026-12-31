@@ -95,7 +95,9 @@ export function updatePings(width, height) {
   const layer = $('pings'), show = state === 'playing' && !MM.big;
   for (const [who, p] of pings) if (now - p.at > LIFE || now < p.at) pings.delete(who);
   const sd = show ? supplyStatus() : null, list = [...pings];
-  if (sd) list.push(['supply', { x: sd.x, y: sd.y + (sd.landed ? 3 : 1), z: sd.z, supply: sd }]);
+  // In reach the Open prompt takes over from the distant marker.
+  if (sd && !(sd.landed && player.alive && Math.abs(sd.y - player.pos.y) < 1.6 &&
+      Math.hypot(sd.x - player.pos.x, sd.z - player.pos.z) < 2.2)) list.push(['supply', { x: sd.x, y: sd.y + (sd.landed ? 3 : 1), z: sd.z, supply: sd }]);
   for (const [who, el] of els) if (!list.some(([w]) => w === who)) { el.remove(); els.delete(who); }
   if (!show || !list.length) return;
   // The ping layer fills the viewport. Reuse the frame's CSS size so HUD
@@ -120,13 +122,14 @@ export function updatePings(width, height) {
       // Leave the lower right clear for the 72px Jump / Glider button.
       inset = Math.max(52, H * .16) + 72 + 36;
     }
-    const y = Math.min((1 - sy) * H / 2, H - inset);
+    const top = p.supply && touchUI() ? (H > W ? 97 : 54) : 0;
+    const y = clamp((1 - sy) * H / 2, top, H - inset);
     el.style.transform = `translate(${x}px, ${y}px)`;
     const dist = Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z));
     let text;
     if (p.supply) {
       const es = Math.ceil(p.supply.eta), eta = `${Math.floor(es / 60)}:${String(es % 60).padStart(2, '0')}`;
-      text = p.supply.landed ? `Supply drop · ${dist} m` : `Supply drop · lands in ${eta} · ${dist} m`;
+      text = p.supply.landed ? `Supply drop · ${dist} m` : `Drop · ${eta} · ${dist} m`;
     } else {
       text = `${p.enemy ? 'Enemy' : p.name} · ${dist} m`;
       el.style.opacity = clamp((LIFE - (now - p.at)) / 1.5, 0, 1);

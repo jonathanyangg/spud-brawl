@@ -6,8 +6,9 @@ import * as THREE from 'three';
 import { blimpSound, sfx } from '../audio.js';
 import { underfoot } from '../footing.js';
 import { blimpMesh, flyBlimp } from '../blimp.js';
-import { brGun, rollBuild } from '../brguns.js';
-import { AMMO, AMMO_OF, CHEST_GUNS, KNIFE, SKY, diveOf } from '../config.js';
+import { hashStr, rng } from '../chestroll.js';
+export { hashStr, rng };
+import { SKY, diveOf } from '../config.js';
 import { fx, MM, toast } from '../hud.js';
 import { botHost, net, num, r2 } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
@@ -89,12 +90,6 @@ export const isAliveNow = e => (e.remote && !e.netbot ? !e.dead : e.alive);
 export function brAlive() { return ents.filter(e => inMatch(e) && isAliveNow(e)); }
 
 // ---------- battle royale: the drop, loot chests, ammo and heals ----------
-// Seeded numbers, so every screen in a room flies the same route and finds the same loot in each chest.
-export function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
-export function rng(seed) {
-  let a = seed >>> 0;
-  return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-}
 export let brSeed = 'x';
 export const newBrSeed = s => { brSeed = s || Math.random().toString(36).slice(2); }; // a new match offline: new chests
 export const brKey = () => (mode === 'online' ? `${settings.room}:${net.m}` : brSeed);
@@ -188,7 +183,7 @@ export function updateSupply(dt) {
   const S = SUPPLY;
   if (S.state === 'off') return;
   if (S.state === 'wait') {
-    if (!S.warned && now >= S.at - SUPPLY_WARN) { S.warned = true; if (state === 'playing') { toast('Supply drop incoming: <em></em>', 'top-tier loot, marked on your map', false); sfx.ping(); } MM.at = 0; }
+    if (!S.warned && now >= S.at - SUPPLY_WARN) { S.warned = true; if (state === 'playing') { toast('Supply drop <em></em>', 'on map', false); sfx.ping(); } MM.at = 0; }
     if (now < S.at) return;
     S.state = 'fly';
   }
@@ -213,13 +208,6 @@ export function updateSupply(dt) {
       if (S.pendingOpen) openChest(c.i, null, true); // someone else's screen already opened it
     }
   }
-}
-// the crate's loot: one Epic or Legendary gun, plenty of ammo for it, a parts kit, a medkit, bandages and frags
-export function supplyLoot(i) {
-  const r = rng(hashStr(brKey() + ':supply' + i)), guns = CHEST_GUNS.filter(([id]) => id !== KNIFE);
-  const gid = guns[(r() * guns.length) | 0][0], rar = r() < 0.45 ? 4 : 3, b = rollBuild(gid, r);
-  return [{ kind: 'gun', w: gid, qty: brGun(gid, rar, b).mag, r: rar, b }, { kind: 'kit', qty: 1 }, { kind: 'ammo', type: AMMO_OF[gid], qty: AMMO[AMMO_OF[gid]].pack * 2 },
-    { kind: 'heal', type: 'medkit', qty: 1 }, { kind: 'heal', type: 'bandage', qty: 2 }, { kind: 'frag', qty: 2 }];
 }
 // a soldier's glider: a canopy over their head while they come down
 export function setCanopy(e, on) {

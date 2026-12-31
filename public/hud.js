@@ -501,7 +501,7 @@ function navigationHUD(p, br) {
   }
 }
 function updateBRHud() {
-  const p = player, br = oneLife() && p.alive; let s = '';
+  const p = player, br = oneLife() && p.alive; let s = '', target = null;
   navigationHUD(p, br);
   let stage = br && p.drop ? p.drop.stage : '';
   if (stage === 'ride' && flightT() < FLIGHT.inStart) stage = 'approach';
@@ -525,9 +525,9 @@ function updateBRHud() {
     const ku = keyName(binds.use), c = kd || busy ? null : nearChest(p);
     if (kd) s = `Hold ${ku} · Revive ${kd.name}`;
     else if (busy) s = '';
-    else if (c) s = `${ku} · Open chest`;
+    else if (c) s = `${ku} · Open ${c.supply ? 'supply drop' : 'chest'}`;
     else {
-      const it = nearGun(p);
+      const it = nearGun(p); target = it;
       if (it?.kind === 'kit') { const w = p.guns[p.weapon], k = nextPart(w); s = !k ? kitNo(p) : `${ku} · ${k === 'tune' ? 'Tune' : `Fit ${ATTACH[k].name} to`} your ${w.name}`; }
       else if (it) s = knifeFull(p) ? `Slots full · hold a gun to swap for ${lootName(it)}` : `${ku} · ${p.guns.length < MAX_SLOTS ? 'Pick up' : 'Swap for'} ${lootName(it)}`;
     }
@@ -537,14 +537,16 @@ function updateBRHud() {
     if (use) use.classList.toggle('revive', !!(kd || p.rev));
   }
   setPrompt(p.reloading && !kd && !p.drop ? '' : s); $('prompt').classList.toggle('low', !!(br && p.drop)); // clear of the blimp
-  // the gun under your crosshair (up to 15 m away) or at your feet: its rarity, name, what it does and its parts
-  const at = br && !p.drop && !busy && !kd && !p.reloading ? lookedAtGun() || nearGun(p) : null, lk = at?.kind === 'gun' ? at : null, tag = $('lookTag');
+  // Show the gun Use would actually pick up. A different gun under the
+  // crosshair must not advertise its stats while a swap is available.
+  const at = br && !p.drop && !busy && !p.vehicle && !s ? lookedAtGun() : target;
+  const lk = !p.reloading && at?.kind === 'gun' ? at : null, tag = $('lookTag');
   tag.hidden = !lk;
   if (lk) {
     const W = brGun(lk.w, lk.r | 0, lk.b | 0);
     tag.style.setProperty('--rar', rarCss(lk.r));
     setText('lookName', gunTitle(W));
-    setText('lookStats', `${Math.round(W.dmg)} dmg${W.pellets > 1 ? ' × ' + W.pellets : ''} · ${W.mag} mag · ${W.reload.toFixed(1)}s reload`);
+    setText('lookStats', `${Math.round(W.dmg)} dmg${W.pellets > 1 ? ' × ' + W.pellets : ''} · ${lk.qty}/${W.mag} · ${W.reload.toFixed(1)}s reload`);
     setText('lookParts', partNames(W).join(' · ')); $('lookParts').hidden = !W.att.length;
   }
   const hl = shown().heals; $('heals').hidden = !oneLife() || !hl;
