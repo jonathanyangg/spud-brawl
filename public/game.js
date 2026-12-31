@@ -810,7 +810,7 @@ function kill(t, src, wname, head) {
   if (oneLife()) { dropAll(t); t.useT = null; }
   t.respawnAt = (t.isPlayer && game === 'zombies') || oneLife() ? Infinity : now + (t.isPlayer ? 4 : 3); // zombies: back next wave
   if (t.isPlayer) {
-    clearPendingInput(); closeDropBar(true); closeInv(false);
+    toggleBigMap(false); clearPendingInput(); closeDropBar(true); closeInv(false);
     deathPos.copy(camera.position); killer = self ? null : src; t.diedAt = now; KS.lastKiller = self ? null : src;
     $('deathBy').textContent = wname === 'Storm' ? 'The storm got you' : own ? `Killed by your own ${wname === 'RPG' ? 'rocket' : wname.toLowerCase()}` : 'Killed by ' + src.name;
     $('deathHow').textContent = wname === 'Storm' ? 'Stay inside the circle.' : own ? 'Aim it a little further away.' : wname + (head ? ' \u00b7 headshot' : '');

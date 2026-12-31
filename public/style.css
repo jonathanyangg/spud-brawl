@@ -198,7 +198,7 @@ a{color:var(--ah)}
 #toast{position:absolute;left:50%;bottom:17rem;transform:translateX(-50%);font-weight:500;font-size:max(14px,1.7rem);opacity:0;transition:opacity .3s;white-space:nowrap}#toast em{font-style:normal;color:var(--y)}#toast.show{opacity:1}
 #xpPop{position:absolute;left:calc(50% + 4rem);top:calc(50% - 4.4rem);font-weight:600;font-size:max(14px,1.7rem);color:var(--y);opacity:0;white-space:nowrap}#xpPop.go{animation:xpPop 1.1s ease-out forwards}@keyframes xpPop{0%{opacity:0;transform:translateY(6px)}15%{opacity:1;transform:none}75%{opacity:1}100%{opacity:0;transform:translateY(-10px)}}
 #medals{position:absolute;left:calc(50% + 4rem);top:calc(50% + 1.6rem);font-size:max(13px,1.5rem);line-height:1.4}.medal{display:flex;gap:.8rem;white-space:nowrap;animation:medalIn .18s ease-out;transition:opacity .45s}.medal b{font-weight:500}.medal small{font-size:inherit;font-weight:600;color:var(--y)}.medal.streak b{color:#ffc98a}.medal.cap b{color:var(--bl)}.medal.out{opacity:0}@keyframes medalIn{from{opacity:0;transform:translateX(-.8rem)}}
-#pings{position:absolute;inset:0;overflow:hidden}.ping{position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;margin:-9px 0 0 -70px;width:140px;will-change:transform}.ping i{width:12px;height:12px;transform:rotate(45deg);background:var(--y);box-shadow:0 0 0 1.5px rgba(6,10,14,.9)}.ping b{margin-top:6px;font-weight:500;font-size:12px;white-space:nowrap}.ping.enemy i{background:var(--r)}.ping.supply i{transform:none;background:var(--o)}
+#pings{position:absolute;inset:0;overflow:hidden}.ping{position:absolute;left:0;top:0;display:flex;flex-direction:column;align-items:center;margin:-9px 0 0 -70px;width:140px;will-change:transform}.ping i{width:12px;height:12px;transform:rotate(45deg);background:var(--y);box-shadow:0 0 0 1.5px rgba(6,10,14,.9)}.ping b{max-width:100%;overflow:hidden;text-overflow:ellipsis;margin-top:6px;font-weight:500;font-size:12px;white-space:nowrap}.ping.enemy i{background:var(--r)}.ping.supply i{transform:none;background:var(--o)}
 /* right: killstreaks, a tick for each kill */
 #streakHud{position:absolute;right:calc(var(--h) + var(--sr));top:50%;transform:translateY(-60%);display:flex;flex-direction:column;gap:1.8rem}.ks{display:flex;align-items:center;justify-content:flex-end;gap:.8rem;opacity:.78}.ks>.ic{width:3.2rem;height:3.2rem}.tk{display:flex;flex-direction:column-reverse;gap:2px}.tk i{width:3px;height:.55rem;background:rgba(255,255,255,.3);box-shadow:0 0 2px #000}.tk i.f{background:#fff}.ks.ready{opacity:1}.ks.ready>.ic{fill:var(--y)}.ks.ready .tk i{background:var(--y)}.ks em{font-style:normal;font-weight:500;color:#ffe39a;display:flex;gap:.8rem;align-items:center}
 /* bottom left: kill feed and health */
@@ -568,4 +568,41 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
   html.touch #banner{top:78px;width:calc(100% - 136px);right:10px;left:auto;transform:none;background:#0b1823eb;z-index:1}
   html.touch #banner .big{font-size:17px}
   html.touch #banner .un{padding:2px 4px;white-space:normal}
+}
+
+/* Island navigation. Keep the full map interactive with the combat layer out of the way. */
+#mapGuide,#stormWarning{
+  position:absolute;left:50%;transform:translateX(-50%);padding:3px 9px;
+  background:#07131bef;color:#e5f4ff;white-space:nowrap;font-size:clamp(12px,1.4rem,17px);font-weight:600;
+}
+#stormWarning{top:9rem;border-left:3px solid #d4aeff;color:#f0daff}
+#mapGuide{display:none}
+#hud.mapOpen{--map-size:min(88vw,calc(100vh - 78px - var(--sb)))}
+#hud.mapOpen #minimap{width:var(--map-size);height:var(--map-size);touch-action:none}
+#hud.mapOpen #mapGuide,#hud.mapOpen #stormWarning{display:block;visibility:visible;z-index:7}
+#hud.mapOpen #mapGuide{top:calc(50% + var(--map-size)/2 + 4px)}
+#hud.mapOpen #stormWarning{top:auto;bottom:calc(50% + var(--map-size)/2 + 4px)}
+.mapOpen + #touch{pointer-events:none;z-index:8}
+.mapOpen + #touch :is(.tLook,.tStickZone,.tPad,.tSmall:not([data-k=map])){display:none}
+.mapOpen + #touch [data-k=map]{pointer-events:auto;background:#122b3d;border:1px solid #83caef;height:44px;width:48px}
+.mapOpen + #touch [data-k=map] .ic{display:none}
+.mapOpen + #touch [data-k=map]:after{content:"Close";font-size:13px}
+#hud[data-flight]:not([data-flight=""]) :is(#cross,#wbox,#botleft){display:none}
+#hud[data-flight]:not([data-flight=""]) + #touch :is(.tPad > :not(.tJump),[data-k=inv]),
+#hud[data-flight=glide] + #touch .tJump,#hud[data-flight=approach] + #touch .tJump,
+#hud:is([data-flight=approach],[data-flight=ride]) + #touch .tStickZone{display:none}
+#hud:is([data-flight=ride],[data-flight=fall]) + #touch .tPad{display:block;bottom:max(52px,16vh);right:max(18px,var(--sr))}
+#hud:is([data-flight=ride],[data-flight=fall]) + #touch .tJump{
+  width:72px;height:72px;padding:10px 0;background:#0c283bdf;box-shadow:inset 0 0 0 2px #8bd5ff;
+}
+#hud[data-flight=ride] + #touch .tJump:after{content:"Jump"}
+#hud[data-flight=fall] + #touch .tJump:after{content:"Glider"}
+#hud.mapOpen + #touch .tPad{display:none}
+html.touch #prompt.low{bottom:max(10px,var(--sb));justify-content:center;width:max-content;max-width:86vw}
+@media(max-height:480px){
+  #stormWarning{top:34px}
+}
+@media(max-width:480px) and (orientation:portrait){
+  html.touch #stormWarning{top:86px;left:auto;right:10px;transform:none}
+  html.touch #hud.mapOpen #stormWarning{top:auto;right:auto;left:50%;transform:translateX(-50%)}
 }

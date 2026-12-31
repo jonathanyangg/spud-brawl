@@ -356,6 +356,7 @@ export const MM = { base: null, map: null, at: 0, big: false, w: 0, h: 0 };
 export function toggleBigMap(on = !MM.big) {
   on = on && oneLife() && state === 'playing';
   if (on === MM.big) return;
+  document.querySelector('#touch [data-k=map]')?.setAttribute('aria-label', on ? 'Close map' : 'Map');
   MM.big = on; MM.at = 0; MM.w = 0;
   if (on) mapCursorHome(); else MM.cur = null;
   $('minimap').classList.toggle('big', on); $('hud').classList.toggle('mapOpen', on);
@@ -446,7 +447,7 @@ const _lv = new V3(), _lf = new V3();
 function setPrompt(s) {
   $('prompt').hidden = !s; if (txtCache.get('prompt') === s) return; txtCache.set('prompt', s);
   const i = s.indexOf(' \u00b7 '), k = i > 0 ? s.slice(0, i) : '', hold = k.startsWith('Hold '), el = $('prompt'); el.textContent = '';
-  if (!k || k === 'Slots full') { el.textContent = s; return; }
+  if (!k || k === 'Slots full' || k === 'Gliding') { el.textContent = s; return; }
   if (!touchUI()) {
     if (hold) el.append('Hold ');
     const b = document.createElement('span'); b.className = 'key'; b.textContent = hold ? k.slice(5) : k; el.append(b);
@@ -482,18 +483,44 @@ function updateSquadHud() {
     row.append(n, bar); el.append(row);
   }
 }
+function navigationHUD(p, br) {
+  const dx = storm.x - p.pos.x, dz = storm.z - p.pos.z;
+  const distance = br && storm.on && !p.drop ? Math.hypot(dx, dz) - storm.r : 0;
+  $('stormWarning').hidden = !(distance > 0);
+  if (distance > 0) {
+    // Match the north-up heading on the compass. The distance ends at the near edge.
+    const octant = (Math.round(Math.atan2(dx, -dz) * 4 / Math.PI) + 8) % 8;
+    const heading = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][octant];
+    setText('stormWarning', storm.r < 1 ? 'Storm everywhere' : `Storm · Safe ${heading} ${Math.ceil(distance)} m`);
+  }
+  if (MM.big) {
+    const action = touchUI() ? 'Tap to mark' : 'Click to mark';
+    const flight = p.drop?.stage === 'ride';
+    const status = flight ? `Auto jump ${Math.max(0, Math.ceil((FLIGHT.inEnd - flightT()) * FLIGHT.dur))}s` : 'Storm ' + stormText();
+    setText('mapGuide', action + ' · ' + status);
+  }
+}
 function updateBRHud() {
   const p = player, br = oneLife() && p.alive; let s = '';
+  navigationHUD(p, br);
+  let stage = br && p.drop ? p.drop.stage : '';
+  if (stage === 'ride' && flightT() < FLIGHT.inStart) stage = 'approach';
+  if ($('hud').dataset.flight !== stage) {
+    $('hud').dataset.flight = stage;
+    document.querySelector('#touch .tJump')?.setAttribute('aria-label', stage === 'fall' ? 'Open glider' : 'Jump');
+  }
   // Match useKey's order so a vehicle beside a downed teammate never masks Revive.
   const busy = p.knock || p.rev || p.useT;
   const kd = br && !busy && !p.drop && !p.vehicle ? nearKnocked(p) : null;
-  const nv = state === 'playing' && p.alive && !busy && !p.vehicle && !kd ? nearVehicle(p) : null;
+  const nv = state === 'playing' && p.alive && !busy && !p.drop && !p.vehicle && !kd ? nearVehicle(p) : null;
   if (state === 'playing' && p.vehicle) s = `${keyName(binds.use)} · Get out`;
   else if (nv) s = `${keyName(binds.use)} · Drive ${nv.k.name}`;
   else if (br && p.drop) {
     const d = p.drop, t = flightT(), kj = keyName(binds.jump);
-    if (d.stage === 'ride') s = t < FLIGHT.inStart ? 'Heading for the island…' : `${kj} · Jump (pushed out in ${Math.max(0, Math.ceil((FLIGHT.inEnd - t) * FLIGHT.dur))}s)`;
-    else if (d.stage === 'fall') s = `${kj} · Open glider · ${Math.max(0, Math.round(p.pos.y))} m${d.dive < 0.3 && now - d.at < 5 ? ' · Look down to dive' : ''}`;
+    const height = Math.max(0, Math.round(d.clearance ?? p.pos.y));
+    if (d.stage === 'ride') s = t < FLIGHT.inStart ? 'Jump in ' + Math.ceil((FLIGHT.inStart - t) * FLIGHT.dur) + 's' : `${kj} · Jump · Auto in ${Math.max(0, Math.ceil((FLIGHT.inEnd - t) * FLIGHT.dur))}s`;
+    else if (d.stage === 'fall') s = `${kj} · Open glider · ${height} m${d.dive < 0.3 && now - d.at < 5 ? ' · Look down to dive' : ''}`;
+    else s = 'Gliding · ' + height + ' m';
   } else if (br) {
     const ku = keyName(binds.use), c = kd || busy ? null : nearChest(p);
     if (kd) s = `Hold ${ku} · Revive ${kd.name}`;

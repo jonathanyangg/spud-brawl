@@ -118,6 +118,8 @@ export function resetFlight() {
   const dx = Math.cos(a), dz = Math.sin(a);
   FLIGHT.ax = -dx * L - dz * off; FLIGHT.az = -dz * L + dx * off; FLIGHT.bx = dx * L - dz * off; FLIGHT.bz = dz * L + dx * off;
   FLIGHT.y = blimpY(); FLIGHT.dur = 2 * L / 17; FLIGHT.t0 = now + 2;
+  // The riding camera reads this position before the first flight update.
+  flightPos(flightT(), FLIGHT.mesh.position);
   // the stretch of the route over the playable ground: you can only jump there
   let s = -1, e = -1; const lim = HALF * 0.9, p = new V3();
   for (let i = 0; i <= 200; i++) { flightPos(i / 200, p); if (Math.abs(p.x) < lim && Math.abs(p.z) < lim) { if (s < 0) s = i / 200; e = i / 200; } }
@@ -268,7 +270,13 @@ export function updateDrop(e, dt, wish) {
     if (!FLIGHT.on || t >= FLIGHT.inEnd || (e.ai && t >= d.jumpT)) leaveFlight(e);
     return;
   }
-  if (d.stage === 'fall' && e.pos.y - floorBelow(e.pos.x, e.pos.y, e.pos.z) < SKY.open) openGlider(e);
+  // Reuse the automatic deployment ray for the altimeter. Under canopy
+  // only the local HUD needs a height sample, at a lower rate.
+  if (d.stage === 'fall' || (e.isPlayer && !(now < d.readAt))) {
+    d.clearance = e.pos.y - floorBelow(e.pos.x, e.pos.y, e.pos.z);
+    d.readAt = now + 0.1;
+    if (d.stage === 'fall' && d.clearance < SKY.open) openGlider(e);
+  }
   const glide = d.stage === 'glide', dive = d.dive = glide ? 0 : diveOf(e.pitch), spd = glide ? 10 : SKY.flat.across + (SKY.dive.across - SKY.flat.across) * dive;
   const down = SKY.flat.down + (SKY.dive.down - SKY.flat.down) * dive;
   const n = Math.ceil(dt / 0.02), h = dt / n; // small steps: falling fast must not go through a roof

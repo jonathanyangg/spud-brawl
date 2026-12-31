@@ -59,19 +59,30 @@ export function relockAfterDeath() {
   requestLock();
   setTimeout(() => { if (!locked && state === 'playing' && player.alive) toast('Click to keep playing'); }, 400);
 }
+function openMap() {
+  if (!oneLife() || invOpen || state !== 'playing') return;
+  resetTouch();
+  clearPendingInput();
+  closeDropBar(true);
+  showScores(false);
+  toggleBigMap();
+}
 // a pressed control: movement is read from `keys` each frame; one-shot actions fire here
 function pressCode(code) {
   const a = actionFor(code);
-  if ((!player.alive || player.knock) && (a === 'shoot' || a === 'scope' || a === 'use')) return;
+  // Keyboard steering stays available while planning a route. Combat taps
+  // and deployment presses must never leak into the next control state.
+  if (MM.big && !['map', 'ping', 'fwd', 'back', 'left', 'right', 'sprint'].includes(a)) return;
+  if (player.drop && a === 'jump') return dropPress(player);
+  if ((player.drop || !player.alive || player.knock) && (a === 'shoot' || a === 'scope' || a === 'use')) return;
   keys[code] = true;
   if (dropBar.on && /^Digit[1-7]$/.test(code)) { dropNth(+code[5] - 1); return; }
   if (a === 'shoot') { fireLatch = true; triggerUsed = false; }
   if (a === 'scores') return showScores(true);
-  if (a === 'map') { toggleBigMap(); return; } // these two work dead too, while you spectate
+  if (a === 'map') return openMap(); // these two work dead too, while you spectate
   if (a === 'ping') { if (MM.big) pingMap(); else pingAim(); return; }
   if (!player.alive || !a) return;
-  if (player.drop) { if (a === 'jump') dropPress(player); return; }
-  if (player.knock) return; // down: crawling is all you can do
+  if (player.drop || player.knock) return; // down: crawling is all you can do
   if (a === 'w1') switchWeapon(player, slotIdx(player, 0));
   else if (a === 'w2') switchWeapon(player, slotIdx(player, 1));
   else if (a === 'w3') switchWeapon(player, slotIdx(player, 2));
@@ -231,7 +242,7 @@ export function initInput() {
     look: touchLook,
     pause: () => { if (state === 'playing') setState('paused'); },
     inv: () => { if (invOpen) closeInv(false); else openInv(); },
-    map: () => toggleBigMap(),
+    map: openMap,
     scores: showScores,
     visible: () => state === 'playing' && player.alive && !invOpen,
     streakReady: () => streaksOn() && KS.ready.length > 0,
@@ -250,7 +261,7 @@ export function initInput() {
   });
   document.addEventListener('pointerlockerror', () => { if (!quietLock && plWorks !== true) plWorks = false; });
   document.addEventListener('mousemove', e => {
-    if (state === 'playing' && MM.big && locked) { moveMapCursor(e.movementX, e.movementY); return; } // the full map's cursor, not the view
+    if (state === 'playing' && MM.big) { if (locked) moveMapCursor(e.movementX, e.movementY); return; } // the full map's cursor, not the view
     if (state !== 'playing' || !player.alive || invOpen) return; // the browser takes a moment to let go of the mouse: none of that turns the view
     // just caught again: some browsers report the cursor's jump back to the middle as one huge move
     const since = performance.now() - lockedAt; if (locked && (since < 40 || (since < 400 && Math.hypot(e.movementX, e.movementY) > 180))) return;
@@ -265,6 +276,7 @@ export function initInput() {
     initAudio();
     if (invOpen) { closeInv(); return; }
     if (MM.big && locked && e.button === 0) { pingMap(); return; } // a click on the full map pings there
+    if (MM.big) return;
     if (!player.alive && mode !== 'online') return;
     if (!locked && plWorks !== false) { requestLock(); return; }
     pressCode('Mouse' + e.button);
@@ -277,7 +289,7 @@ export function initInput() {
       if (!$('boardRows').contains(e.target)) $('boardRows').scrollTop += e.deltaY * (e.deltaMode ? 18 : 1);
       return;
     }
-    if (state !== 'playing' || !player.alive || player.drop || player.knock || invOpen) return;
+    if (state !== 'playing' || !player.alive || player.drop || player.knock || invOpen || MM.big) return;
     if (dropBar.on) { scrollDrop(e.deltaY > 0 ? 1 : -1); return; }
     const order = slotOrder(player), n = order.length, k = order.indexOf(player.weapon);
     switchWeapon(player, order[(k + (e.deltaY > 0 ? 1 : n - 1)) % n]);
@@ -293,6 +305,10 @@ export function initInput() {
     closeDropBar(true);
   };
   addEventListener('blur', loseFocus);
+  const orientation = matchMedia('(orientation: portrait)');
+  orientation.addEventListener('change', () => {
+    if (touchUI()) { resetTouch(); clearPendingInput(); }
+  });
   document.addEventListener('visibilitychange', () => { if (document.hidden) loseFocus(); });
   document.addEventListener('keydown', e => {
     if (rebinding || (e.target && e.target.tagName === 'INPUT')) return;

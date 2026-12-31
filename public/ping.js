@@ -7,6 +7,7 @@ import { $, V3, clamp } from './util.js';
 import { camera, ents, isUp, now, player, rayWorld, sameTeam, spec, state, supplyStatus } from './game.js';
 import { net, netEvent } from './netsync.js';
 import { MM } from './hud.js';
+import { touchUI } from './touch.js';
 
 const LIFE = 9, GAP = 0.35; // seconds a ping lasts; and between two of mine
 export const pings = new Map(); // who ('me', or a player's id) -> { x, y, z, enemy, name, at }
@@ -70,6 +71,12 @@ export function pingMap() {
   place(x, t < 159 ? 140 - t : 0, z, false);
 }
 $('minimap').addEventListener('mousemove', e => { if (MM.big) cursorAt(e); });
+// Touch must not depend on a compatibility mouse event or turn the view.
+$('minimap').addEventListener('pointerdown', e => {
+  if (!MM.big || e.pointerType !== 'touch') return;
+  e.preventDefault();
+  cursorAt(e); pingMap();
+});
 $('minimap').addEventListener('mousedown', e => { if (!MM.big || e.button !== 0) return; e.preventDefault(); cursorAt(e); pingMap(); });
 
 // someone's ping came in: only my squad's or team's count
@@ -105,7 +112,16 @@ export function updatePings(width, height) {
     if (behind) { sx = -sx; sy = -sy; }
     const m = Math.max(Math.abs(sx), Math.abs(sy));
     if (behind || m > 0.94) { const f = 0.94 / Math.max(m, 1e-6); sx *= f; sy *= f; }
-    el.style.transform = `translate(${((sx + 1) / 2) * W}px, ${((1 - sy) / 2) * H}px)`;
+    // Leave room for the caption and the deployment prompt. Shift the
+    // caption horizontally without moving the diamond off its bearing.
+    const x = (sx + 1) * W / 2;
+    let inset = me.drop ? Math.min(104, H * .26) : 32;
+    if (touchUI() && x > W - 112 && (me.drop?.stage === 'fall' || me.drop?.stage === 'ride')) {
+      // Leave the lower right clear for the 72px Jump / Glider button.
+      inset = Math.max(52, H * .16) + 72 + 36;
+    }
+    const y = Math.min((1 - sy) * H / 2, H - inset);
+    el.style.transform = `translate(${x}px, ${y}px)`;
     const dist = Math.round(Math.hypot(p.x - me.pos.x, p.z - me.pos.z));
     let text;
     if (p.supply) {
@@ -116,6 +132,7 @@ export function updatePings(width, height) {
       el.style.opacity = clamp((LIFE - (now - p.at)) / 1.5, 0, 1);
     }
     const label = el.querySelector('b');
+    label.style.transform = `translateX(${clamp(x, 72, W - 72) - x}px)`;
     if (label.textContent !== text) label.textContent = text;
   }
 }
