@@ -207,7 +207,7 @@ export function updatePlayer(dt) {
     stepD += sp * dt;
     if (stepD >= (p.sprint ? 2.5 : 1.9)) { stepD = 0; sfx.step(p.crouch > 0.5 ? 0.3 : p.sprint ? 0.85 : 0.6, underfoot(p.pos), p.sprint); }
   } else stepD = Math.min(stepD, 1.2);
-  const bobY = reduceMotion ? 0 : Math.sin(vm.bob * 2) * 0.04 * Math.min(1, sp / 6);
+  const bobY = reduceMotion ? 0 : Math.sin(vm.bob * 2) * 0.04 * Math.min(1, sp / 6) * (zoomed ? 0 : 1 - vm.ads);
   camera.position.set(p.pos.x, p.pos.y + EYE * poseK(p) + bobY, p.pos.z);
   camera.rotation.set(p.pitch, p.yaw, reduceMotion ? 0 : p.slideK * 0.07);
   if (shake > 0 && !reduceMotion) camera.position.add(new V3(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(shake * 0.3));

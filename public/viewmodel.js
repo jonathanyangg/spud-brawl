@@ -12,6 +12,7 @@ import { applyLook, paintGun } from './skins.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k, smooth = k => k * k * (3 - 2 * k);
 const span = (k, a, b) => smooth(clamp((k - a) / (b - a), 0, 1)); // 0 before a, 1 after b
+const sightPivot = V();
 const eul = new THREE.Euler(), quat = (x, y, z) => new THREE.Quaternion().setFromEuler(eul.set(x, y, z, 'YXZ'));
 export const SMG = 0, SHOTGUN = 1, SNIPER = 2, AR = 3, RPG = 4, KNIFE = 5;
 
@@ -39,7 +40,12 @@ function dressGun(g, i) {
   const G = gunBuild(i, 1, ids), old = u.G; u.G = G;
   for (const k of ['camo', 'dark', 'glass', 'mag', 'pump']) { m[k].visible = !!G[k]; if (G[k]) m[k].geometry = G[k]; } old?.dispose();
   m.beam.visible = !!G.beam; if (G.beam) { m.beam.material = beamM(G.beam.color); m.beam.position.copy(G.beam.at); m.beam.position.z -= 2.002; }
-  if (u.sight) g.remove(u.sight.root); u.sight = sightFor(G, i); if (u.sight) { u.sight.root.position.copy(G.sight); g.add(u.sight.root); }
+  if (u.sight) {
+    g.remove(u.sight.root);
+    // The lens maps are shared. The replaced attachment owns these meshes.
+    for (const m of u.sight.root.children) { m.geometry.dispose(); m.material.dispose(); }
+  }
+  u.sight = sightFor(G, i); if (u.sight) { u.sight.root.position.copy(G.sight); g.add(u.sight.root); }
   u.muzzle = G.muzzle; u.magAt = G.mag ? new THREE.Box3().setFromBufferAttribute(gunBuild(i, 1).mag?.attributes.position || G.mag.attributes.position).getCenter(V()) : null;
 }
 // camo and uniform ids from progress.js LOOKS; fitted(i, k): is attachment k on weapon i
@@ -48,21 +54,90 @@ export function showGun(id) { vm.id = id; if (id === SHOTGUN) shellM.color.setHe
 
 // ---------- what you see in a sight ----------
 const flat = (geo, color, o = 1) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color, toneMapped: false, depthTest: false, transparent: true, opacity: o })); m.renderOrder = 3; return m; };
-const bars = list => { const p = [], add = (...q) => { for (const [x, y] of q) p.push(x / 1000, y / 1000, 0); }; for (const [x, y, w, h] of list) add([x - w / 2, y - h / 2], [x + w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y - h / 2], [x + w / 2, y + h / 2], [x - w / 2, y + h / 2]); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); return g; }; // millimetres: [x, y, width, height]
-let shade = null; // the dark edge you get round the picture in a scope
-function shadeTex() { if (shade) return shade; const cv = document.createElement('canvas'); cv.width = cv.height = 256; const c = cv.getContext('2d'), r = c.createRadialGradient(128, 128, 88, 128, 128, 127); r.addColorStop(0, 'rgba(0,0,0,0)'); r.addColorStop(0.55, 'rgba(0,0,0,.16)'); r.addColorStop(0.85, 'rgba(0,0,0,.72)'); r.addColorStop(1, 'rgba(0,0,0,1)'); c.fillStyle = r; c.fillRect(0, 0, 256, 256); return (shade = new THREE.CanvasTexture(cv)); }
+// The 3x lens, etched scale and illuminated tip share one draw. Centre
+// the tip at the origin and outline fine marks against shadowed cover.
+let shade = null;
+function shadeTex() {
+  if (shade) return shade;
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 512;
+  const c = cv.getContext('2d');
+  c.translate(256, 256);
+  const edge = c.createRadialGradient(0, 0, 176, 0, 0, 255);
+  for (const [at, alpha] of [[0,0], [0.55,0.16], [0.85,0.72], [1,1]])
+    edge.addColorStop(at, 'rgba(0,0,0,' + alpha + ')');
+  c.fillStyle = edge; c.fillRect(-256, -256, 512, 512);
+  const stroke = (path, color, width) => {
+    c.strokeStyle = color; c.lineWidth = width; c.stroke(path);
+  };
+  const hair = new Path2D('M-107 0H-21 M21 0H107 M0 24V142');
+  for (const sign of [-1, 1]) for (const x of [46,76]) {
+    hair.moveTo(sign*x, -6); hair.lineTo(sign*x, 6);
+  }
+  for (const [y,w] of [[46,15],[70,12],[94,9]]) {
+    hair.moveTo(-w, y); hair.lineTo(w, y);
+  }
+  stroke(hair, 'rgba(236,244,250,.48)', 6);
+  stroke(hair, '#05070a', 2.6);
+  stroke(new Path2D('M-246 0H-100 M100 0H246 M0 130V246'), '#05070a', 7);
+  const tip = new Path2D('M-13 18L0 2L13 18');
+  stroke(tip, '#200904', 8);
+  stroke(tip, '#ff452b', 4);
+  shade = new THREE.CanvasTexture(cv);
+  shade.colorSpace = THREE.SRGBColorSpace;
+  return shade;
+}
+
+// A contrast rim and illuminated core on one plane. Share across all
+// fitted sights and fade the mark out when the eye leaves the window.
+const marks = new Map();
+function reflexMark(kind, green) {
+  const key = kind === 'ring' ? 'ring' : green ? 'green' : 'red';
+  if (marks.has(key)) return marks.get(key);
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const c = cv.getContext('2d'), ring = kind === 'ring';
+  c.translate(64, 64);
+  const ink = green ? '#47ff87' : '#ff4631';
+  if (ring) {
+    c.beginPath();
+    c.arc(0, 0, 39, 0, Math.PI * 2);
+    for (let i = 0; i < 4; i++) {
+      c.moveTo(34, 0); c.lineTo(56, 0); c.rotate(Math.PI / 2);
+    }
+    c.lineWidth = 13; c.strokeStyle = 'rgba(15,5,2,.72)'; c.stroke();
+    c.lineWidth = 6; c.strokeStyle = ink; c.stroke();
+  }
+  c.beginPath(); c.arc(0, 0, ring ? 8 : 31, 0, Math.PI * 2);
+  c.lineWidth = ring ? 12 : 28; c.strokeStyle = 'rgba(12,6,3,.76)'; c.stroke();
+  c.fillStyle = ink; c.fill();
+  const texture = new THREE.CanvasTexture(cv);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  marks.set(key, texture);
+  return texture;
+}
+
 // the reticle of an optic, centred on the point that sits on the crosshair. aim(k): k from 0, held low, to 1, aimed
 function sightFor(G, id) {
   const r = G.reticle, root = new THREE.Group(); if (!r) return null;
-  if (r.kind === 'dot') { root.add(flat(new THREE.CircleGeometry(r.size / 2 * 1.15, 16), id === AR ? 0x3dff7a : 0xff3030)); return { root }; }
-  if (r.kind === 'ring') { const R = r.size / 2, red = 0xff3a26; root.add(flat(new THREE.CircleGeometry(0.00033, 16), red), flat(new THREE.RingGeometry(R - 0.00013, R + 0.00013, 48), red, 0.95), flat(bars([0, 1, 2, 3].map(i => i % 2 ? [0, (i - 2) * 2.75, 0.24, 0.9] : [(i - 1) * 2.75, 0, 0.9, 0.24])), red, 0.95)); return { root }; }
+  if (r.kind === 'dot' || r.kind === 'ring') {
+    const ring = r.kind === 'ring', size = r.size * (ring ? 1.85 : 1.5);
+    const mark = flat(new THREE.PlaneGeometry(size, size), 0xffffff);
+    mark.material.map = reflexMark(r.kind, !ring && id === AR);
+    mark.material.depthWrite = false;
+    root.add(mark);
+    return { root, aim(k, height) {
+      root.visible = k > 0.65;
+      mark.material.opacity = span(k, 0.65, 0.94);
+      // Keep the ring legible on short landscape displays.
+      if (ring) mark.scale.setScalar(clamp(540 / height, 1, 1.65));
+    } };
+  }
   if (r.kind !== 'x3') return null;
   // a scope: a disc in the eyepiece keeps the gun behind it from being drawn, so all you see in it is the world, zoomed
   const q = G.scope.r, hole = new THREE.Mesh(new THREE.CircleGeometry(q, 40), new THREE.MeshBasicMaterial({ colorWrite: false })); hole.renderOrder = -10; hole.position.z = -0.001;
   const dim = flat(new THREE.CircleGeometry(q, 40), 0x05080c), edge = flat(new THREE.CircleGeometry(q, 40), 0xffffff); edge.material.map = shadeTex(); dim.renderOrder = 4; dim.position.z = edge.position.z = -0.001;
-  const ink = flat(bars([[-11, 0, 9, 0.42], [11, 0, 9, 0.42], [0, -12, 0.42, 7], [-4, 0, 5, 0.11], [4, 0, 5, 0.11], [0, -5, 0.11, 7], [0, -3, 1.9, 0.11], [0, -4.6, 1.5, 0.11], [0, -6.2, 1.1, 0.11], [-3, 0, 0.11, 0.7], [3, 0, 0.11, 0.7], [-5, 0, 0.11, 0.7], [5, 0, 0.11, 0.7]]), 0x050505);
-  const s = new THREE.Shape(); s.moveTo(0, 0); s.lineTo(0.0008, -0.0011); s.lineTo(0.00052, -0.0011); s.lineTo(0, -0.00039); s.lineTo(-0.00052, -0.0011); s.lineTo(-0.0008, -0.0011); const tip = flat(new THREE.ShapeGeometry(s), 0xff2a1c);
-  root.add(hole, edge, ink, tip, dim); return { root, aim: k => { const on = k > 0.5; for (const m of root.children) m.visible = on; dim.material.opacity = 1 - span(k, 0.5, 0.92); } };
+  root.add(hole, edge, dim); return { root, aim: k => { const on = k > 0.5; for (const m of root.children) m.visible = on; dim.material.opacity = 1 - span(k, 0.5, 0.92); } };
 }
 
 // ---------- the arms ----------
@@ -123,12 +198,22 @@ export function poseVM(s) {
   const sp = s.speed, a = smooth(clamp(vm.ads, 0, 1)), hip = 1 - a, k = s.reload, rl = k > 0 ? Math.min(span(k, 0, 0.12), 1 - span(k, 0.86, 1)) : 0, spr = vm.spr * (1 - rl), kick = vm.kick * (1 - 0.6 * a);
   const breath = Math.sin(s.now * 1.6) * 0.0016 * (1 - (G.relief ? 1 : 0.8) * a), sw = vm.switchT * 0.8;
   // the gun
-  const H = HIP[s.id], p = vm.root.position.set(H[0], H[1], H[2]).lerp(V(-G.sight.x, -G.sight.y, -(G.relief ?? RELIEF[s.id]) - G.sight.z), a); u.sight?.aim?.(a);
+  const H = HIP[s.id], p = vm.root.position.set(H[0], H[1], H[2]).lerp(V(-G.sight.x, -G.sight.y, -(G.relief ?? RELIEF[s.id]) - G.sight.z), a);
+  const aligned = a * (1 - span(sw, 0, 0.04)) * (1 - rl);
+  u.sight?.aim?.(aligned, s.height || 540);
   p.x += (vm.swayX * 0.8 + Math.sin(vm.bob) * 0.0085 * sp) * hip - spr * 0.05; p.y += (vm.swayY * 0.8 - Math.abs(Math.cos(vm.bob)) * 0.0085 * sp) * hip - sw - spr * 0.03 + breath; p.z += kick * 0.045;
   const slash = knife ? Math.sin(Math.PI * Math.sqrt(1 - clamp(vm.kick, 0, 1))) * (vm.kick > 0 ? 1 : 0) : 0;
   const r = knife ? quat(0.75 - slash * 0.95 - spr * 0.3, 0.42 + slash * 0.75, 0.12 + slash * 0.5) : quat(kick * 0.11 + sw * 1.2 + breath * 2 - vm.swayY * 0.6 * hip, -vm.swayX * 0.9 * hip + 0.02 * hip, -vm.swayX * 0.8 * hip);
   if (knife) p.add(V(-slash * 0.15, slash * 0.05, -slash * 0.08));
   else { r.multiply(quat(-0.24 * spr, 0.72 * spr, 0.32 * spr)); if (rl) { r.multiply(quat(...RELOAD_TILT[s.id].map(v => v * rl))); p.add((s.id === RPG ? V(0.02, -0.01, 0.2) : V(-0.035, 0.035, -0.02)).multiplyScalar(rl)); } }
+  // Recoil already turns the aim ray in game.js. Rotate the weapon
+  // around the sight so the animation doesn't apply a second aim offset.
+  if (!knife && aligned > 0.78) {
+    sightPivot.copy(G.sight).applyQuaternion(r).add(p);
+    const center = span(aligned, 0.78, 1);
+    p.x -= sightPivot.x * center;
+    p.y -= sightPivot.y * center;
+  }
   vm.root.quaternion.copy(r); vm.root.updateMatrix();
 
   // the hands and the moving parts

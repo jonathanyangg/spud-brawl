@@ -2089,7 +2089,7 @@ export function tick(t, draw = true) {
   const healing = state !== 'menu' && player.alive && !player.drop && !!player.useT;
   const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !(zoomed && curW().scope && camera.fov < 40)); // a 3x scope on another gun stays in view: only the sniper has the full-screen one
   if (showVM && healing) poseHeal(player.useT, now, dt);
-  else if (showVM) poseVM({ dt, now, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
+  else if (showVM) poseVM({ dt, now, height: viewHeight, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
   if (state !== 'menu' && state !== 'lobby') { updateHUD(dt, viewHeight); updateCodHud(); }
   updateSnow(dt);

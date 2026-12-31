@@ -22,7 +22,20 @@
     <div id="stormFx"></div>
     <div id="stormWarning" hidden></div>
     <div id="mapGuide"></div>
-    <div id="scope" hidden></div>
+    <div id="scope" hidden aria-hidden="true">
+      <svg viewBox="-300 -300 600 600">
+        <defs>
+          <path id="scopeHair" d="M-124 0H-7 M7 0H124 M0 -198V-7 M0 7V124"/>
+          <path id="scopeTicks" d="M-80 -5v10 M-64 -3v6 M-48 -5v10 M-32 -3v6 M-16 -5v10
+            M16 -5v10 M32 -3v6 M48 -5v10 M64 -3v6 M80 -5v10
+            M-9 16h18 M-5 32h10 M-8 48h16 M-5 64h10 M-7 80h14"/>
+        </defs>
+        <g stroke="#e8f1f6" stroke-opacity=".4" class="rim"><use href="#scopeHair"/><use href="#scopeTicks"/></g>
+        <path fill="#05070a" d="M-198 -3h82l18 3-18 3h-82z M198 -3h-82l-18 3 18 3h82z M-3 198v-82l3-18 3 18v82z"/>
+        <g stroke="#05070a"><use href="#scopeHair"/><use href="#scopeTicks" opacity=".85"/></g>
+        <circle r="1.6" fill="#ff4229" stroke="#240702"/>
+      </svg>
+    </div>
     <div id="dmgdir"><span></span></div>
     <canvas id="compass" aria-hidden="true"></canvas>
     <div id="domHud" hidden aria-label="Flags"></div>
