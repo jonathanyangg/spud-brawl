@@ -238,7 +238,12 @@ export function initInput() {
   });
   document.addEventListener('pointerlockchange', () => {
     locked = document.pointerLockElement === canvas; if (locked) lockedAt = performance.now();
-    if (locked) { plWorks = true; if (state === 'paused') setState('playing'); if (invOpen) freeMouse(); } // caught late: the inventory needs the mouse
+    if (locked) {
+      plWorks = true;
+      if (state === 'paused') setState('playing');
+      // The browser may finish a request after the match has ended.
+      if (state !== 'playing' || invOpen) freeMouse();
+    }
     else if (freeing) { freeing = false; if (!invOpen) takeMouse(); }
     else if (state === 'playing' && !invOpen && player.alive) { setState('paused'); } // dead: the mouse is free for the death screen buttons
   });

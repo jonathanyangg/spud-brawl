@@ -1,6 +1,6 @@
 // node tools/masterycheck.mjs
 import assert from 'node:assert/strict';
-import { playGoal, masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
+import { matchProgress, playGoal, masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
 import { award, newProgress } from '../public/progress.js';
 
 const p = newProgress();
@@ -86,4 +86,28 @@ assert.equal(playGoal(menu, 'ffa'), null);
 assert.equal(playGoal(menu, 'gungame').target.wi, 3);
 menu.wk.fill(250); menu.wh.fill(50);
 assert.equal(playGoal(menu, 'gungame'), null);
+const fresh = newProgress(), zero = fresh.wk.slice();
+assert.equal(matchProgress(fresh, 'snipe', zero, zero).summary, 'No Sniper kills this match');
+assert.equal(matchProgress(fresh, 'moon', zero, zero).target.wi, 5);
+assert.equal(matchProgress(fresh, 'gungame', zero, zero).target.wi, 3);
+assert.equal(matchProgress(fresh, 'aim', tied, zero), null);
+assert.equal(matchProgress(fresh, 'br', zero, zero), null);
+assert.equal(matchProgress(menu, 'ffa', zero, zero), null);
+assert.equal(matchProgress(menu, 'ffa', tied, zero).rows.length, 0);
+fresh.wk[0] = 155; fresh.wh[0] = 24;
+const capped = matchProgress(fresh, 'ffa', [2,0,0,0,0,0], [1,0,0,0,0,0]);
+assert.deepEqual(capped.rows, [
+  { count: 150, total: 150, previous: 150, text: 'Kills complete' },
+  { count: 24, total: 25, previous: 23, text: '1 headshot left' }
+]);
+fresh.wk[0] = 250; fresh.wh[0] = 50;
+const shared = matchProgress(fresh, 'ffa', [1,0,0,0,0,0], zero, [{ key: 'c0gold' }]);
+assert.deepEqual(shared.rows, [{ count: 1, total: 3, previous: 0, text: '2 Gold weapons left' }]);
+fresh.wk[1] = 250; fresh.wh[1] = 50;
+fresh.wk[2] = 250; fresh.wh[2] = 50;
+fresh.xp = 80000;
+const next = matchProgress(fresh, 'ffa', [2,0,0,0,0,0], zero);
+assert.equal(next.target.wi, 3);
+assert.equal(next.rows[0].previous, 0);
+assert.doesNotMatch(next.summary, /2 kills/);
 console.log('Weapon mastery checks passed');

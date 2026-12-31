@@ -251,14 +251,18 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{f
 #overDetails:focus-visible{outline:1px solid var(--ah);outline-offset:2px}
 #overTbl{margin-top:1.2rem}
 #over .actions{flex:none}
-#mastery{display:grid;grid-template-columns:auto 1fr minmax(11rem,36%);align-items:center;gap:1.2rem;background:linear-gradient(105deg,#20394b,#14222e);border-left:2px solid var(--bl);padding:.9rem 1.3rem;font-size:max(12px,1.35rem)}
+#mastery{display:grid;grid-template-columns:auto 1fr minmax(17rem,40%);align-items:center;gap:1.2rem;background:linear-gradient(105deg,#20394b,#14222e);border-left:2px solid var(--bl);padding:.9rem 1.3rem;font-size:max(12px,1.35rem)}
 #mastery .chip{width:5.2rem;height:5.2rem}
 #mastery small{color:var(--ah);text-transform:uppercase;letter-spacing:.13em;font-size:max(10px,1.1rem);font-weight:600}
 #mastery b{display:block;color:var(--w);font-weight:600}
 #mastery>div:first-of-type>b{font-size:max(15px,1.7rem)}
+#mastery>div:first-of-type>span{display:block;text-wrap:balance}
 #mastery .targets{font-variant-numeric:tabular-nums}
-#mastery .targets>div{display:flex;justify-content:space-between}
-#mastery .bar i{background:var(--bl)}
+#mastery .targets>div{display:flex}
+#mastery .targets>div:not(.bar){justify-content:space-between;gap:6px}
+#mastery .targets b{white-space:nowrap}
+#mastery .bar i{background:#4c91be}
+#mastery .bar .earned{background:#b4eaff}
 #mastery .bar+div{margin-top:.5rem}
 @media (max-height:420px) and (min-width:481px){
   #mastery{padding:3px 9px;line-height:1.2}

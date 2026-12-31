@@ -64,15 +64,16 @@ function followUp(p, goldOnly) {
 
 // The report follows the weapon used. Finishing that weapon can leave
 // unfinished tracks elsewhere, even after the account-wide Nebula unlock.
-export function masteryReport(p, kills, earned) {
+export function masteryReport(p, kills, earned, heads) {
   const focus = masteryGoal(p, kills, earned);
-  return weaponReport(p, focus, kills[focus.wi]);
+  return weaponReport(p, focus, kills[focus.wi], heads?.[focus.wi]);
 }
 
-export function weaponReport(p, focus, n = 0) {
+export function weaponReport(p, focus, n = 0, heads = 0) {
   const { wi, camo, goals } = focus;
   const weapon = WEAPONS[wi].name;
-  const match = n ? `${weapon} · ${n} ${n === 1 ? 'kill' : 'kills'} this match` : weapon;
+  const extra = heads ? ` · ${heads} headshot${heads === 1 ? '' : 's'}` : '';
+  const match = n ? `${weapon} · ${n} ${n === 1 ? 'kill' : 'kills'} this match${extra}` : weapon;
   if (!goals.length) {
     const next = followUp(p, false);
     const complete = WEAPONS.every(w => camoUnlocked(p, w.id, 'gold'));
@@ -87,6 +88,27 @@ export function weaponReport(p, focus, n = 0) {
     heading: 'Next camo', title: LOOKS[camo].name, target: focus,
     summary: next ? `Try ${WEAPONS[next.wi].name} for Gold` : camo === 'nebula' ? 'Earn Gold on three weapons' : match
   };
+}
+
+// Keep the match contribution separate from the lifetime counters. A bar
+// may already be full while the other requirement is still outstanding.
+export function matchProgress(p, mode, kills, heads, earned = []) {
+  if (mode === 'aim') return null;
+  const scored = kills.some(n => n > 0);
+  const report = scored ? masteryReport(p, kills, earned, heads) : playGoal(p, mode);
+  if (!report) return null;
+  const { target: { wi, goals } } = report;
+  const summary = scored ? report.summary : `No ${WEAPONS[wi].name} kills this match`;
+  const rows = goals.map(([label, count, total]) => {
+    const gold = label === 'Gold weapons';
+    const before = gold ? count - earned.filter(e => /^c\d+gold$/.test(e.key)).length
+      : label === 'Kills' ? p.wk[wi] - kills[wi] : p.wh[wi] - heads[wi];
+    const left = total - count;
+    const unit = gold ? 'Gold weapon' : label.toLowerCase().slice(0, -1);
+    return { count, total, previous: Math.max(0, Math.min(count, before)),
+      text: left ? `${left} ${unit}${left === 1 ? '' : 's'} left` : `${label} complete` };
+  });
+  return { ...report, summary, rows };
 }
 
 // The save tracks one news key per weapon. The combat banner announces

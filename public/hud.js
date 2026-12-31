@@ -10,7 +10,7 @@ import { XHAIR, profileChanged } from './front.js';
 import { touchUI } from './touch.js';
 import { sfx } from './audio.js';
 import * as P from './progress.js';
-import { masteryReport, rewardLabels } from './mastery.js';
+import { matchProgress, rewardLabels } from './mastery.js';
 import { lookSwatch } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
@@ -151,12 +151,12 @@ export function updateHUD(dt, viewportHeight) {
 
 // ---------- XP and unlocks ----------
 export const run = { xp: 0, unlocks: [], startLv: 1 }; // this match, for the Match over screen
-const matchKills = WEAPONS.map(() => 0);
-export function resetRun() { matchKills.fill(0); clearPings(); run.xp = 0; run.unlocks = []; run.startLv = P.level(prog); }
+const matchKills = WEAPONS.map(() => 0), matchHeads = WEAPONS.map(() => 0);
+export function resetRun() { matchKills.fill(0); matchHeads.fill(0); clearPings(); run.xp = 0; run.unlocks = []; run.startLv = P.level(prog); }
 export function gainXP(xp, opts) {
   const r = P.award(prog, xp, opts);
   const wi = opts?.kill?.w;
-  if (WEAPONS[wi]) matchKills[wi]++;
+  if (WEAPONS[wi]) { matchKills[wi]++; if (opts.kill.head) matchHeads[wi]++; }
   run.xp += xp; run.unlocks.push(...r.earned);
   saveProgress(); updateProfile();
   return r;
@@ -224,14 +224,16 @@ export function showRewards() {
 // Keep the current reward visible alongside XP and newly unlocked items.
 function showMastery() {
   $('mastery')?.remove();
-  if (game === 'aim') return; // range hits do not count toward camos
-  const { heading, title, summary, target } = masteryReport(prog, matchKills, run.unlocks);
+  const report = matchProgress(prog, game, matchKills, matchHeads, run.unlocks);
+  if (!report) return;
+  const { heading, title, summary, target, rows } = report;
   const card = document.createElement('div');
   card.id = 'mastery';
   card.innerHTML = `<i class="chip" aria-hidden="true"></i>
     <div><small>${heading}</small><b>${title}</b><span>${summary}</span></div>
-    <div class="targets">${target.goals.map(([label, count, total]) =>
-      `<div><span>${label}</span><b>${count} / ${total}</b></div><div class="bar"><i style="width:${100 * count / total}%"></i></div>`
+    <div class="targets">${rows.map(({ text, count, total, previous }) =>
+      `<div><span>${text}</span><b>${count} / ${total}</b></div>
+       <div class="bar" aria-hidden="true"><i style="width:${100 * previous / total}%"></i><i class="earned" style="width:${100 * (count - previous) / total}%"></i></div>`
     ).join('')}</div>`;
   card.firstElementChild.style.backgroundImage = `url(${lookSwatch(target.camo)})`;
   $('overXp').append(card);
