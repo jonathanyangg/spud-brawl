@@ -361,3 +361,29 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
   #me{gap:5px}
   #me i,#me u{width:68px;white-space:nowrap}
 }
+
+/* Keep code entry in place while the public room list refreshes. */
+.find .inp{order:-1;flex:none}
+.find .inp input{min-width:0}
+#overTitle,#overTbl td:nth-child(2){overflow-wrap:anywhere}
+@media(max-aspect-ratio:1/1){
+  .fly.find{top:22%;max-height:68%;background:#101b24fa;padding:10px}
+  .find .inp :is(input,button){min-height:40px}
+  #front[data-s=lobby] #ui{display:grid;grid-template-rows:auto minmax(0,1fr);gap:8px;padding:114px var(--x) 112px}
+  .lh{position:static;grid-row:1;text-align:left;background:#101b24e8;padding:5px 10px}
+  .lh h2{font-size:16px;letter-spacing:0}
+  .lh p{font-size:12px;line-height:1.25;margin:0}
+  #front[data-s=lobby] .col:not(.fly){position:static;grid-row:2;max-height:none;width:auto}
+  #front[data-s=lobby] .hint{position:static}
+  #me i{max-width:23vw}
+  .seats{inset:auto var(--x) 48px;display:flex;gap:6px;overflow-x:auto;pointer-events:auto!important}
+  .seat,.seat.back{position:relative;top:auto!important;left:auto!important;transform:none;min-width:0;flex:0 0 calc(50% - 3px);padding:6px}
+  .seat.back u{display:block}
+  .lpop{position:fixed;top:50%!important;left:50%!important;transform:translate(-50%,-50%);margin:0}
+}
+#roomError{order:-2;flex:none;padding:6px 10px;border-left:3px solid #edb555;background:#27251f;color:#ffe1a4;font-size:max(13px,1.4rem)}
+@media(max-width:480px){
+  #overTitle{font-size:20px;letter-spacing:.02em}
+  #over .actions{gap:5px}
+  #over .actions .btn{flex:auto;min-height:42px;padding-inline:5px;letter-spacing:0}
+}

@@ -19,6 +19,10 @@ async function main() {
     browser = await chromium.launch();
     const errors = [], clients = [];
     const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 }).catch(e => { throw Error(fn.toString() + " " + e.message); });
+    if (process.argv.includes('--invite')) {
+      await require('./invitecheck.cjs')(browser, port, wait);
+      return;
+    }
     async function connect(peer) {
       const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));

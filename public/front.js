@@ -17,7 +17,7 @@ import { loadoutChanged } from './hud.js';
 import { cleanRoom, net, netSend } from './netsync.js';
 import { $, clamp } from './util.js';
 import { currentMap, mapFor, MAPS } from './world.js';
-import { copyInvite, freshCode, GAME_HELP, joinCode, lobbyGroups, lobbyStatus, renderLobbyUI, roomInfo, roomList } from './menu.js';
+import { copyInvite, freshCode, GAME_HELP, joinCode, readRoom, lobbyGroups, lobbyStatus, renderLobbyUI, roomInfo, roomList } from './menu.js';
 import { actionFor, applyQuality, binds, cfg, game, maxTeams, player, prog, saveProgress, saveSettings, settings, squadsOn, startGame, state, teamsOn, toMenu } from './game.js';
 
 const root = $('front'), ui = $('ui'), qs = (q, r = ui) => r.querySelector(q), qa = (q, r = ui) => [...r.querySelectorAll(q)];
@@ -135,37 +135,49 @@ V.play = {
       : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + nextCamo(S.g) + rows(S) + opp + name;
     return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col"><div class="guestSave" hidden></div>${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], equal() || `Carrying ${prog.loadout.map(g => WEAPONS[g].name).join(', ')}`);
   },
-  find: () => `<div class="col fly find"><div id="roomList" aria-live="polite"></div><div class="inp"><label for="joinIn">Join with a code</label><input type="text" id="joinIn" maxlength="20" autocomplete="off" spellcheck="false" placeholder="spud-"><button type="button" class="btn" data-f="join" id="joinBtn">Join</button></div><p>Private rooms aren't listed: use their code or an invite link. In public rooms each player's game reports its own hits, so a modded one can cheat.</p></div>`,
+  find: () => `<div class="col fly find"><div id="roomError" role="alert" hidden></div><div id="roomList" aria-live="polite"></div><div class="inp"><label for="joinIn">Room code or invite link</label><input type="text" id="joinIn" maxlength="2048" autocapitalize="none" enterkeyhint="go" autocomplete="off" spellcheck="false" placeholder="spud-"><button type="button" class="btn" data-f="join" id="joinBtn">Join</button></div><p>Private rooms aren't listed: use their code or an invite link. In public rooms each player's game reports its own hits, so a modded one can cheat.</p></div>`,
   get first() { return settings.mode === 'online' ? 'find' : 'go'; },
   drawn() { showGuestSave(); if (sub === 'find') drawRooms(); },
   focus: peek,
   turn(id, d) { if (id === 'net') { settings.mode = settings.mode === 'online' ? 'bots' : 'online'; fix(); saveSettings(); } else if (!turnSetup(id, d)) return false; draw(id); return true; },
   enter(id) {
-    if (id === 'go') return startGame(); if (id === 'find') return open('find', 'r_0'); if (id === 'new') { code = freshCode(); return go('create'); }
+    if (id === 'go') return startGame(); if (id === 'find') return open('find', 'join'); if (id === 'new') { code = freshCode(); return go('create'); }
     if (id === 'name') { go('me'); $('nameIn').focus(); $('nameIn').select(); return; } if (id === 'card') return enterSetup('map');
-    if (id === 'join') return joinCode($('joinIn').value); if (id.startsWith('r_')) { const r = roomList.list?.[+id.slice(2)]; if (r && !r.busy && r.players < r.max) joinCode(r.code); return; }
+    if (id === 'join') return joinCode(readRoom($('joinIn'), true)); if (id.startsWith('r_')) { const r = roomList.list?.find(room => room.code === id.slice(2)); if (r && !r.busy && r.players < r.max) joinCode(r.code); return; }
     if (!enterSetup(id)) this.turn(id, 1);
   },
   key(k) { if (settings.mode === 'online' || sub) return; if (k === 'p') startGame(); if (k === 'm' && settings.game !== EVENT.game) enterSetup('map'); },
 };
 // the open rooms, refreshed while the list is up (menu.js fetches them)
+// The gameplay HUD (including its toast) is hidden after a rejected join.
+export function showRoomError(message, retry) {
+  go('play', 'find');
+  open('find', 'join');
+  $('roomError').textContent = message;
+  $('roomError').hidden = false;
+  if (retry) $('joinIn').value = settings.room;
+}
 export const wantRooms = () => up && scr === 'play' && sub === 'find';
 export function drawRooms() {
   const box = $('roomList'), L = roomList.list; if (!box) return;
   box.innerHTML = L === undefined ? '<p>Looking for games…</p>' : !L ? "<p>Couldn't reach the server. Trying again…</p>" : !L.length ? '<p>No public games right now. Create a room and your friends will find it here.</p>'
-    : L.map((r, i) => { const full = r.players >= r.max; return row('r_' + i, esc(cleanRoom(r.code)), val(r.busy ? 'In progress' : full ? 'Full' : `${r.players}/${r.max}`), esc(roomInfo(r)), 'room' + (r.busy || full ? ' off' : '')); }).join('');
-  if (foc?.startsWith('r_') || !foc) focus(foc || 'r_0', false);
+    : L.map(r => { const full = r.players >= r.max; return row('r_' + cleanRoom(r.code), esc(cleanRoom(r.code)), val(r.busy ? 'In progress' : full ? 'Full' : `${r.players}/${r.max}`), esc(roomInfo(r)), 'room' + (r.busy || full ? ' off' : '')); }).join('');
+  if (foc?.startsWith('r_') && !focus(foc, false)) focus('join', false);
 }
 V.create = {
   html() {
     const S = setup();
     return head('Create a room', tabs(), 'play') + `<div class="col">${row('make', 'Create room', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', '', 'id="makeBtn"')}${nextCamo(S.g)}${rows(S)}
-      <div class="row inp"><label class="l" for="roomIn"><span class="n">Room code</span><input type="text" id="roomIn" maxlength="20" autocomplete="off" spellcheck="false" value="${esc(code)}"></label></div>${row('inv', 'Copy invite link', copied ? val('Copied') : '', 'Opening it brings your friend straight to this room.')}</div>${flys()}${card(S)}` + foot([BACK, ['Enter', 'Select', 'Enter'], [ARROWS, 'Change']], 'You lead the room you create');
+      <div class="row inp"><label class="l" for="roomIn"><span class="n">Room code</span><input type="text" id="roomIn" autocapitalize="none" enterkeyhint="go" autocomplete="off" spellcheck="false" value="${esc(code)}"></label></div>${row('inv', 'Copy invite link', copied ? val('Copied') : '', 'Opening it brings your friend straight to this room.')}</div>${flys()}${card(S)}` + foot([BACK, ['Enter', 'Select', 'Enter'], [ARROWS, 'Change']], 'You lead the room you create');
   },
   first: 'make', focus: peek,
   turn(id, d) { if (sub || !turnSetup(id, d)) return false; draw(id); return true; },
   enter(id) {
-    if (id === 'make') { settings.room = cleanRoom($('roomIn')?.value || code); saveSettings(); return startGame(); } if (id === 'inv') return invite(cleanRoom($('roomIn').value));
+    if (id === 'make' || id === 'inv') {
+      const room = readRoom($('roomIn')); if (!room) return;
+      if (id === 'inv') return invite(room);
+      settings.room = room; saveSettings(); return startGame();
+    }
     if (id === 'card') return enterSetup('map'); enterSetup(id);
   },
 };
@@ -192,7 +204,7 @@ V.lobby = {
   enter(id) {
     if (id === 'rdy') { net.ready = !net.ready; netSend(true); renderLobbyUI(); return focus('rdy'); } if (id === 'leave') return toMenu(); if (id === 'inv') return invite(settings.room);
     if (id.startsWith('seat_')) { const p = id.slice(5); if (p === 'me' || !isHost()) return; pick = p; return open('pl', 'a_lead'); }
-    if (id.startsWith('a_')) { const p = pick; sub = pick = null; if (id === 'a_lead') net.room?.control({ t: 'lead', k: p }); if (id === 'a_kick') net.room?.control({ t: 'kick', k: p }); return draw('seat_' + p); }
+    if (id.startsWith('a_')) { if (!isHost() || !net.remotes.has(pick)) return; const p = pick; sub = pick = null; if (id === 'a_lead') net.room?.control({ t: 'lead', k: p }); if (id === 'a_kick') net.room?.control({ t: 'kick', k: p }); return draw('seat_' + p); }
     if (isHost() && !lobbyStatus().still) enterSetup(id);
   },
 };
@@ -201,12 +213,12 @@ export function lobbyChanged(groups) {
   if (!up || state !== 'lobby') return;
   const next = groups.flatMap(g => g.list.map(e => ({ e, t: g.t })));
   const k = JSON.stringify([net.host === net.myPeer, net.host, net.ready, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.ready, e.lv, t])]);
-  if (k !== lobKey) { lobKey = k; line = next; lineUp(); if (sub === 'pl' && !net.remotes.has(pick)) sub = pick = null; if (scr === 'lobby') draw(foc); } else if (scr === 'lobby') V.lobby.msg();
+  if (k !== lobKey) { lobKey = k; line = next; lineUp(); if (sub === 'pl' && (!isHost() || !net.remotes.has(pick))) sub = pick = null; if (scr === 'lobby') draw(foc); } else if (scr === 'lobby') V.lobby.msg();
 }
 // where everyone stands: one row of up to six, the rest behind them in the gaps
 let lobShot = null;
 function lineUp() {
-  const n = line.length, front = n > 6 ? Math.ceil(n / 2) : n, W = innerWidth, H = innerHeight, left = (qs('.col')?.getBoundingClientRect().right || W * 0.28) + 24, frac = (W - left - 24) / W, gap = 1.12;
+  const n = line.length, front = n > 6 ? Math.ceil(n / 2) : n, W = innerWidth, H = innerHeight, left = W <= H ? 0 : (qs('.col')?.getBoundingClientRect().right || W * 0.28) + 24, frac = (W - left - 24) / W, gap = 1.12;
   line.forEach((p, i) => { p.back = i >= front; const m = p.back ? n - front : front, j = p.back ? i - front : i; p.x = (j - (m - 1) / 2) * gap + (p.back && m === front ? gap / 2 : 0); p.z = p.back ? -1.7 : -Math.abs(j - (m - 1) / 2) * 0.1; });
   const fov = 25, wide = 2 * Math.tan(fov * Math.PI / 360) * (W / H) * frac, d = clamp((Math.max(front, 1) * gap + (n > front ? 0.6 : 0.35)) / wide, 4.7, 16);
   lobShot = { fov, pos: [0, 1.25, d], at: [0, n > front ? 1.05 : 0.98, 0], ox: (left + (W - left) / 2 - W / 2) / H, oy: 0.015 };
@@ -492,7 +504,7 @@ const covered = () => ['spinOv', 'coinOv', 'lbOv'].some(id => !$(id).hidden);
 function onKey(e) {
   if (!up || covered() || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key, l = k.toLowerCase(), typing = e.target.tagName === 'INPUT';
   if (typing) {
-    if (k === 'Enter') { e.preventDefault(); if (e.target.id === 'joinIn') joinCode(e.target.value); else if (e.target.id === 'roomIn') V.create.enter('make'); else if (e.target.id === 'nameIn') { e.target.blur(); back(); } }
+    if (k === 'Enter') { e.preventDefault(); if (e.target.id === 'joinIn') joinCode(readRoom(e.target, true)); else if (e.target.id === 'roomIn') V.create.enter('make'); else if (e.target.id === 'nameIn') { e.target.blur(); back(); } }
     if (k === 'Escape') { e.preventDefault(); e.target.blur(); back(); } return;
   }
   if (k.startsWith('Arrow')) { e.preventDefault(); if ((k === 'ArrowLeft' || k === 'ArrowRight') && (!sub || sub === 'thr') && foc && V[scr].turn?.(foc, k === 'ArrowLeft' ? -1 : 1)) return; return move(k); }
@@ -535,7 +547,7 @@ export function drawFront(renderer, dt) {
 // ---------- showing and hiding ----------
 export function frontState(s) { // from setState: the menu and lobby are this, a match isn't
   const on = s === 'menu' || s === 'lobby'; over = false; lobKey = ''; sub = pick = null; rebinding = null;
-  if (on) { show(true); if (s === 'lobby') line = lobbyGroups().flatMap(g => g.list.map(e => ({ e, t: g.t }))); lobShot = null; go(s === 'lobby' ? 'lobby' : ['lobby', 'create', 'smith'].includes(scr) || !root.dataset.s ? 'play' : scr); } else show(false);
+  if (on) { show(true); if (s === 'lobby') line = lobbyGroups().flatMap(g => g.list.map(e => ({ e, t: g.t }))); lobShot = null; if (s === 'lobby') go('lobby', 'rdy'); else go(['lobby', 'create', 'smith'].includes(scr) || !root.dataset.s ? 'play' : scr); } else show(false);
 }
 export function openFront(s, c) { over = true; if (c) cat = c; show(true); go(s); }
 export function closeFront() { show(false); over = false; $('resumeBtn').focus(); }
@@ -545,6 +557,11 @@ export function profileChanged() { if (up && !sub && !rebinding && document.acti
 export function initFront() {
   for (const s of Object.values(SETS)) for (const [id, , , def, ch] of s[1]) { if (typeof ch[0] === 'number') settings[id] = Number.isFinite(+settings[id]) ? clamp(+settings[id], ch[0], ch[1]) : def; else if (!ch.some(q => q[0] === settings[id])) settings[id] = def; }
   setVolume(settings.vol); setMusicOn(settings.music); fix();
+  ui.addEventListener('input', e => {
+    if (e.target.id === 'joinIn') $('roomError').hidden = true;
+    if (e.target.id === 'roomIn') code = e.target.value;
+    if (['roomIn', 'joinIn'].includes(e.target.id)) e.target.setCustomValidity('');
+  });
   $('nameIn').value = settings.name; $('nameIn').addEventListener('input', () => { settings.name = $('nameIn').value.trim() || 'Soldier'; saveSettings(); const n = qs('#me i'); if (n) n.textContent = settings.name; });
   // changing a control: the next key or mouse button is the answer, whatever it is
   document.addEventListener('keydown', e => { if (!rebinding) return; e.preventDefault(); e.stopImmediatePropagation(); finishRebind(e.code); }, true);

@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { AMMO_OF, DIFF, GAMES, HATS, TEAM_COLORS, WEAPONS, WNAMES } from './config.js';
 import { LIMIT, MAPS, currentMap, mapFor } from './world.js';
 import { sfx, sfxReload, sfxShot } from './audio.js';
+import { showRoomError } from './front.js';
 import { joinRoom } from './net.js';
 import * as P from './progress.js';
 import { applyLook } from './skins.js';
@@ -133,9 +134,13 @@ export function startOnline(code) {
     onStatus: s => {
       if (net.status === 'ready' && s !== 'ready') cancelInvDrag();
       net.status = s; updateNetStatus();
-      if (s === 'busy') { toMenu(); toast('That room has a match in progress. Try again when it ends.'); }
-      if (s === 'kicked') { toMenu(); toast('The room\'s leader removed you from the room.'); }
-      if (s === 'taken') { toMenu(); toast('Someone in that room is already using your player id. Reload and try again.'); }
+      const message = {
+        busy: 'Match in progress. Try again when it ends.',
+        full: 'Room or server full. Try another room or wait a moment.',
+        kicked: 'The leader removed you. Choose another room.',
+        taken: 'Player ID in use. Reload or choose another room.'
+      }[s];
+      if (message) { toMenu(); showRoomError(message, s === 'busy' || s === 'full'); }
     },
   });
   netSend(true);

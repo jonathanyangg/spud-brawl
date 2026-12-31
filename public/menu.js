@@ -28,12 +28,14 @@ export const GAME_HELP = {
 
 // ---------- the open rooms ----------
 // list: undefined while the first answer is on its way, null when the server can't be reached. now(): ask again
-export const roomList = { list: undefined, timer: 0, async now() {
+export const roomList = { list: undefined, timer: 0, request: 0, async now() {
+  const request = ++roomList.request;
   clearTimeout(roomList.timer); if (!wantRooms()) return;
   let list = null;
   try { const r = await fetch('/rooms', { cache: 'no-store' }); if (r.ok) list = await r.json(); } catch (e) {}
+  if (request !== roomList.request || !wantRooms()) return;
   roomList.list = Array.isArray(list) ? list.sort((a, b) => b.players - a.players) : null;
-  if (!wantRooms()) return; drawRooms();
+  drawRooms();
   clearTimeout(roomList.timer); roomList.timer = setTimeout(roomList.now, 4000);
 } };
 export function roomInfo(r) {
@@ -41,7 +43,8 @@ export function roomInfo(r) {
   return `${GAMES[r.game] || r.game}${r.game === 'tdm' || r.game === 'dom' ? ` ${r.ts}v${r.ts}` : ''}${sq ? ` ${SQUAD_NAMES[r.sq] || ''}` : ''} \u00b7 ${MAPS[r.map] || r.map}${sq ? ` \u00b7 ${clamp(r.teams | 0 || maxTeams(r.sq), 2, maxTeams(r.sq))} squads` : r.bots && r.game !== 'tdm' ? ` \u00b7 ${r.bots} bots` : ''}`;
 }
 export function joinCode(code) {
-  code = cleanRoom(code); if (!code) return;
+  if (state !== 'menu' || !validCode(code)) return;
+  settings.mode = 'online';
   settings.room = code; saveSettings(); startGame();
 }
 // a new room gets a fresh code, so two people creating rooms don't land in the same one by accident
@@ -109,7 +112,7 @@ export function updateReadyOut() {
   readyAt = performance.now() + 250;
   const { n, still, waiting, go, left } = readyTick();
   if (!outOfMatch()) return; // the match just started
-  const msg = !net.ready ? (n === 1 ? 'Ready up to play again, or go back to the lobby.' : `Ready up to play again with this group, or go back to the lobby. It starts once all ${n} of you are ready.`)
+  const msg = !net.ready ? (n === 1 ? 'Ready up to play again, or go back to the lobby.' : `Rematch starts when all ${n} players are ready.`)
     : go ? `Everyone's ready. Starting in ${left}…`
     : `Ready. Waiting for ${waiting} more player${waiting > 1 ? 's' : ''}${still ? ` (${still} still in the match)` : ''}.`;
   for (const id of ['deathReady', 'specReadyMsg', 'overReady']) setText(id, msg);
@@ -119,19 +122,31 @@ export function readyOutFrame() { if (outOfMatch() && performance.now() > readyA
 
 // ---------- invite links ----------
 // A link ending in #room=<code> opens the game in online mode with that room filled in.
-function roomFromLink() {
-  const m = /(?:^|[#&?])room=([^&#]*)/.exec(location.hash + '&' + location.search);
-  if (!m) return null;
-  let v = m[1]; try { v = decodeURIComponent(v); } catch (e) {}
-  return cleanRoom(v.replace(/\+/g, ' '));
+// cleanRoom supplies a default for internal callers. Never guess a room from user input.
+function validCode(value) { return typeof value === 'string' && /^[a-z0-9_-]{1,20}$/.test(value); }
+function roomFromLink(link) {
+  let url;
+  try { url = new URL(link); } catch { return null; }
+  if (!['http:', 'https:'].includes(url.protocol)) return null;
+  const room = new URLSearchParams(url.hash.slice(1)).get('room') ?? url.searchParams.get('room');
+  return validCode(room?.toLowerCase() || '') ? room.toLowerCase() : null;
 }
-export function inviteLink(code) { return location.origin + location.pathname + location.search + '#room=' + cleanRoom(code); }
+export function readRoom(input, allowLink = false) {
+  const raw = input.value.trim(), code = raw.toLowerCase();
+  if (validCode(code)) return code;
+  const room = allowLink && roomFromLink(raw);
+  if (room) return room;
+  input.setCustomValidity('Use 1–20 letters, numbers, underscores or dashes' + (allowLink ? ', or paste an invite link.' : '.'));
+  input.reportValidity();
+  return null;
+}
+export function inviteLink(code) { return location.origin + location.pathname + '#room=' + cleanRoom(code); }
 export async function copyInvite(code) {
   const link = inviteLink(code);
   try { await navigator.clipboard.writeText(link); return true; } catch (e) { prompt('Copy this link and send it to your friends', link); return false; } // clipboard blocked: copy it by hand
 }
 export function applyInvite() {
-  const code = roomFromLink(); if (!code) return;
+  const code = roomFromLink(location.href); if (!code) return;
   settings.mode = 'online'; settings.room = code; saveSettings();
   startGame(true);
 }
