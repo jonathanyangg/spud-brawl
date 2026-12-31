@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { brGun, gunTitle, nextPart, partNames, styleName, unpackGun } from './brguns.js';
 import { ATTACH } from './attachments.js';
-import { AMMO_OF, HEALS, KNIFE, MAX_SLOTS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
+import { AMMO_OF, GAMES, HEALS, KNIFE, MAX_SLOTS, TEAM_COLORS, TEAM_NAMES, THROWABLES, WEAPONS, WNAMES, keyName } from './config.js';
 import { LIMIT, currentMap } from './world.js';
 import { drawMap } from './mapart.js';
 import { NADE_ICON, ic, sil } from './icons.js';
@@ -70,14 +70,68 @@ export function updateScoreTop() {
   score('First to', n, 'You', player.kills, lead ? lead.name : 'No rivals yet', lead ? lead.kills : '-', player.kills / n, lead ? lead.kills / n : 0);
 }
 const levelOf = e => e.isPlayer ? P.level(prog) : e.remote && !e.netbot ? e.lv : '\u2013';
-export function buildTable(tbl) {
-  tbl.innerHTML = '<tr><th>#</th><th>Player</th><th>Lv</th><th>Kills</th><th>Deaths</th></tr>';
-  sorted().forEach((e, i) => {
-    const tr = document.createElement('tr'); if (e.isPlayer) tr.className = 'me';
-    const c = (t) => { const td = document.createElement('td'); td.textContent = t; tr.appendChild(td); return td; };
-    c(i + 1); const n = c(''); const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = e.color; n.appendChild(dot); n.appendChild(document.createTextNode(e.name));
-    c(levelOf(e)); c(e.kills); c(e.deaths); tbl.appendChild(tr);
+// Use the same match totals as the HUD. Objective points and departed players
+// cannot be reconstructed by adding up the visible kills.
+function teamSummary(el, totals) {
+  el.hidden = !totals;
+  if (el.hidden) return;
+  const side = i => {
+    const b = document.createElement('b');
+    b.style.color = i ? '#ff988f' : '#8ad1ff';
+    b.textContent = TEAM_NAMES[i] + (player.team === i ? ' (you)' : '') + '  ' + totals[i];
+    return b;
+  };
+  el.replaceChildren(side(0), 'First to ' + scoreLimit(), side(1));
+}
+export function buildTable(tbl, list = sorted(), totals = teamsOn() && teamScore()) {
+  const live = tbl.id === 'boardTbl';
+  teamSummary($(live ? 'boardSummary' : 'overSummary'), totals);
+  tbl.innerHTML = '<thead><tr><th>#</th><th>Player</th><th>Lv</th><th>Kills</th><th>Deaths</th></tr></thead>';
+  const body = tbl.createTBody();
+  list.forEach((e, i) => {
+    const tr = body.insertRow(); if (e.isPlayer) tr.className = 'me';
+    const cell = t => { const td = tr.insertCell(); td.textContent = t; return td; };
+    cell(i + 1);
+    const name = cell(''), dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = (teamsOn() && TEAM_COLORS[e.team]) || e.color;
+    if (teamsOn()) {
+      dot.setAttribute('role', 'img');
+      dot.setAttribute('aria-label', TEAM_NAMES[e.team] || 'Unassigned');
+      if (e.team === 1) dot.classList.add('redTeam');
+    }
+    // Preserve numeric callsign suffixes when a narrow column clips the name.
+    const callsign = document.createElement('span'), prefix = document.createElement('span');
+    const suffix = e.name.match(/\d{1,4}$/)?.[0] || '';
+    prefix.textContent = e.name.slice(0, e.name.length - suffix.length);
+    callsign.className = 'callsign';
+    callsign.title = e.name;
+    callsign.append(dot, prefix, document.createTextNode(suffix));
+    name.append(callsign);
+    cell(levelOf(e)); cell(e.kills); cell(e.deaths);
   });
+}
+let nextBoardUpdate = 0, boardKey;
+function refreshBoard(opening) {
+  nextBoardUpdate = performance.now() + 250;
+  const list = sorted(), totals = teamsOn() && teamScore();
+  const key = JSON.stringify([game, totals, scoreLimit(),
+    list.map(e => [e.name, e.isPlayer, e.team, e.color, levelOf(e), e.kills, e.deaths])]);
+  if (!opening && key === boardKey) return;
+  boardKey = key;
+  const rows = $('boardRows'), top = rows.scrollTop;
+  buildTable($('boardTbl'), list, totals);
+  if (opening) {
+    setText('boardMode', GAMES[game] || 'Scores');
+    rows.scrollTop = 0;
+    const me = rows.querySelector('.me');
+    if (me && me.getBoundingClientRect().bottom > rows.getBoundingClientRect().bottom)
+      me.scrollIntoView({ block: 'center' });
+  } else rows.scrollTop = top;
+}
+export function showScores(down) {
+  $('board').hidden = !down || state !== 'playing';
+  if (!$('board').hidden) refreshBoard(true);
 }
 // whose health and guns the HUD shows: mine, or while I'm down, the squadmate I spectate
 function shown() {
@@ -94,6 +148,7 @@ function shown() {
   return { hp: e.hp, guns, weapon, ammo, res, heals: { bandage: Math.max(0, v[3] | 0), medkit: Math.max(0, v[4] | 0) }, frags: Math.max(0, v[5] | 0), isPlayer: true };
 }
 export function updateHUD(dt, viewportHeight) {
+  if (!$('board').hidden && performance.now() >= nextBoardUpdate) refreshBoard(false);
   const p = player, v = shown(), w = v.guns[v.weapon], hp = clamp(v.hp || 0, 0, 100), H = $('hpbox');
   setText('hpnum', String(Math.ceil(hp))); $('hpbar').style.width = hp + '%'; H.classList.toggle('hurt', hp < 100); H.classList.toggle('low', hp < 35);
   // the gun in your hands: its picture and name (battle royale: in its rarity's colour), and what's left in it

@@ -228,7 +228,7 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{f
 .readyMsg{color:#dbe6ee;font-size:max(12px,1.35rem)}
 #spec{position:absolute;left:50%;top:15rem;transform:translateX(-50%);z-index:4;background:rgba(8,14,19,.82);padding:1.2rem 2rem;text-align:center;display:flex;flex-direction:column;gap:.5rem;align-items:center;max-width:calc(100% - 32px)}#spec small{font-size:max(12px,1.2rem);color:#c6d3dc}#spec b{font-weight:500;font-size:max(15px,1.8rem)}#specHp{color:var(--g);margin-left:.6rem}#specBtns .btn{min-height:max(28px,3.2rem)}
 #pause:not([hidden])~#spec,.inMenu #spec,#over:not([hidden])~#spec,#app:has(#over:not([hidden])) #spec{display:none}
-#board{background:rgba(5,9,13,.45);pointer-events:none}
+#board{background:rgba(5,9,13,.52)}
 #overXp{display:flex;flex-direction:column;gap:.7rem}.xpline{display:flex;justify-content:space-between}#overGain{color:var(--y);font-weight:600;font-size:max(15px,1.9rem)}#overBar{height:100%;background:var(--bl)}#overXp .bar{height:3px}#overUnlocks{display:flex;flex-wrap:wrap;gap:.6rem}#overUnlocks li{background:rgba(34,70,97,.7);color:#fff;padding:.4rem 1.2rem}
 #over{background:rgba(4,8,12,.6)}
 #overUnlocks{align-items:center}
@@ -409,4 +409,84 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
 @media(max-aspect-ratio:1/1){
   #front[data-s=lobby] #ui:has(.roster){padding-bottom:165px}
   .seats.roster{left:var(--x);bottom:48px;grid-template-columns:repeat(2,minmax(0,1fr));max-height:108px;padding-inline:0}
+}
+
+/* Held scoreboard. Only the standings scroll. Keep the team totals in view. */
+#board .card{overflow:hidden;padding:1.6rem 2rem;gap:1rem}
+#boardMode{flex:none;font-size:max(18px,2.6rem);font-weight:400}
+.matchScore{flex:none;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:6px 8px;background:#172632;font-size:max(12px,1.35rem);font-variant-numeric:tabular-nums;white-space:nowrap}
+.matchScore b{font-size:max(13px,1.65rem);font-weight:600}
+#overSummary{margin-top:1rem}
+#boardRows{min-height:0;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;scrollbar-width:thin;scrollbar-color:#759bb4 #101b24}
+#boardTbl,#overTbl{table-layout:fixed;white-space:nowrap}
+.callsign{display:flex;align-items:center;white-space:nowrap}
+.callsign>span:last-child{overflow:hidden;text-overflow:ellipsis}
+#boardTbl th{position:sticky;top:0;background:#0d1821;z-index:1}
+:is(#boardTbl,#overTbl) :is(td,th){padding:4px 6px;width:4em}
+:is(#boardTbl,#overTbl) :is(td,th):first-child{width:3em}
+:is(#boardTbl,#overTbl) :is(td,th):nth-child(2){width:auto;overflow:hidden;text-overflow:ellipsis}
+:is(#boardTbl,#overTbl) :is(td,th):last-child{width:5em}
+:is(#boardTbl,#overTbl) tbody tr{background:#142431;border-bottom:1px solid #08121a}
+:is(#boardTbl,#overTbl) tr.me{background:#353121;box-shadow:inset 3px 0 var(--y)}
+:is(#boardTbl,#overTbl) .dot.redTeam{border-radius:0;transform:rotate(45deg)}
+#feed li{max-width:min(44vw,38rem)}
+#feed b{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#feed .w{flex:none}
+@media(max-width:480px){
+  #board{padding:8px}
+  #board .card{padding:12px 8px}
+  :is(#boardTbl,#overTbl) :is(td,th){padding-inline:3px;width:3em}
+  :is(#boardTbl,#overTbl) :is(td,th):first-child{width:2.2em}
+  :is(#boardTbl,#overTbl) :is(td,th):last-child{width:4.2em}
+  .matchScore{padding-inline:5px}
+  #feed li{max-width:calc(100vw - 42px);gap:4px}
+}
+@media(max-height:480px){
+  #board{padding-block:5px}
+  #board .card{gap:4px;padding-block:6px}
+  #boardMode{font-size:16px}
+  #boardSummary{padding-block:2px}
+  :is(#boardTbl,#overTbl) :is(td,th){padding-block:1px;line-height:1.25}
+}
+@media(max-width:480px) and (orientation:portrait){
+  html.touch #netStatus.connected{display:none}
+  html.touch #netStatus{top:212px;max-width:96vw;white-space:normal;text-align:center;background:#07131ee6}
+  html.touch #topleft{left:10px;top:max(10px,env(safe-area-inset-top,0px));width:108px;gap:5px}
+  html.touch #mmBox{height:96px}
+  html.touch #compass{width:calc(100% - 140px);height:24px;left:128px;margin:0;top:48px}
+  html.touch #domHud{left:calc(50% + 54px);top:76px;gap:12px}
+  html.touch #streakHud{right:12px;top:78px;gap:8px}
+  html.touch #domHud:not([hidden]) ~ #streakHud{top:110px}
+  html.touch #feed{position:fixed;right:12px;top:132px}
+  html.touch #domHud:not([hidden]) ~ #botleft #feed{top:164px}
+  html.touch #feed li{max-width:calc(100vw - 140px);padding:1px 4px;background:#08121ab8}
+  html.touch #feed .sil{width:32px}
+  html.touch #feed .w{gap:2px}
+  html.touch #feed .ic{width:12px}
+  html.touch .tTop{gap:5px}
+}
+
+/* On a phone keep health and ammunition below the thumbs. */
+@media(max-width:480px) and (orientation:portrait){
+  html.touch #botleft{left:10px;right:auto;bottom:calc(10px + var(--sb))}
+  html.touch #hpbox{gap:6px}
+  html.touch #hpnum{font-size:24px;min-width:38px}
+  html.touch .bs{width:22vw}
+  html.touch #heals{position:absolute;bottom:25px;left:0;gap:8px}
+  html.touch #heals .ic{width:16px;height:16px}
+  html.touch #wbox{right:10px;left:auto;bottom:calc(7px + var(--sb))}
+  html.touch #held{gap:7px;align-items:center}
+  html.touch #gunPic{width:22vw}
+  html.touch #wpic{height:22px}
+  html.touch #wname{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+  html.touch #ammo{min-width:28px}
+  html.touch #ammo b{font-size:24px}
+  html.touch #ammo i{font-size:12px}
+  html.touch #nade{min-width:0;gap:2px}
+  html.touch #nade .ic{width:16px;height:20px}
+  .tPad{bottom:calc(55px + var(--sb));grid-template-columns:repeat(3,clamp(44px,12vw,52px));grid-auto-rows:clamp(44px,12vw,52px);gap:6px}
+  .tStick:not(.live){top:calc(100% - 120px - var(--sb));left:68px}
+}
+@media(max-height:480px) and (orientation:landscape){
+  html.touch #netStatus.connected{display:none}
 }

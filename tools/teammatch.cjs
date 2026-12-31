@@ -536,6 +536,11 @@ async function main() {
       });
       await wait(guest, () => qa.net.tscore?.[0] === 7);
       const first = await scores(guest);
+      if (process.argv.includes('--scores')) {
+        await guest.keyboard.down('KeyL');
+        assert.equal(await guest.textContent('#boardMode'), 'Domination');
+        assert.match(await guest.textContent('#boardSummary'), /Blue.*7.*First to 150.*Red.*5/);
+      }
       await guest.evaluate(() => qa.advance(50));
       await host.evaluate(() => { qa.cod.DOM.flags[1].v = .45; qa.send(); });
       await wait(guest, () => qa.cod.DOM.flags[1]?.v === .45);
@@ -561,6 +566,15 @@ async function main() {
       assert.deepEqual(checkpoint.early, [7, 5]);
       assert.deepEqual(checkpoint.next, [8, 5]);
       assert.equal(checkpoint.owner, 0);
+      if (process.argv.includes('--scores')) {
+        // The open board must follow objective ticks after the leader changes.
+        await wait(guest, () => {
+          qa.game.tick(performance.now(), false);
+          return /Blue.*8.*First to 150.*Red.*5/.test(document.querySelector('#boardSummary').textContent);
+        });
+        await guest.keyboard.up('KeyL');
+        assert.equal(await guest.isVisible('#board'), false);
+      }
     }
     await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === 1));
     const next = (await host.evaluate(() => qa.net.m)) + 1;

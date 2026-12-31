@@ -215,7 +215,11 @@
   </div>
 
   <div class="overlay" id="board" hidden>
-    <div class="card"><h2>Scores</h2><table id="boardTbl"></table></div>
+    <div class="card">
+      <h2 id="boardMode">Scores</h2>
+      <div id="boardSummary" class="matchScore"></div>
+      <div id="boardRows"><table id="boardTbl" aria-label="Live scores"></table></div>
+    </div>
   </div>
 
   <div class="overlay" id="over" hidden>
@@ -229,6 +233,7 @@
           <div class="bar"><div id="overBar"></div></div>
           <ul id="overUnlocks"></ul>
         </div>
+        <div id="overSummary" class="matchScore" hidden></div>
         <table id="overTbl"></table>
       </div>
       <p class="readyMsg" id="overReady" hidden></p>

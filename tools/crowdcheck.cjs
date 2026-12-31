@@ -5,9 +5,9 @@ const { randomUUID } = require('node:crypto');
 const WebSocket = require('ws');
 
 module.exports = async function crowd({ host, phone, both, draw, shot, wait, url, code, port }) {
-  const peers = [];
+  const peers = [], scores = process.argv.includes('--scores') && require('./scorecheck.cjs');
   const ready = (ws, i, rd) => ws.send(JSON.stringify({
-    v: 1, p: [0, 0, 0], m: 1, lb: 1, rd, n: 'Ranger ' + (i + 1), lv: i + 2
+    v: 1, p: [0, 0, 0], m: 1, lb: 1, rd, n: scores ? scores.nameFor(i) : 'Ranger ' + (i + 1), lv: i + 2
   }));
   async function fill(count) {
     while (peers.length < count) {
@@ -81,7 +81,7 @@ module.exports = async function crowd({ host, phone, both, draw, shot, wait, url
     assert.equal(await phone.locator('.lpop').count(), 0);
     await host.click(seat('ranger8'));
     await draw(host);
-    assert.equal(await host.locator('.lpop h4').textContent(), 'Ranger 9');
+    assert.equal(await host.locator('.lpop h4').textContent(), scores ? scores.nameFor(8) : 'Ranger 9');
     // A transfer arrives while the previous leader is inspecting another seat.
     await host.evaluate(k => __spud.net.room.control({ t: 'lead', k }), guest);
     await both(pg => wait(pg, k => __spud.net.host === k, guest));
@@ -103,6 +103,7 @@ module.exports = async function crowd({ host, phone, both, draw, shot, wait, url
     };
     await start();
     const match = await host.evaluate(() => __spud.net.m);
+    if (scores) await scores.play({ peers, host, phone, both, wait, match, draw });
     // A controlled final score still travels to the other browser through the relay.
     await host.evaluate(async () => {
       const game = await import('/game.js');
@@ -111,6 +112,11 @@ module.exports = async function crowd({ host, phone, both, draw, shot, wait, url
       game.endGame(game.winnerNow());
     });
     await wait(phone, () => { if (__spud.state === 'playing') __spud.step(1); return __spud.state === 'over'; });
+    if (scores) {
+      await scores.results({ host, phone, shot });
+      peers.forEach((ws, i) => ready(ws, i, 1));
+      await both(pg => wait(pg, () => [...__spud.net.remotes.values()].filter(r => r.ready).length === 10));
+    }
     await host.click('#lobbyBtn');
     await phone.tap('#lobbyBtn');
     await both(draw);

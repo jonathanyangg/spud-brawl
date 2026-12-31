@@ -3,7 +3,7 @@
 import { initAudio, sfx, toggleMute } from './audio.js';
 import { underfoot } from './footing.js';
 import { EYE, JUMP, KNOCK, MOVE } from './config.js';
-import { buildTable, MM, toast, toggleBigMap } from './hud.js';
+import { showScores, MM, toast, toggleBigMap } from './hud.js';
 import { rebinding } from './front.js';
 import { outOfMatch, toggleReadyOut } from './menu.js';
 import { brAlive, dropPress, updateDrop } from './modes/br.js';
@@ -65,7 +65,7 @@ function pressCode(code) {
   const a = actionFor(code);
   if (dropBar.on && /^Digit[1-7]$/.test(code)) { dropNth(+code[5] - 1); return; }
   if (a === 'shoot') { fireLatch = true; triggerUsed = false; }
-  if (a === 'scores') { buildTable($('boardTbl')); $('board').hidden = false; }
+  if (a === 'scores') return showScores(true);
   if (a === 'map') { toggleBigMap(); return; } // these two work dead too, while you spectate
   if (a === 'ping') { if (MM.big) pingMap(); else pingAim(); return; }
   if (!player.alive || !a) return;
@@ -231,7 +231,7 @@ export function initInput() {
     pause: () => { if (state === 'playing') setState('paused'); },
     inv: () => { if (invOpen) closeInv(false); else openInv(); },
     map: () => toggleBigMap(),
-    scores: down => { if (down) { buildTable($('boardTbl')); $('board').hidden = false; } else $('board').hidden = true; },
+    scores: showScores,
     visible: () => state === 'playing' && player.alive && !invOpen,
     streakReady: () => streaksOn() && KS.ready.length > 0,
     oneLife,
@@ -260,7 +260,7 @@ export function initInput() {
     }
   });
   canvas.addEventListener('mousedown', e => {
-    if (state !== 'playing') return;
+    if (state !== 'playing' || !$('board').hidden) return;
     initAudio();
     if (invOpen) { closeInv(); return; }
     if (MM.big && locked && e.button === 0) { pingMap(); return; } // a click on the full map pings there
@@ -269,9 +269,13 @@ export function initInput() {
     pressCode('Mouse' + e.button);
   });
   canvas.addEventListener('auxclick', e => e.preventDefault());
-  document.addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; if ('Mouse' + e.button === binds.dropItem) closeDropBar(); });
+  document.addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; if ('Mouse' + e.button === binds.dropItem) closeDropBar(); if ('Mouse' + e.button === binds.scores) showScores(false); });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   document.addEventListener('wheel', e => { // next or previous gun, in slot order
+    if (!$('board').hidden) {
+      if (!$('boardRows').contains(e.target)) $('boardRows').scrollTop += e.deltaY * (e.deltaMode ? 18 : 1);
+      return;
+    }
     if (state !== 'playing' || !player.alive || player.drop || player.knock || invOpen) return;
     if (dropBar.on) { scrollDrop(e.deltaY > 0 ? 1 : -1); return; }
     const order = slotOrder(player), n = order.length, k = order.indexOf(player.weapon);
@@ -293,6 +297,12 @@ export function initInput() {
     if (rebinding || (e.target && e.target.tagName === 'INPUT')) return;
     if (e.code === binds.mute && !e.repeat) { toast(toggleMute() ? 'Sound off' : 'Sound on'); }
     if (state !== 'playing') return;
+    if (!$('board').hidden && (e.code === 'PageUp' || e.code === 'PageDown') && !actionFor(e.code)) {
+      e.preventDefault();
+      const rows = $('boardRows');
+      rows.scrollTop += (e.code === 'PageDown' ? 1 : -1) * Math.max(1, rows.clientHeight - 48);
+      return;
+    }
     if (e.code.startsWith('Arrow') || actionFor(e.code)) e.preventDefault();
     if (invOpen) {
       if (!e.repeat && (e.code === binds.inv || e.code === 'Escape')) { e.preventDefault(); closeInv(); return; }

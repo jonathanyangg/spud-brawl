@@ -429,6 +429,7 @@ export function updateNetStatus() {
   if (mode !== 'online') { el.hidden = true; return; }
   el.hidden = false;
   const n = net.remotes.size, rm = `Room ${settings.room} · ${MAPS[net.map || currentMap]} · ${GAMES[game]} · `;
+  el.classList.toggle('connected', net.status === 'ready' && n > 0);
   el.textContent = net.status === 'full' ? `${rm}room is full, quit and try another code`
     : net.status === 'busy' ? `${rm}match in progress`
     : net.status !== 'ready' ? `${rm}connecting…`
