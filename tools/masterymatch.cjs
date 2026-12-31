@@ -75,6 +75,11 @@ async function main() {
       });
     }
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (process.argv.includes('--guestgoals')) {
+      await require('./guestgoals.cjs')(page, touch);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--short')) {
       await require('./shortmatch.cjs')(page, touch);
       assert.deepEqual(errors, []);

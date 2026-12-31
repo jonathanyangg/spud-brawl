@@ -1821,7 +1821,7 @@ export function setState(s) {
   if (s === 'over') { $('resultLabel').textContent = 'Match over'; $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {
     $('pauseTitle').textContent = 'Paused'; $('resumeBtn').textContent = 'Resume';
-    $('pauseMsg').textContent = plWorks === false ? 'Press Resume when you are ready.' : 'Click Resume to grab the mouse again.';
+    $('pauseMsg').textContent = mode === 'online' ? 'Online match still in progress.' : touchUI() || plWorks === false ? 'Press Resume when you are ready.' : 'Click Resume to grab the mouse again.';
   }
   if (s === 'menu' || s === 'over' || s === 'lobby') { $('death').hidden = true; if (document.pointerLockElement) document.exitPointerLock(); }
   if (s === 'lobby') { $('pause').hidden = true; endSpec(); }

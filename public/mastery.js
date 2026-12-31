@@ -2,9 +2,9 @@
 import { GUNGAME, KNIFE, SNIPER, WEAPONS } from './config.js';
 import { CAMOS, LOOKS, camoUnlocked, weaponUnlocked } from './progress.js';
 
-export function masteryGoal(p, kills, earned = []) {
+export function masteryGoal(p, kills, earned = [], mode) {
   // If no weapon scored, give the player a target for their primary.
-  let wi = p.loadout[0];
+  let wi = mode === 'gungame' ? GUNGAME[0] : p.loadout[0];
   for (const { id } of WEAPONS) if (kills[id] > kills[wi]) wi = id;
   // Gun Game often ties several guns at two kills. Prefer a gun that
   // actually earned a camo, ignoring the account-wide Nebula badges.
@@ -23,19 +23,34 @@ export function weaponGoal(p, wi) {
   return next ? camoGoal(p, wi, next) : { wi, camo: 'nebula', goals: [] };
 }
 
-// Only suggest weapons the player can use in this match. Aim targets
-// grant no camo credit and Battle Royale weapons depend on ground loot.
-export function playGoal(p, mode) {
-  if (mode === 'aim' || mode === 'br') return null;
-  const guns = mode === 'snipe' ? [SNIPER] : mode === 'moon' ? [KNIFE]
+// A paused match knows the weapon in hand, even if the saved loadout
+// changed after spawning. Before landing, Island has no guaranteed gun.
+export function playGoal(p, mode, held) {
+  if (mode === 'aim') return null;
+  const guns = held != null ? [held] : mode === 'br' ? []
+    : mode === 'snipe' ? [SNIPER] : mode === 'moon' ? [KNIFE]
     : mode === 'gungame' ? GUNGAME : p.loadout;
+  let first;
   for (const wi of guns) {
     const focus = weaponGoal(p, wi);
-    // Gold on this gun cannot advance the shared Nebula requirement.
     if (!focus.goals.length || focus.camo === 'nebula') continue;
-    return weaponReport(p, focus);
+    if (mode !== 'gungame' || held != null) return weaponReport(p, focus);
+    first ??= focus;
+    // A headshot advances both counters. Prefer the first stage where
+    // this run can finish the camo, then fall back to a lifetime goal.
+    const budget = wi === KNIFE ? 1 : 2;
+    if (focus.goals.every(([, n, total]) => total - n <= budget)) return weaponReport(p, focus);
   }
-  return null;
+  return first ? weaponReport(p, first) : null;
+}
+
+export function ladderHint(wi, kills) {
+  const stage = GUNGAME.indexOf(wi);
+  if (stage < 0) return '';
+  if (kills == null) return 'Stage ' + (stage + 1);
+  if (stage === GUNGAME.length - 1) return '1 kill to win';
+  const left = 2 - kills % 2;
+  return left + (left === 1 ? ' kill to ' : ' kills to ') + WEAPONS[GUNGAME[stage + 1]].name;
 }
 
 function camoGoal(p, wi, [camo, total, heads]) {
@@ -64,8 +79,8 @@ function followUp(p, goldOnly) {
 
 // The report follows the weapon used. Finishing that weapon can leave
 // unfinished tracks elsewhere, even after the account-wide Nebula unlock.
-export function masteryReport(p, kills, earned, heads) {
-  const focus = masteryGoal(p, kills, earned);
+export function masteryReport(p, kills, earned, heads, mode) {
+  const focus = masteryGoal(p, kills, earned, mode);
   return weaponReport(p, focus, kills[focus.wi], heads?.[focus.wi]);
 }
 
@@ -92,10 +107,10 @@ export function weaponReport(p, focus, n = 0, heads = 0) {
 
 // Keep the match contribution separate from the lifetime counters. A bar
 // may already be full while the other requirement is still outstanding.
-export function matchProgress(p, mode, kills, heads, earned = []) {
+export function matchProgress(p, mode, kills, heads, earned = [], held) {
   if (mode === 'aim') return null;
   const scored = kills.some(n => n > 0);
-  const report = scored ? masteryReport(p, kills, earned, heads) : playGoal(p, mode);
+  const report = scored ? masteryReport(p, kills, earned, heads, mode) : playGoal(p, mode, mode === 'br' ? held : undefined);
   if (!report) return null;
   const { target: { wi, goals } } = report;
   const summary = scored ? report.summary : `No ${WEAPONS[wi].name} kills this match`;

@@ -308,7 +308,7 @@ export function showRewards() {
 // Keep the current reward visible alongside XP and newly unlocked items.
 function showMastery() {
   $('mastery')?.remove();
-  const report = matchProgress(prog, game, matchKills, matchHeads, run.unlocks);
+  const report = matchProgress(prog, game, matchKills, matchHeads, run.unlocks, player.guns[player.weapon]?.id);
   if (!report) return;
   const { heading, title, summary, target, rows } = report;
   const card = document.createElement('div');

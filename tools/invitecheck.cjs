@@ -15,7 +15,7 @@ module.exports = async function checkInvite(browser, port, wait) {
       window.joins = 0;
       Object.defineProperty(navigator, 'clipboard', { value: { writeText: async link => { window.copied = link; } } });
       window.WebSocket = class extends WebSocket {
-        constructor(url) { super(url); window.joins++; }
+        constructor(url) { super(url); window.joins++; window.dropRelay = () => this.close(); }
       };
     }, touch);
     return page;
@@ -50,6 +50,21 @@ module.exports = async function checkInvite(browser, port, wait) {
   await phone.goto(link, { timeout: 120000 });
   await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
   await both(draw);
+  const goal = async (pg, selector, expected) => {
+    const card = pg.locator(selector);
+    assert.ok(await card.isVisible(), selector);
+    assert.match(await card.textContent(), expected);
+  };
+  const fresh = /SMG.*Woodland.*0\/10 kills/s;
+  await both(pg => goal(pg, '#ui .playGoal', fresh));
+  for (const mode of ['gungame', 'br', 'ffa']) {
+    await host.click('[data-f=mode]');
+    await host.click('[data-f=m_' + mode + ']');
+    await both(pg => wait(pg, m => __spud.game === m, mode));
+    await both(draw);
+    if (mode === 'br') await both(pg => goal(pg, '#ui .lootGoal', /Find a gun/));
+    else await both(pg => goal(pg, '#ui .playGoal', mode === 'ffa' ? fresh : /Stage 1 · AR/));
+  }
   await phone.tap('#lobbyLeave');
   await wait(host, () => __spud.net.remotes.size === 0);
   await phone.route('**/rooms', route => route.fulfill({ json: [
@@ -116,6 +131,30 @@ module.exports = async function checkInvite(browser, port, wait) {
     return __spud.state === 'playing';
   }));
   const match = await host.evaluate(() => __spud.net.m);
+  // Credit the guest via the relay, then interrupt its connection mid-match.
+  await wait(host, () => [...__spud.net.remotes.values()][0]?.alive);
+  await host.evaluate(() => {
+    const { player, net, damage } = __spud;
+    player.protectUntil = player.armor = 0;
+    damage(player, 500, [...net.remotes.values()][0]);
+  });
+  await wait(phone, () => __spud.player.kills === 1 && __spud.prog.wk[0] === 1);
+  await phone.evaluate(() => window.dropRelay());
+  await wait(phone, () => window.joins === 4 && __spud.net.status === 'ready' && __spud.net.remotes.size === 1);
+  await wait(host, () => __spud.net.remotes.size === 1);
+  await host.evaluate(async () => {
+    const g = await import('/game.js');
+    g.respawn(g.player);
+    (await import('/netsync.js')).netSend(true);
+  });
+  await wait(phone, () => [...__spud.net.remotes.values()][0]?.alive);
+  const checkProgress = async (kills, matches) => {
+    assert.deepEqual(await phone.evaluate(() => [__spud.player.kills, __spud.prog.wk[0], __spud.prog.matches]), [kills, 1, matches]);
+    await phone.evaluate(async () => (await import('/game.js')).setState('paused'));
+    await goal(phone, '#pauseGoal .playGoal', /SMG.*Woodland.*1\/10 kills/s);
+    await phone.evaluate(async () => (await import('/game.js')).setState('playing'));
+  };
+  await checkProgress(1, 0);
   await host.evaluate(async () => {
     const game = await import('/game.js');
     game.player.kills = game.scoreLimit();
@@ -128,6 +167,7 @@ module.exports = async function checkInvite(browser, port, wait) {
   assert.deepEqual(await snapshot(), [['over', match, 1, false, true], ['over', match, 1, false, false]]);
   assert.ok(await phone.$eval('#overDetails', e => e.scrollWidth <= e.clientWidth));
   assert.equal(await phone.locator('#overTbl td:nth-child(4)').first().innerText(), '20');
+  await goal(phone, '#mastery', /SMG · 1 kill this match/);
   await host.click('#againBtn');
   await phone.tap('#againBtn');
   assert.ok((await snapshot()).every(row => row[3]));
@@ -137,6 +177,7 @@ module.exports = async function checkInvite(browser, port, wait) {
     return __spud.state === 'playing';
   }));
   assert.deepEqual(await snapshot(), [['playing', match + 1, 1, false, true], ['playing', match + 1, 1, false, false]]);
+  await checkProgress(0, 1);
   assert.deepEqual(errors, []);
   console.log('Desktop + touch invite, manual rejoin, countdown, score and rematch ok');
 };

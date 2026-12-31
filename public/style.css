@@ -656,3 +656,15 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
 #hud.mapOpen ~ #spec > :not(#specBtns),#hud.mapOpen ~ #spec #specBtns > :not(#specMap){display:none}
 #hud.mapOpen ~ #spec #specBtns{display:contents}
 #hud.mapOpen ~ #spec #specMap{position:absolute;z-index:8;right:max(8px,var(--sr));top:10px;background:#122b3d;border:1px solid #83caef}
+
+/* Keep the objective near Resume without covering the playfield on short screens. */
+.lootGoal{flex:none;padding:7px 10px;border-left:2px solid #79ccff;background:#11212dda;color:#e2eff7;font-size:max(13px,1.4rem);line-height:1.25}
+.lootGoal small{display:block;color:#a7daf7;font:600 max(11px,1.2rem)/1.2 SairaC,sans-serif;letter-spacing:.07em;text-transform:uppercase}
+#pauseGoal{flex:none}
+#pauseGoal .playGoal{gap:7px;padding-inline:8px}
+#pauseGoal .chip{width:28px;height:28px}
+#pauseGoal .goalCounts{font:500 13px/1.25 SairaC,sans-serif}
+@media(max-height:520px) and (orientation:landscape){
+  #pauseGoal{position:absolute;right:var(--x);top:18px;width:min(46vw,300px)}
+  .lootGoal{padding:4px 6px;font-size:12px}
+}

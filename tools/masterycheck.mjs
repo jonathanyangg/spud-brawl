@@ -1,6 +1,6 @@
 // node tools/masterycheck.mjs
 import assert from 'node:assert/strict';
-import { matchProgress, playGoal, masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
+import { ladderHint, matchProgress, playGoal, masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
 import { award, newProgress } from '../public/progress.js';
 
 const p = newProgress();
@@ -110,4 +110,24 @@ const next = matchProgress(fresh, 'ffa', [2,0,0,0,0,0], zero);
 assert.equal(next.target.wi, 3);
 assert.equal(next.rows[0].previous, 0);
 assert.doesNotMatch(next.summary, /2 kills/);
+// A reachable ladder unlock beats a fresh AR track, but never point
+// at a different weapon while the player is looking at the pause menu.
+const guest = newProgress();
+guest.wk[5] = 8;
+assert.equal(playGoal(guest, 'gungame').target.wi, 3);
+guest.wk[5]++;
+assert.equal(playGoal(guest, 'gungame').target.wi, 5);
+guest.wk[0] = 148; guest.wh[0] = 22;
+assert.equal(playGoal(guest, 'gungame').target.wi, 5);
+guest.wh[0]++;
+assert.equal(playGoal(guest, 'gungame').target.wi, 0);
+assert.equal(playGoal(guest, 'gungame', 3).target.wi, 3);
+assert.equal(ladderHint(3), 'Stage 1');
+assert.equal(ladderHint(3, 1), '1 kill to SMG');
+assert.equal(ladderHint(5, 10), '1 kill to win');
+assert.equal(playGoal(guest, 'br', 2).target.wi, 2);
+assert.equal(matchProgress(guest, 'br', zero, zero, [], 2).summary, 'No Sniper kills this match');
+assert.equal(matchProgress(guest, 'br', [0,1,0,0,0,0], zero, [], 2).target.wi, 1);
+assert.equal(playGoal(guest, 'aim', 2), null);
+assert.equal(matchProgress(guest, 'gungame', tied, zero).target.wi, 3);
 console.log('Weapon mastery checks passed');
