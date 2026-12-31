@@ -1876,10 +1876,15 @@ export function setMap(name) {
 }
 // a moment of the map's picture while its shaders and textures get ready
 let loadT = 0;
+function finishLoading() {
+  clearTimeout(loadT);
+  loadT = 0;
+  $('loading').classList.remove('show');
+}
 function showLoading() {
   const L = $('loading'), g = GAMES[settings.game] ? settings.game : 'ffa', m = g === EVENT.game ? EVENT.map : mapFor(g, settings.map); if (settings.mode === 'online') return;
   L.querySelector('.ph').style.backgroundImage = `url(/ui/map-${m}.v1.webp)`; L.querySelector('b').textContent = MAPS[m]; L.querySelector('i').textContent = GAMES[g];
-  L.classList.add('show'); clearTimeout(loadT); loadT = setTimeout(() => L.classList.remove('show'), 650);
+  L.classList.add('show'); clearTimeout(loadT); loadT = setTimeout(finishLoading, 650);
 }
 // fromLink: joined by opening an invite link. Browsers only grab the mouse after a click,
 // so we join the room right away and wait on one "Play" click.
@@ -2109,6 +2114,9 @@ export function tick(t, draw = true) {
   if (frontUp() && !camHold) drawFront(renderer, dt); // the menus have their own 3D scene (stage.js)
   else renderer.render(scene, camera);
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
+  // Fade over the submitted world and hands. Keep the timeout as a ceiling
+  // if a tab stops drawing. Airborne starts have no view model.
+  if (loadT && state === 'playing') finishLoading();
 }
 
 if (localDebug) window.__spud = { quality: () => Q, info: () => ({ calls: renderer.info.render.calls, triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures, programs: renderer.info.programs?.length }), step: n => { for (let i = 0; i < n; i++) tick(last + 50, i === n - 1); }, VEH, keys, player, net, ents, prog, Z, AIM, settings, tryFire, teamScore, storm,

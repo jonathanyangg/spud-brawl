@@ -1,5 +1,5 @@
 // Model loading: glTF/GLB files with Meshopt-compressed geometry and KTX2 (Basis) textures.
-// Each file is fetched and parsed once, however many soldiers use it; callers clone what they need.
+// General loads are cached. The soldier separately races two versions of a single rig.
 // Nothing here is required to play: if a model is missing or fails to load, the game keeps its box soldiers.
 //   initModels(renderer)   once, after the renderer exists (KTX2 needs to know what the GPU can decode)
 //   loadModel(url)         a promise of the parsed glTF (the same promise for every call with that url)
@@ -37,16 +37,51 @@ function setState(url, s) {
 export function loadModel(url) {
   if (cache.has(url)) return cache.get(url);
   if (!loader) initModels(null); // no renderer yet: still loads, just without KTX2 support
-  setState(url, { state: 'loading', loaded: 0, total: 0, error: null });
-  const p = new Promise((resolve, reject) => {
-    loader.load(url,
-      gltf => { ready.set(url, gltf); setState(url, { state: 'ready' }); resolve(gltf); },
-      ev => setState(url, { loaded: ev.loaded || 0, total: ev.lengthComputable ? ev.total : 0 }),
-      err => { const msg = (err && (err.message || err.target?.statusText)) || 'failed to load'; setState(url, { state: 'failed', error: msg }); console.warn(`Model ${url} didn't load (${msg}); using the built-in soldiers.`); reject(err); });
+  const p = requestModel(url, loader).then(gltf => {
+    ready.set(url, gltf);
+    return gltf;
   });
-  p.catch(() => {}); // a failed model is handled by whoever asks for it (box soldiers stay); no unhandled rejection
+  p.catch(() => {}); // modelReady callers only poll the cache
   cache.set(url, p);
   return p;
+}
+
+// A pair of static GLBs sharing the same skeleton and geometry. Decide at
+// parse time, not request time: either download can stall or fail. Keep
+// these one-shot results out of the general-purpose full-scene cache.
+export function loadRigVariant(url, installed, detail) {
+  if (!loader) initModels(null);
+  const variant = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+  if (ktx2) variant.setKTX2Loader(ktx2);
+  variant.register(parser => ({
+    name: 'SpudRigVariant',
+    beforeRoot() {
+      if (!installed()) return;
+      // Three follows scene roots to meshes, skins and compressed vertex
+      // buffers. No roots are needed for a material-only upgrade.
+      parser.json.scenes = [];
+      parser.json.animations = [];
+      parser.json.cameras = [];
+    },
+    async afterRoot(result) {
+      if (!result.scene) result.materials = detail ? await parser.getDependencies('material') : [];
+    }
+  }));
+  return requestModel(url, variant);
+}
+
+function requestModel(url, source) {
+  setState(url, { state: 'loading', loaded: 0, total: 0, error: null });
+  return new Promise((resolve, reject) => {
+    source.load(url,
+      gltf => {
+        const variant = gltf.scene ? 'scene' : gltf.materials.length ? 'materials' : 'skipped';
+        setState(url, { state: 'ready', variant });
+        resolve(gltf);
+      },
+      ev => setState(url, { loaded: ev.loaded || 0, total: ev.lengthComputable ? ev.total : 0 }),
+      err => { const msg = (err && (err.message || err.target?.statusText)) || 'failed to load'; setState(url, { state: 'failed', error: msg }); console.warn('Model failed:', url, msg); reject(err); });
+  });
 }
 // a KTX2 texture on its own (map surfaces). Null when it can't be had: the surface keeps its plain colour
 const textures = new Map();

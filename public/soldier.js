@@ -12,7 +12,7 @@ import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { diveOf } from './config.js';
 import { gunModel } from './guns.js';
-import { loadModel } from './models.js';
+import { loadRigVariant } from './models.js';
 import { finishSurface } from './skins.js';
 import { Q } from './quality.js';
 
@@ -23,7 +23,7 @@ const HIDDEN = 31; // a layer no camera draws: where the boxes go once the model
 
 // ---------- the model's skeleton at rest (once) ----------
 // everything below works in soldier space: feet at the origin, facing -z, the right hand on +x
-let R = null; // { gltf, bones: name -> { p, q, parent, local }, order }
+let R = null; // { scene, bones: name -> { p, q, parent, local }, order }
 const boneName = n => n.replace(/^mixamorig:?/, '');
 function readRest(gltf) {
   const root = gltf.scene; root.updateMatrixWorld(true);
@@ -31,7 +31,8 @@ function readRest(gltf) {
   const [fp] = pull(/^ARMS$/);
   const bones = {}; let arm = null;
   root.traverse(o => { if (o.name === 'Armature') arm = o; if (o.isBone) bones[boneName(o.name)] = { p: o.getWorldPosition(V()), q: o.getWorldQuaternion(new THREE.Quaternion()), parent: o.parent.isBone ? boneName(o.parent.name) : null, lq: o.quaternion.clone() }; });
-  R = { gltf, bones, armQ: arm.getWorldQuaternion(new THREE.Quaternion()).invert(), hipY: bones.Hips.p.y };
+  // Keep the scene, without retaining the parser and its source buffers.
+  R = { scene: root, bones, armQ: arm.getWorldQuaternion(new THREE.Quaternion()).invert(), hipY: bones.Hips.p.y };
   R.len = (a, b) => bones[a].p.distanceTo(bones[b].p);
   R.thigh = R.len('LeftUpLeg', 'LeftLeg'); R.shin = R.len('LeftLeg', 'LeftFoot'); R.upper = R.len('LeftArm', 'LeftForeArm'); R.fore = R.len('LeftForeArm', 'LeftHand');
   R.ankle = bones.LeftFoot.p.y;
@@ -108,22 +109,30 @@ const glassM = new THREE.MeshStandardMaterial({ color: 0x1a2230, metalness: 0.9,
 // ---------- putting the model on a soldier ----------
 const waiting = new Set();
 const detail = new Map();
-let pending = true;
+let pending = true, started = false;
 
 // Both files have the same bones, vertex masks and LODs. The small JPEG
 // version also works if the Basis decoder fails. Whichever arrives first
 // owns the skeleton for this session, even halfway through a reload.
 export function preloadSoldier() {
+  if (started) return;
+  started = true;
+  const installed = () => !!R;
   const install = gltf => {
     readRest(gltf);
     for (const b of waiting) attach(b);
     waiting.clear();
   };
-  const preview = loadModel('/models/operator.v1.glb').then(g => {
+  const preview = loadRigVariant('/models/operator.v1.glb', installed, false).then(g => {
     if (!R) install(g);
   });
-  const full = loadModel(SOLDIER_URL).then(g => {
+  const full = loadRigVariant(SOLDIER_URL, installed, true).then(g => {
     if (!R) return install(g);
+    if (g.materials) {
+      for (const mat of g.materials) detail.set(mat.name, mat);
+      return;
+    }
+    // Both parses may already have started before either rig was ready.
     g.scene.traverse(o => {
       if (o.isSkinnedMesh) detail.set(o.material.name, o.material);
     });
@@ -160,7 +169,7 @@ function attach(g) {
   const keep = new Set(); for (const p of Object.values(u.props)) p.traverse(o => keep.add(o));
   if (u.canopy) u.canopy.traverse(o => keep.add(o));
   g.traverse(o => { if (o.isMesh && !keep.has(o)) o.layers.set(HIDDEN); });
-  const root = SkeletonUtils.clone(R.gltf.scene), bones = {}, lods = [[], [], []];
+  const root = SkeletonUtils.clone(R.scene), bones = {}, lods = [[], [], []];
   const look = { team: new THREE.Color(u.teamHex), skinTone: u.skinM.color.clone().multiplyScalar(1.25), rot: u.zombie ? 0.001 + (u.zombie % 97) : 0 }; // the texture is a mid tone
   const mats = {}; let skel = null;
   root.traverse(o => {

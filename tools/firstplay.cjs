@@ -1,4 +1,4 @@
-// node tools/firstplay.cjs [--high] [--cold|--late|--no-preview|--no-detail|--offline]
+// node tools/firstplay.cjs [--high] [--cold|--late|--late-preview|--no-preview|--no-detail|--offline]
 // Real frames and the actual loading screen. Only the model responses are controlled.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 
 async function main() {
   const tier = process.argv.includes('--high') ? 'high' : 'low';
-  const mode = process.argv.find(a => ['--cold','--no-preview','--no-detail','--offline','--late'].includes(a)) || '--delay';
+  const mode = process.argv.find(a => ['--cold','--no-preview','--no-detail','--offline','--late','--late-preview'].includes(a)) || '--delay';
   const port = process.env.QA_PORT || '28784';
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: port } });
   let browser, release;
@@ -23,7 +23,7 @@ async function main() {
     if (mode !== '--cold') await page.route('**/models/*.glb', async route => {
       const preview = route.request().url().endsWith('operator.v1.glb');
       if (mode === '--offline' || mode === (preview ? '--no-preview' : '--no-detail')) return route.abort();
-      if (mode === '--late' || (!preview && mode === '--delay')) await gate;
+      if (mode === '--late' || (preview ? mode === '--late-preview' : mode === '--delay')) await gate;
       await route.continue().catch(() => {});
     });
     await page.addInitScript(quality => {
@@ -79,6 +79,12 @@ async function main() {
     if (!['--offline','--no-detail'].includes(mode)) {
       await page.waitForFunction(() => !!qa.arms?.material?.normalMap);
       assert.ok(await page.evaluate(() => !qa.g.vm.root.parent.getObjectByName('backupArms')));
+    }
+    if (mode === '--delay' || mode === '--late-preview') {
+      await page.waitForFunction(() => !__spud.MODELS.pending);
+      const variants = await page.evaluate(() => ['operator', 'soldier'].map(name =>
+        __spud.MODELS.files.get('/models/' + name + '.v1.glb').variant));
+      assert.deepEqual(variants, mode === '--delay' ? ['scene', 'materials'] : ['skipped', 'scene']);
     }
     await page.waitForFunction(() => !qa.g.player.reloading && qa.g.vm.id === 1);
     assert.ok(await page.evaluate(() => !qa.missing && !qa.replaced));
