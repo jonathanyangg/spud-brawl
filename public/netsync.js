@@ -34,7 +34,7 @@ export const net = { room: null, status: '', myPeer: Math.random().toString(36).
 // One snapshot per known opponent after our own socket drops. A new
 // arrival (or someone else reconnecting) must not replay their history.
 const interrupted = new Map();
-const simulationPeer = () => game === 'dom' && net.wave?.match === net.m ? net.wave.id : net.host;
+const simulationPeer = () => (game === 'dom' || oneLife()) && net.wave?.match === net.m ? net.wave.id : net.host;
 export const botHost = () => mode === 'online' && simulationPeer() === net.myPeer;
 // the leader locks the room while a battle royale is on (newcomers are turned away) and unlocks it after
 export const sendLock = on => { if (mode === 'online' && net.room && net.host === net.myPeer) net.room.control({ t: 'lock', on, m: net.m }); };
@@ -61,6 +61,7 @@ export function netSend(force) {
     p: [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)], yw: r2(p.yaw), pt: r2(p.pitch), w: p.guns[p.weapon].id,
     a: state === 'playing' && p.alive ? 1 : 0, dd: p.alive ? 0 : 1, hp: Math.ceil(p.hp), k: p.kills, d: p.deaths, ev: net.ev,
     cr: r2(p.crouch), sl: r2(p.slideK), tm: p.team, dr: p.drop ? DROP_ST.indexOf(p.drop.stage) : 0,
+    bs: net.finals === net.m && net.botTeams?.length && !botHost() ? Array.from(net.bots.values(), b => b.bid) : undefined,
     bt: botHost() ? botState() : undefined, sto: botHost() && oneLife() ? stormState() : undefined, tsc: botHost() && teamsOn() ? teamScore() : undefined,
     th: botHost() && game === 'tdm' ? teams.humans.history() : undefined,
     sk: prog.uniform, cm: prog.camo[p.guns[p.weapon].id], lv: P.level(prog), su: quiet(p.guns[p.weapon]), lb: state === 'lobby' ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
@@ -90,10 +91,10 @@ export function startOnline(code) {
       if (net.catchup > 0) net.catchup--;
       applyRemote(id, presence, seat);
     },
-    onFinal: ({ m, win, places, fallback }) => {
+    onFinal: ({ m, win, places, fallback, botTeams }) => {
       if (!oneLife() || !Number.isSafeInteger(m) || m < net.m) return;
       // The lock arrives before the leader's first presence for the round.
-      if (win === undefined && !fallback) { cancelFinish(); net.finals = m; return; }
+      if (win === undefined && !fallback) { cancelFinish(); net.finals = m; net.botTeams = botTeams; net.rosterAt = 0; return; }
       if (net.finals !== m) return;
       net.finals = null;
       if (net.m !== m) return;
@@ -115,8 +116,8 @@ export function startOnline(code) {
     },
     onHost: setHost,
     onWave: wave => setHost(net.host, wave),
-    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub, loot, catchup, finals }) => {
-      net.finals = finals ?? null;
+    onRoom: ({ map, game: g, cfg: c, team, host, wave, pub, loot, catchup, finals, botTeams }) => {
+      net.finals = finals ?? null; net.botTeams = botTeams;
       net.catchup = clamp(catchup | 0, 0, 11);
       net.lootMatch = loot ?? null;
       net.lootReplay = [];
@@ -453,7 +454,7 @@ export function setMatch(m) {
     interrupted.clear();
     if (oneLife()) for (const b of [...net.bots.values()]) removeNetBot(b);
   }
-  if (game === 'dom') setHost(net.host, net.wave?.match === m ? net.wave : null, m);
+  if (game === 'dom' || oneLife()) setHost(net.host, net.wave?.match === m ? net.wave : null, m);
   else net.m = m;
 }
 
@@ -475,7 +476,7 @@ function setHost(id, wave = null, match = net.m) {
       b.pos.copy(nb.target); b.yaw = nb.tyaw; b.mesh.position.copy(b.pos);
       if (oneLife()) promoted.push([b, nb]);
     } else {
-      b.alive = false; b.drop = null; b.mesh.visible = false; b.respawnAt = oneLife() ? Infinity : now + 2;
+      b.alive = false; b.hp = 0; b.drop = null; b.mesh.visible = false; b.respawnAt = oneLife() ? Infinity : now + 2;
     }
   }
   // Resolve knock credit only after every promoted bot has a local identity.

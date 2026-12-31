@@ -1,9 +1,30 @@
 // WebSocket pongs can continue while a browser suspends game frames.
-// Assign only the Zombies or Domination simulation. Room order, settings and kick privileges
+// Assign only the Zombies, Island or Domination simulation. Room order, settings and kick privileges
 // remain with the actual room leader. The relay never simulates enemies.
 export const WAVE_TIMEOUT = 5000;
 
+// The substitute must already have the current Island roster. Never
+// promote a lobby, a stale rematch or a partial catch-up snapshot.
+function islandRunner(room, now) {
+  const f = room.final;
+  if (!f?.bots || f.result) return room.wave ?? null;
+  const host = room.peers.keys().next().value;
+  const current = room.wave?.id ?? host;
+  let candidate;
+  for (const [id, ws] of room.peers) {
+    const p = ws.pres;
+    if (!ws.botFinals || ws.readyState !== 1 || !room.inMatch.has(id) ||
+        p?.m !== f.m || p.lb !== 0 || p.ov !== 0 || !(now - ws.waveFrame < WAVE_TIMEOUT)) continue;
+    if (id === current) return room.wave ?? null;
+    if (!candidate && Array.isArray(p.bs) && p.bs.length === f.bots.size &&
+        new Set(p.bs).size === p.bs.length && p.bs.every(bid => f.bots.has(bid))) candidate = id;
+  }
+  if (!candidate) return room.wave ?? null;
+  return candidate === host ? null : { id: candidate, match: f.m };
+}
+
 export function chooseRunner(room, now) {
+  if (room.game === 'br') return islandRunner(room, now);
   const peers = room.peers;
   const host = peers.keys().next().value;
   const active = room.wave?.id ?? host;
@@ -41,7 +62,7 @@ export function chooseRunner(room, now) {
 }
 
 export function updateRunner(room, now) {
-  if (room.game !== 'zombies' && room.game !== 'dom') return;
+  if (room.game !== 'zombies' && room.game !== 'dom' && !room.final?.bots) return;
   if (now < room.nextWaveCheck) return;
   room.nextWaveCheck = now + 250;
   const next = chooseRunner(room, now);

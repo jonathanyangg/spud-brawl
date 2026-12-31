@@ -117,10 +117,10 @@ vehicle scenarios one at a time because they share a local relay port.
   open. A fully suspended browser can miss simulation time. On receiving a
   fresh update it can catch up one missed pulse, avoiding a burst of old
   damage. At zero radius even the center is exposed.
-- Offline matches resolve the entire storm pulse together. Solos, rooms with
-  bots and mixed-version rooms recheck the surviving sides locally after
+- Offline matches resolve the entire storm pulse together. Solos and
+  rooms missing the required client support recheck surviving sides locally after
   180 ms. Longer delays can still split those results.
-- In supported all-human squad matches the relay announces a common
+- In supported squad matches the relay announces a common
   result. It uses the locked seats and each player's own elimination
   status. A player cannot send a winner, squad assignment, or XP amount.
   The relay still relies on clients to simulate health. It waits 600 ms
@@ -131,6 +131,19 @@ vehicle scenarios one at a time because they share a local relay port.
   never completes, the relay falls back to the local rules after 15 s.
   The result can be replayed while the room is locked. Unlocking, losing
   the entire room or restarting the server discards it.
+- With bots, all players must support the bot roster protocol. The relay
+  and browsers use the same squad fill rules. Lock the first complete
+  live set of bot IDs against the expected team counts. Only the current
+  simulator can report deaths, using the complete roster. A missing
+  row cannot eliminate a bot and a subsequent live row cannot revive it
+  in the standings. This does not independently verify damage.
+- If the simulator returns to the lobby or stops sending updates for
+  five seconds, an active teammate or opponent with the matching bot IDs
+  can take over bots and the storm. Room controls stay with the leader.
+  The substitute runs until another handoff or the next round. A sleeping
+  human retains their last status. A fully suspended room cannot advance.
+  When all humans leave for the lobby with multiple bot teams left,
+  release the unfinished round without declaring a winner.
 - When no side survives, the result is a draw. Everyone receives the usual
   match XP and nobody earns the win bonus. Squadmates share placement even
   when eliminated earlier. Placement uses the surviving sides observed at
@@ -143,3 +156,7 @@ storm credit, XP and an offline center tie. Run
 `node --test tools/finalscheck.mjs` for seat and relay rules and
 `node tools/islandbandwidth.cjs` to measure an eleven-bot host's outgoing
 JSON at a simulated 30 Hz. This excludes TLS and relay fanout.
+
+Run `node --test tools/botfinalcheck.mjs` for roster and handoff rules.
+Run `node tools/vehiclematch.cjs --botround` for a duo against two bots,
+including an idle owner, a shrinking circle and a leader returning to lobby.

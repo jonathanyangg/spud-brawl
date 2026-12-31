@@ -10,7 +10,7 @@ import { WebSocketServer } from 'ws';
 import { handleApi } from './api.js';
 import { updateRunner } from './wavelead.js';
 import { filterPresence } from './hitcheck.js';
-import { startFinals, observeFinal, leaveFinal, advanceFinal } from './finals.js';
+import { startFinals, observeFinal, observeBots, leaveFinal, advanceFinal } from './finals.js';
 import { startLoot, observeLoot, grantLoot } from './lootrelay.js';
 
 const PORT = process.env.PORT || 3000;
@@ -131,6 +131,7 @@ wss.on('connection', (ws, req) => {
   if (old) { ws.team = old.team; old.terminate(); } // same player reconnecting: drop the stale socket, keep the seat
   else if (peers.size >= MAX_PLAYERS) { ws.send('{"t":"full"}'); ws.close(); return; }
   else ws.team = room.locked && room.seats.has(id) ? room.seats.get(id) : pickTeam(room);
+  ws.botFinals = q.get('bf') === '1';
   ws.finals = q.get('finals') === '1';
   ws.loot = q.get('loot') === '1';
   ws.historyRefs = q.get('hist') === '1';
@@ -175,11 +176,12 @@ wss.on('connection', (ws, req) => {
       if (o.t === 'lock') { // the leader started a battle royale (on) or it's over / they're back in the lobby (off)
         if (room.game === 'br' && room.locked && o.on === true) return; // preserve seats and claims through a handoff
         if (room.final && (!room.final.result || o.m !== room.final.m)) return;
+        if (room.game === 'br') { room.wave = null; room.nextWaveCheck = 0; }
         clearTimeout(room.final?.timer);
         room.locked = o.on === true;
         room.final = room.locked ? startFinals(room, o.m, now) : undefined;
         if (room.final) {
-          const msg = JSON.stringify({ t: 'final', m: o.m });
+          const msg = JSON.stringify({ t: 'final', m: o.m, botTeams: room.final.botTeams.length ? room.final.botTeams : undefined });
           for (const peer of peers.values()) if (peer.readyState === 1) peer.send(msg);
           scheduleFinal(room);
         }
@@ -211,15 +213,22 @@ wss.on('connection', (ws, req) => {
       return;
     }
     // throw out hit reports no real game could make (see hitcheck.js); the rest of the presence goes through as sent
-    const runner = room.game === 'dom' && room.wave ? peers.get(room.wave.id) : null;
+    const runner = (room.game === 'dom' || room.game === 'br') && room.wave ? peers.get(room.wave.id) : null;
     const out = filterPresence(o, raw, ws, k => (k === id ? null : peers.get(k)?.pres), runner || peers.values().next().value, now, room.game);
     if ((room.game === 'zombies' || room.game === 'dom') && o.v === 1 && Array.isArray(o.p)) {
       ws.waveFrame = now;
       updateRunner(room, now);
     }
     if (room.loot && ws.loot && peers.get(id) === ws && room.inMatch.has(id)) observeLoot(room.loot, id, o);
-    if (room.final && peers.get(id) === ws && room.inMatch.has(id) && observeFinal(room.final, id, o))
-      scheduleFinal(room);
+    if (room.final && !room.final.result && peers.get(id) === ws && room.inMatch.has(id)) {
+      const changed = observeFinal(room.final, id, o);
+      const bots = observeBots(room.final, id, room.wave?.id ?? peers.keys().next().value, o);
+      if (changed || bots) scheduleFinal(room);
+      if (room.final.bots && o.v === 1 && o.m === room.final.m && Array.isArray(o.p)) {
+        ws.waveFrame = now;
+        updateRunner(room, now);
+      }
+    }
     ws.last = out;
     // Compare only accepted updates. WebSockets are ordered, and ws.last
     // remains complete even when all existing viewers receive a reference.
@@ -251,11 +260,14 @@ wss.on('connection', (ws, req) => {
     // Transfer room controls without moving the simulation to a sleeping peer.
     const successor = peers.keys().next().value;
     if (wasHost) {
-      if (room.game !== 'dom' || room.wave?.id === successor || !peers.has(room.wave?.id) ||
-          peers.get(successor).pres?.dh !== 1) room.wave = null;
+      if (room.wave?.id === successor || !peers.has(room.wave?.id) ||
+          !(room.game === 'dom' && peers.get(successor).pres?.dh === 1 || room.final?.bots)) room.wave = null;
     } else if (room.wave?.id === id) {
       room.nextWaveCheck = 0;
-      updateRunner(room, Date.now());
+      if (room.final?.bots) {
+        room.wave = null;
+        for (const peer of peers.values()) if (peer.readyState === 1) peer.send('{"t":"wave","wave":null}');
+      } else updateRunner(room, Date.now());
     }
     const bye = JSON.stringify({ t: 'bye', k: id }), host = JSON.stringify({ t: 'host', k: successor });
     for (const peer of peers.values()) if (peer.readyState === 1) {
@@ -268,7 +280,7 @@ wss.on('connection', (ws, req) => {
 });
 
 // what a player is told about the room: its map, game, settings, their seat, and who leads
-const roomMsg = (room, ws, catchup) => JSON.stringify({ t: 'room', catchup, finals: room.final?.m, loot: room.loot?.m, wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
+const roomMsg = (room, ws, catchup) => JSON.stringify({ t: 'room', catchup, finals: room.final?.m, botTeams: room.final?.botTeams, loot: room.loot?.m, wave: room.wave, map: room.map, game: room.game, cfg: room.cfg, pub: room.pub, team: ws.team, host: room.peers.keys().next().value });
 // the leader's changes, checked like a new room's
 function setRoom(room, o) {
   room.wave = null;

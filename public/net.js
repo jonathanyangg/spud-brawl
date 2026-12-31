@@ -5,7 +5,7 @@
 // id is public (everyone in the room sees it); key is secret and only goes to the server, which needs it to give a seat back
 export function joinRoom(code, id, key, opts, { onPeer, onLeave, onStatus, onRoom, onHost, onWave, onLoot, onFinal }) {
   let admitted = false, ws = null, mine = null, dead = false, retryT = null, tries = 0;
-  const q = new URLSearchParams({ room: code, id, key, hist: 1, loot: 1, finals: 1, ...opts });
+  const q = new URLSearchParams({ room: code, id, key, hist: 1, loot: 1, finals: 1, bf: 1, ...opts });
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?${q}`;
 
   function connect() {

@@ -23,7 +23,12 @@ module.exports = async function checkSpectate(clients, wait) {
     }
     if (process.env.CAPTURE_DIR) await phone.screenshot({ path: process.env.CAPTURE_DIR + '/' + name + '-' + width + '.png' });
   };
-  const initial = await host.evaluate(() => qa.net.m);
+  // Rendering is frozen in this harness. Keep the original simulator
+  // active through the long touch captures until the intentional disconnect.
+  const initial = await host.evaluate(() => {
+    qa.keepActive = setInterval(qa.send, 500);
+    return qa.net.m;
+  });
   await all((pg, i) => pg.evaluate(async i => {
     const { brGun } = await import('/brguns.js');
     const { game, player: p } = qa;
@@ -84,7 +89,7 @@ module.exports = async function checkSpectate(clients, wait) {
     return b.bid;
   });
   await wait(phone, id => qa.net.bots.get('b' + id)?.kit?.ammo[1] === 13, bid);
-  await host.evaluate(() => dropRelay());
+  await host.evaluate(() => { clearInterval(qa.keepActive); dropRelay(); });
   await wait(phone, () => qa.net.host === qa.net.myPeer && qa.net.remotes.size === 1);
   assert.deepEqual(await phone.evaluate(id => {
     const b = qa.game.ents.find(e => e.ai && e.bid === id);

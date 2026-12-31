@@ -15,10 +15,11 @@ async function main() {
     const errors = [], clients = [];
     const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 });
     const flight = process.argv.includes('--flight'), revive = process.argv.includes('--revive');
+    const botround = process.argv.includes('--botround');
     const endgame = process.argv.includes('--endgame');
     const loot = process.argv.includes('--loot'), spectate = process.argv.includes('--spectate');
-    const inventory = endgame || spectate || loot || flight || revive || process.argv.includes('--inventory');
-    const peers = endgame ? ['driver01', 'driver02', 'driver04', 'driver05', 'driver03'] : inventory ? ['driver01', 'driver02', 'driver03'] : ['driver01', 'driver02'];
+    const inventory = botround || endgame || spectate || loot || flight || revive || process.argv.includes('--inventory');
+    const peers = botround ? ['driver01', 'driver02'] : endgame ? ['driver01', 'driver02', 'driver04', 'driver05', 'driver03'] : inventory ? ['driver01', 'driver02', 'driver03'] : ['driver01', 'driver02'];
     for (const peer of peers) {
       const page = await browser.newPage({ hasTouch: inventory && peer === 'driver02', viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
@@ -40,7 +41,7 @@ async function main() {
         if (revive || trio) Object.assign(settings, { fill: 0, teams: 2 });
         Object.assign(settings, { mode: 'online', room: 'tractorqa', game: 'br', map: 'island', bots: 0, sq: trio ? 3 : inventory ? 2 : 1, pub: false });
         __spud.startGame();
-      }, { id: peer, inventory, revive: revive || spectate || endgame, trio: flight || loot || spectate });
+      }, { id: peer, inventory, revive: botround || revive || spectate || endgame, trio: flight || loot || spectate });
       await wait(page, () => qa.net.status === 'ready');
       clients.push(page);
     }
@@ -57,6 +58,11 @@ async function main() {
       return;
     }
     await both(pg => pg.evaluate(() => { qa.player.drop = null; qa.send(); }));
+    if (botround) {
+      await require('./botround.cjs')(clients, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (endgame) {
       await require('./endgamecheck.cjs')(clients, wait);
       assert.deepEqual(errors, []);
