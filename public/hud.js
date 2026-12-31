@@ -53,7 +53,7 @@ export function addFeed(src, t, wname, head, knock) {
   const feed = $('feed'); feed.append(li); while (feed.children.length > 4) feed.firstChild.remove();
   setTimeout(() => li.classList.add('fade'), 5400); setTimeout(() => li.remove(), 6000);
 }
-function sorted() { return ents.filter(e => !e.zombie).sort((a, b) => (teamsOn() ? (a.team | 0) - (b.team | 0) : 0) || b.kills - a.kills || a.deaths - b.deaths); }
+function sorted() { return ents.filter(e => !e.zombie).sort((a, b) => (teamsOn() || squadsOn() ? (a.team | 0) - (b.team | 0) : 0) || b.kills - a.kills || a.deaths - b.deaths); }
 // the score under the map: the target, then two lines, each a label, a value and (when there's a target) how close it is
 function score(goal, gv, a, av, b, bv, ka, kb) {
   setText('sGoalL', goal); setText('sGoal', String(gv)); setText('sYouL', a); setText('sYou', String(av)); setText('sLeadL', b); setText('sLead', String(bv));
@@ -87,11 +87,18 @@ export function buildTable(tbl, list = sorted(), totals = teamsOn() && teamScore
   const live = tbl.id === 'boardTbl';
   teamSummary($(live ? 'boardSummary' : 'overSummary'), totals);
   tbl.innerHTML = '<thead><tr><th>#</th><th>Player</th><th>Lv</th><th>Kills</th><th>Deaths</th></tr></thead>';
+  const squads = squadsOn();
+  if (squads) {
+    const header = tbl.tHead.rows[0].cells[0];
+    header.textContent = 'Sq';
+    header.title = 'Squad';
+    header.setAttribute('aria-label', 'Squad');
+  }
   const body = tbl.createTBody();
   list.forEach((e, i) => {
     const tr = body.insertRow(); if (e.isPlayer) tr.className = 'me';
     const cell = t => { const td = tr.insertCell(); td.textContent = t; return td; };
-    cell(i + 1);
+    cell(squads ? (e.team == null ? '–' : e.team + 1) : i + 1);
     const name = cell(''), dot = document.createElement('span');
     dot.className = 'dot';
     dot.style.background = (teamsOn() && TEAM_COLORS[e.team]) || e.color;
@@ -115,7 +122,7 @@ let nextBoardUpdate = 0, boardKey;
 function refreshBoard(opening) {
   nextBoardUpdate = performance.now() + 250;
   const list = sorted(), totals = teamsOn() && teamScore();
-  const key = JSON.stringify([game, totals, scoreLimit(),
+  const key = JSON.stringify([game, squadsOn(), totals, scoreLimit(),
     list.map(e => [e.name, e.isPlayer, e.team, e.color, levelOf(e), e.kills, e.deaths])]);
   if (!opening && key === boardKey) return;
   boardKey = key;
@@ -506,13 +513,14 @@ function updateSquadHud() {
 }
 function navigationHUD(p, br) {
   const dx = storm.x - p.pos.x, dz = storm.z - p.pos.z;
-  const distance = br && storm.on && !p.drop ? Math.hypot(dx, dz) - storm.r : 0;
-  $('stormWarning').hidden = !(distance > 0);
-  if (distance > 0) {
+  const distance = Math.hypot(dx, dz) - storm.r;
+  const exposed = br && storm.on && !p.drop && (storm.r === 0 || distance > 0);
+  $('stormWarning').hidden = !exposed;
+  if (exposed) {
     // Match the north-up heading on the compass. The distance ends at the near edge.
     const octant = (Math.round(Math.atan2(dx, -dz) * 4 / Math.PI) + 8) % 8;
     const heading = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][octant];
-    setText('stormWarning', storm.r < 1 ? 'Storm everywhere' : `Storm · Safe ${heading} ${Math.ceil(distance)} m`);
+    setText('stormWarning', storm.r === 0 ? 'Storm everywhere' : `Storm · Safe ${heading} ${Math.ceil(distance)} m`);
   }
   if (MM.big) {
     const action = touchUI() ? 'Tap to mark' : 'Click to mark';

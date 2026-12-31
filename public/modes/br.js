@@ -10,7 +10,7 @@ import { hashStr, rng } from '../chestroll.js';
 export { hashStr, rng };
 import { SKY, diveOf } from '../config.js';
 import { fx, MM, toast } from '../hud.js';
-import { botHost, net, num, r2 } from '../netsync.js';
+import { botHost, net } from '../netsync.js';
 import { $, clamp, rand, V3 } from '../util.js';
 import { HALF, LIMIT, SPAWNS } from '../world.js';
 import {
@@ -22,10 +22,11 @@ import {
 // The storm is a circle (x, z, r) that waits, then shrinks to the next circle (tx, tz, tr) inside it, five times.
 // Outside it you lose health every second, more each phase. Offline or as the bot host this client runs it;
 // everyone else follows the host's.
-const PHASES = [[25, 20, 30, 3], [20, 18, 19, 5], [18, 16, 11, 8], [15, 14, 5, 12], [12, 12, 0, 18]]; // wait s, shrink s, next radius, damage/s
-export const storm = { on: false, x: 0, z: 0, r: 48, fx: 0, fz: 0, fr: 48, tx: 0, tz: 0, tr: 30, phase: 0, waitEnd: 0, shrinkEnd: 0, dps: 2, tick: 0, mesh: null };
+import { PHASES, advanceCircle, damageDue, readStorm, stormRow } from '../storm.js';
+export const storm = { on: false, x: 0, z: 0, r: 48, fx: 0, fz: 0, fr: 48, tx: 0, tz: 0, tr: 30, phase: 0, waitEnd: 0, shrinkEnd: 0, dps: 2, tick: 0, pulse: 0, synced: false, mesh: null };
 export function resetStorm() {
   storm.on = oneLife(); storm.phase = -1; storm.x = storm.z = 0; storm.r = LIMIT * 1.45;
+  storm.tick = now + 0.5; storm.pulse = 0; storm.synced = false;
   if (storm.on) nextPhase();
   if (!storm.mesh) {
     storm.mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 140, 72, 1, true), stormMaterial());
@@ -46,40 +47,26 @@ function nextPhase() {
 export function updateStorm(dt) {
   if (!storm.on || !storm.mesh) return;
   const host = mode !== 'online' || botHost();
-  if (host && state !== 'menu') {
-    if (now >= storm.shrinkEnd) { storm.x = storm.tx; storm.z = storm.tz; storm.r = storm.tr; nextPhase(); }
-    else if (now >= storm.waitEnd) {
-      const k = (now - storm.waitEnd) / (storm.shrinkEnd - storm.waitEnd);
-      storm.x = storm.fx + (storm.tx - storm.fx) * k; storm.z = storm.fz + (storm.tz - storm.fz) * k; storm.r = storm.fr + (storm.tr - storm.fr) * k;
-      storm.dps = PHASES[storm.phase][3];
-    }
-  }
+  if (host && state !== 'menu') advanceCircle(storm, now, nextPhase);
   storm.mesh.position.x = storm.x; storm.mesh.position.z = storm.z; storm.mesh.scale.set(Math.max(0.1, storm.r), 1, Math.max(0.1, storm.r));
   stormLook(storm.mesh.material, now);
   // the storm hurts me, and the bots I run
-  const out = e => e.alive && !e.drop && Math.hypot(e.pos.x - storm.x, e.pos.z - storm.z) > storm.r;
-  if (now >= storm.tick) { // in half-second bites, so it hurts (and sounds) like ticks
-    storm.tick = now + 0.5;
-    if (state === 'playing' && out(player)) damage(player, storm.dps * 0.5, null, 'Storm', false, null);
+  const out = e => e.alive && !e.drop && (!storm.r || Math.hypot(e.pos.x - storm.x, e.pos.z - storm.z) > storm.r);
+  if (damageDue(storm, now)) { // in half-second bites, so it hurts (and sounds) like ticks
+    if ((state === 'playing' || (mode === 'online' && state === 'paused')) && out(player)) damage(player, storm.dps * 0.5, null, 'Storm', false, null);
     if (host) for (const e of ents) if (e.ai && out(e)) damage(e, storm.dps * 0.5, null, 'Storm', false, null);
   }
   $('stormFx').style.opacity = state === 'playing' && out(player) ? 0.85 : 0;
 }
-// [x, z, r, next x, next z, next r, seconds to shrink, seconds to done, dps]
-export function stormState() {
-  return [r2(storm.x), r2(storm.z), r2(storm.r), r2(storm.tx), r2(storm.tz), r2(storm.tr), r2(Math.min(999, storm.waitEnd - now)), r2(Math.min(999, storm.shrinkEnd - now)), storm.dps];
-}
+export function stormState() { return stormRow(storm, now); }
 export function syncStorm(a) {
-  if (!Array.isArray(a) || a.length < 9) return;
-  const v = a.map(num);
-  const sl = LIMIT * 1.6;
-  storm.on = true; [storm.x, storm.z, storm.r, storm.tx, storm.tz, storm.tr] = v.slice(0, 6).map(n => clamp(n, -sl, sl));
-  storm.r = Math.max(0, storm.r); storm.tr = Math.max(0, storm.tr);
-  storm.waitEnd = now + v[6]; storm.shrinkEnd = now + v[7]; storm.dps = clamp(v[8], 0, 50);
+  if (!readStorm(storm, a, now, LIMIT)) return;
+  storm.on = true;
   if (storm.mesh) storm.mesh.visible = true;
 }
 export function stormText() {
   if (!storm.on) return '-';
+  if (storm.phase === PHASES.length) return 'everywhere';
   if (now < storm.waitEnd) return `closes in ${Math.ceil(storm.waitEnd - now)}s`;
   return now < storm.shrinkEnd ? 'closing!' : storm.r < 1 ? 'everywhere' : 'holding';
 }

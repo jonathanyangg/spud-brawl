@@ -106,3 +106,26 @@ With Playwright available, run `node tools/vehiclematch.cjs --loot` and
 Run `node --test tools/botkitcheck.mjs` for inventory compatibility and
 `node tools/vehiclematch.cjs --spectate` for the three-client test. Run the
 vehicle scenarios one at a time because they share a local relay port.
+
+## Final circles and placement
+
+- Storm updates keep their nine-field prefix. New hosts append phase, time
+  until the next damage pulse and a pulse counter. On promotion, interpolate
+  the remaining shrink from the last received position. Older hosts supply
+  enough information to infer the phase from the target radius.
+- The half-second damage schedule continues while the online pause menu is
+  open. A fully suspended browser can miss simulation time. On receiving a
+  fresh update it can catch up one missed pulse, avoiding a burst of old
+  damage. At zero radius even the center is exposed.
+- Offline matches resolve the entire storm pulse together. Online clients
+  wait 180 ms after a possible finish and recheck the current round, roster
+  and surviving sides. This lets ordinary trades and final kill events arrive.
+  A server restart or longer network partition can still split results.
+- When no side survives, the result is a draw. Everyone receives the usual
+  match XP and nobody earns the win bonus. Squadmates share placement even
+  when eliminated earlier. Placement uses the surviving sides observed at
+  elimination. The scoreboard's Sq column identifies squad membership.
+
+Run `node --test tools/stormcheck.mjs` for timing and compatibility and
+`node tools/vehiclematch.cjs --endgame` for five local clients, a draw,
+a rematch, host migration, storm credit, XP and an offline center tie.

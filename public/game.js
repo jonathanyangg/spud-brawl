@@ -626,6 +626,9 @@ export function teamScore() {
   if (!botHost() && net.tscore) return net.tscore;
   return [s[0] + teams.humans.total[0], s[1] + teams.humans.total[1]];
 }
+// Capture survival placement at elimination. Teammates share a finish even
+// if their personal kill counts differ. Draws have no first place.
+let brPlace = 0;
 // who has won, if anyone: a soldier, or { name, team } for a team
 export function winnerNow() {
   if (!versus()) return null;
@@ -634,11 +637,16 @@ export function winnerNow() {
     const field = ents.filter(inMatch), up = field.filter(isAliveNow);
     if (squadsOn()) { // last squad standing
       const sq = new Set(field.map(e => e.team)), live = new Set(up.map(e => e.team));
-      if (sq.size < 2 || live.size > 1) return null;
-      const t = live.size ? [...live][0] : player.team, lead = up[0] || player;
+      if (sq.size < 2) return null;
+      if (live.has(player.team)) brPlace = 0;
+      else if (live.size && !brPlace) brPlace = live.size + 1;
+      if (live.size > 1) return null;
+      if (!live.size) return { draw: true };
+      const t = up[0].team, lead = up[0];
       return { name: t === player.team ? 'Your squad' : `${lead.name}'s squad`, team: t };
     }
-    return field.length >= 2 && up.length <= 1 ? up[0] || player : null;
+    if (!player.alive && up.length && !brPlace) brPlace = up.length + 1;
+    return field.length >= 2 && up.length <= 1 ? up[0] || { draw: true } : null;
   }
   if (teamsOn()) { const s = teamScore(), lim = scoreLimit(); return s[0] >= lim ? { name: 'Blue team', team: 0 } : s[1] >= lim ? { name: 'Red team', team: 1 } : null; }
   return ents.find(e => !e.zombie && (!e.remote || e.netbot || e.m === net.m) && e.kills >= scoreLimit()) || null;
@@ -822,7 +830,7 @@ function kill(t, src, wname, head) {
       $('deathBy').textContent = fin ? 'Finished off by ' + src.name : 'You bled out';
       $('deathHow').textContent = fin ? wname + (head ? ' \u00b7 headshot' : '') : 'Nobody got to you in time.';
     }
-    if (oneLife()) $('deathHow').textContent += ` \u00b7 you placed #${brAlive().length + 1}`;
+    if (oneLife() && !squadsOn() && brAlive().length) $('deathHow').textContent += ` \u00b7 you placed #${brAlive().length + 1}`;
     // killcam: in modes where you come back, the camera goes to whoever got you (player.js) while you wait
     const cam = !oneLife() && game !== 'zombies' && !self && !down;
     $('death').classList.toggle('killcam', cam); $('killcamTag').hidden = !cam;
@@ -836,6 +844,7 @@ function kill(t, src, wname, head) {
   if (t.ai && mode === 'online') netEvent('bx', t.bid, self ? '' : idOf(src), WNAMES.indexOf(wname), head ? 1 : 0); // a bot I run went down
   scoresChanged(); updateScoreTop();
   if (mode === 'online') checkWinOnline();
+  else if (resolvingStorm) stormElimination = true;
   else if (!self || oneLife()) { // in battle royale the storm can decide it too
     const w = winnerNow(); if (!w) return;
     if (state === 'playing') endGame(w);
@@ -1796,6 +1805,7 @@ function updateLoot(dt) {
   for (const e of [...ents]) if (e.alive && !e.drop && !e.remote && !e.zombie && (e.isPlayer ? state === 'playing' : e.ai)) autoPickup(e);
 }
 export function resetBR() {
+  brPlace = 0;
   newBrSeed();
   resetFlight(); resetLoot(); resetSupply(); resetStorm(); resetSolids(); hideSelf();
   MM.at = 0;
@@ -1824,7 +1834,7 @@ export function setState(s) {
   $('hud').hidden = s === 'menu' || s === 'lobby';
   if (s !== 'playing') { clearPendingInput(); closeDropBar(true); closeInv(false); for (const k in keys) keys[k] = false; $('board').hidden = true; }
   if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; }
-  if (s === 'over') { $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
+  if (s === 'over') { $('resultLabel').textContent = 'Match over'; $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {
     $('pauseTitle').textContent = 'Paused'; $('resumeBtn').textContent = 'Resume';
     $('pauseMsg').textContent = plWorks === false ? 'Press Resume when you are ready.' : 'Click Resume to grab the mouse again.';
@@ -1967,9 +1977,13 @@ export function beginMatch(m, mine) {
   setTimeout(() => { if (!document.pointerLockElement && state === 'playing' && !touchUI()) toast('Match on! Click to aim'); }, 500);
 }
 export function endGame(winner) {
+  if (state === 'over') return;
   setState('over'); sendLock(false);
-  const won = winner.isPlayer || (alliesOn() && winner.team === player.team);
-  $('overTitle').textContent = winner.isPlayer ? 'You win!' : won ? (squadsOn() ? 'Your squad wins!' : 'Your team wins!') : `${winner.name} wins`;
+  const won = !winner.draw && (winner.isPlayer || (alliesOn() && winner.team === player.team));
+  if (oneLife() && !winner.draw && (won || brPlace)) {
+    $('resultLabel').textContent = (squadsOn() ? 'Squad place #' : 'Place #') + (won ? 1 : brPlace);
+  }
+  $('overTitle').textContent = winner.draw ? 'Draw' : winner.isPlayer ? 'You win!' : won ? (squadsOn() ? 'Your squad wins!' : 'Your team wins!') : `${winner.name} wins`;
   endSpec();
   if (won) sfx.kill();
   gainXP(P.XP.match + (won ? P.XP.win : 0), { match: true, win: won, event: game === EVENT.game && won ? EVENT.look : null }); // the event's uniform takes a win
@@ -2045,6 +2059,18 @@ function menuWarm(t) {
   const m = menuMap(); if (m === currentMap) mapSince = 0; else if (!mapSince) mapSince = t; else if (t - mapSince > 600) { setMap(m); setupBots(5, 'normal'); warm = 3; mapSince = 0; }
   if (warm > 0) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
 }
+// All victims of one offline storm pulse count before deciding the result.
+let resolvingStorm = false, stormElimination = false;
+function tickStorm(dt) {
+  resolvingStorm = mode !== 'online' && state === 'playing' && oneLife();
+  updateStorm(dt);
+  resolvingStorm = false;
+  if (stormElimination) {
+    stormElimination = false;
+    const winner = winnerNow();
+    if (winner) endGame(winner);
+  }
+}
 export function tick(t, draw = true) {
   if (!sizeObserver || viewRatio !== Math.min(devicePixelRatio || 1, Q.px)) resize();
   if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
@@ -2062,7 +2088,7 @@ export function tick(t, draw = true) {
       if (!e.remote && (e.knock || e.rev)) { updateKnock(e, dt); updateRevive(e); }
     }
     if (mode === 'online') { updateRemotes(dt); updateRoster(); }
-    updateZombies(dt); updateAim(); updateStorm(dt); updateCod(dt); updateFlight(); updateSupply(dt); updateLoot(dt); updateVehicles(dt);
+    updateZombies(dt); updateAim(); tickStorm(dt); updateCod(dt); updateFlight(); updateSupply(dt); updateLoot(dt); updateVehicles(dt);
     updateNades(dt); updateParts(dt);
     updateEffects(dt, now, camera);
     for (let i = piles.length - 1; i >= 0; i--) { const age = now - piles[i].born; if (age > 14) { piles[i].g.scale.setScalar(Math.max(0.01, 1 - (age - 14))); if (age > 15) { clearPile(piles[i]); piles.splice(i, 1); continue; } } updateFallen(piles[i], dt); }

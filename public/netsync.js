@@ -126,12 +126,12 @@ export function startOnline(code) {
         { game, runner, wave: Z.wave, targets: new Set(Z.byId.keys()) } : null;
       // Catch-up is per peer. Another disconnect may arrive partway
       // through the relay's snapshot. Keep peers we haven't seen yet.
-      if (state !== 'playing') interrupted.clear();
+      if (!activeMatch()) interrupted.clear();
       else if (id !== null) interrupted.delete(id);
       for (const r of [...net.remotes.values()]) {
         if (id !== null && r.peer !== id) continue;
-        if (id === null && state === 'playing' && r.m === net.m && !r.lobby) {
-          if (game === 'tdm') interrupted.set(r.peer, {
+        if (id === null && activeMatch() && r.m === net.m && !r.lobby) {
+          if (game === 'tdm' || oneLife()) interrupted.set(r.peer, {
             game, deaths: r.deaths,
             bots: r.peer === runner ? new Map([...net.bots].map(([key, b]) => [key, b.deaths])) : null
           });
@@ -146,7 +146,7 @@ export function startOnline(code) {
       updateNetStatus();
     },
     onStatus: s => {
-      if (net.status === 'ready' && s !== 'ready') cancelInvDrag();
+      if (net.status === 'ready' && s !== 'ready') { cancelFinish(); cancelInvDrag(); }
       net.status = s; updateNetStatus();
       const message = {
         busy: 'Match in progress. Try again when it ends.',
@@ -160,6 +160,7 @@ export function startOnline(code) {
   netSend(true);
 }
 export function leaveRoom() {
+  cancelFinish();
   if (net.room) net.room.leave();
   net.catchup = 0; net.lootMatch = null; net.lootReplay = []; net.room = null; net.status = ''; net.map = null;
   for (const r of [...net.remotes.values()]) removeRemote(r);
@@ -178,7 +179,7 @@ export function applyRemote(id, s, seat) {
   let r = net.remotes.get(id);
   // Once a new BR round is running, stale snapshots cannot restore the
   // previous squad's inventory, spectator targets or ready votes.
-  if (oneLife() && state === 'playing' && (s.m | 0) < net.m && (!s.lb || r?.m === net.m)) return;
+  if (oneLife() && activeMatch() && (s.m | 0) < net.m && (!s.lb || r?.m === net.m)) return;
   if (s.v !== 1 || !Array.isArray(s.p)) { if (r) removeRemote(r); return; }
   // During recovery the owner may be silent. Only the assigned simulator
   // can bring a ready player into that round. The owner starts later rounds.
@@ -252,7 +253,7 @@ export function applyRemote(id, s, seat) {
     max = sq;
     if (r.m !== net.m) continue;
     if (beforeDrop === undefined) handleNetEvent(r, e);
-    else if (state === 'playing') recoverCredit(beforeDrop, r, s, e);
+    else if (activeMatch()) recoverCredit(beforeDrop, r, s, e);
   }
   net.lastSeq.set(id, max);
   // Process kills before a final wave snapshot can close the scoreboard.
@@ -390,7 +391,7 @@ function remoteDied(r, k, wname, head) {
   bodyC(r, _b); r.drop = null; setCanopy(r, false); bleed(_b, true, 1);
   corpse(r, k);
   addFeed(k, r, wname, head);
-  if (k === player && state === 'playing') creditRemoteKill(r, wname, head);
+  if (k === player && activeMatch()) creditRemoteKill(r, wname, head);
   else if (k && k.ai) { k.kills++; gunGameStep(k); } // a bot I run got them
   if (k && k !== r) noteKill();
   scoresChanged(); updateScoreTop(); checkWinOnline();
@@ -405,13 +406,32 @@ export function updateRemotes(dt) {
     poseSoldier(r, dt);
   }
 }
+// A final storm pulse or trade can arrive in several ordered presences.
+// Allow the last credits to land, then recompute from the current roster.
+let finishTimer;
+function cancelFinish() {
+  clearTimeout(finishTimer);
+  finishTimer = undefined;
+}
+const activeMatch = () => state === 'playing' || (oneLife() && state === 'paused');
 export function checkWinOnline() {
-  if (mode !== 'online' || state !== 'playing') return;
-  const w = winnerNow(); if (w) endGame(w);
+  if (mode !== 'online' || !activeMatch()) return;
+  const w = winnerNow();
+  if (!oneLife()) { if (w) endGame(w); return; }
+  if (!w) { if (finishTimer !== undefined) cancelFinish(); return; }
+  if (finishTimer !== undefined) return;
+  const room = net.room, match = net.m;
+  finishTimer = setTimeout(() => {
+    finishTimer = undefined;
+    if (mode !== 'online' || !oneLife() || !activeMatch() || room !== net.room || match !== net.m) return;
+    const final = winnerNow();
+    if (final) { endGame(final); netSend(true); }
+  }, 180);
 }
 
 // Reconcile local and remote bots when a match-scoped assignment expires.
 export function setMatch(m) {
+  cancelFinish();
   if (net.m !== m) {
     interrupted.clear();
     if (oneLife()) for (const b of [...net.bots.values()]) removeNetBot(b);
