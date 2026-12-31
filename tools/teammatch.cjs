@@ -31,6 +31,10 @@ async function main() {
             const receive = e => {
               if (this.readyState !== 1) return;
               const msg = JSON.parse(e.data);
+              if (window.skipRound && msg.pr?.m === window.skipRound) {
+                window.skipRound = null;
+                return;
+              }
               if (window.partialRetries > 0 && msg.k === 'driver02' && msg.t === 'p') {
                 window.returned.push([...qa.net.remotes.keys()]);
                 window.partialRetries--;
@@ -55,14 +59,21 @@ async function main() {
               fn(e);
             };
             if (!jitter) { super.onmessage = receive; return; }
+            // Timer callbacks can run out of order under load. WebSocket frames cannot.
+            const queue = [];
             let i = 0, due = 0;
             super.onmessage = e => {
               const now = performance.now();
               due = Math.max(due + 2, now + [150, 20, 90, 40][i++ % 4]);
+              const frame = { e, ready: false };
+              queue.push(frame);
               setTimeout(() => {
-                if (this.readyState !== 1) return;
-                if (JSON.parse(e.data).rh === 1) window.refs = (window.refs || 0) + 1;
-                receive(e);
+                frame.ready = true;
+                while (queue[0]?.ready && this.readyState === 1) {
+                  const next = queue.shift().e;
+                  if (JSON.parse(next.data).rh === 1) window.refs = (window.refs || 0) + 1;
+                  receive(next);
+                }
               }, Math.ceil(due - now));
             };
           }
@@ -102,6 +113,11 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (process.argv.includes('--inventory')) {
+      await require('./inventorycheck.cjs')(host, guest, reconnect);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--partial')) {
       const shooter = await connect('driver03');
       const m = await host.evaluate(() => qa.net.m);
@@ -247,14 +263,30 @@ async function main() {
       assert.deepEqual(final[0].slice(1), [151, 26, 'crimson', 1]);
       assert.deepEqual(final[1].slice(1), [0, 0, 'factory', 1]);
       const m = await host.evaluate(() => qa.net.m);
+      if (process.argv.includes('--miss')) await guest.evaluate(n => { window.skipRound = n; }, m + 1);
       await host.evaluate(() => qa.game.playAgain());
       // An old-round death arrives while only the shooter has restarted.
       await guest.evaluate(() => qa.sync.netEvent('x', qa.other().peer, 2, 1));
       const seq = await guest.evaluate(() => qa.net.seq);
       await wait(host, n => qa.net.lastSeq.get('driver02') >= n, seq);
       assert.deepEqual(await stats(host), final[0], 'stale death cannot enter replay');
+      if (process.argv.includes('--miss')) {
+        await wait(guest, () => window.skipRound === null);
+        assert.equal(await guest.evaluate(() => qa.other().m), m, 'missed first rematch frame');
+      }
       await guest.evaluate(() => qa.game.playAgain());
-      await both(pg => wait(pg, n => qa.net.m === n && qa.other().m === n, m + 1));
+      // The harness disables animation frames. Resume ordinary, rate-limited
+      // presence updates while waiting for both views of the new round.
+      await both(pg => pg.evaluate(() => { window.framesTimer = setInterval(() => qa.sync.netSend(false), 50); }));
+      try {
+        await both(pg => wait(pg, n => qa.net.m === n && qa.other().m === n, m + 1));
+      } catch (error) {
+        console.error('Replay expected', m + 1, await both(pg => pg.evaluate(() =>
+          [__spud.state, qa.net.status, qa.net.m, qa.other()?.m, qa.player.kills, qa.player.deaths])));
+        throw error;
+      } finally {
+        await both(pg => pg.evaluate(() => clearInterval(window.framesTimer)));
+      }
       for (const pg of clients) {
         assert.deepEqual(await scores(pg), [0, 0]);
         assert.equal(await pg.evaluate(() => qa.net.ev.some(e => ['x','bx','h'].includes(e[1]))), false);

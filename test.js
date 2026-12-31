@@ -289,9 +289,13 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   assert.equal(fest.cfg.bots, 7); assert.equal(fest.cfg.diff, 'hard', 'the event room has its own bots');
   fest.close();
   const b2 = await open('test', 'bbbb2'); // reconnect with the same id
-  await tick();
+  // A forwarded frame confirms that the replacement socket owns the seat.
+  b2.send(JSON.stringify({ v: 1, n: 'Rejoined' }));
+  for (let i = 0; i < 30 && !a.msgs.some(m => m.pr?.n === 'Rejoined'); i++) await tick();
+  assert.equal(a.msgs.at(-1).pr?.n, 'Rejoined', 'replacement socket is active');
   assert.ok(!a.msgs.some(m => m.t === 'bye'), 'reconnect does not announce a leave');
-  b2.close(); await tick();
+  b2.close();
+  for (let i = 0; i < 30 && !a.msgs.some(m => m.t === 'bye'); i++) await tick();
   assert.deepEqual(a.msgs.at(-1), { t: 'bye', k: 'bbbb2' }, 'leave is announced');
   const res = await fetch(`http://localhost:${PORT}/%2e%2e/server.js`);
   assert.notEqual(res.status, 200, 'no files outside public');
@@ -1020,6 +1024,7 @@ if (chromium) {
       await q.goto(`http://localhost:${PORT}/`); await q.waitForFunction(() => window.__spud?.state === 'menu');
       let r = await q.evaluate(async () => {
         const s = __spud, p = s.player, G = await import('/game.js'), $ = id => document.getElementById(id), names = () => p.guns.map(g => g.name), tile = i => document.querySelector(`[data-inv=g${i}]`); s.startGame(); s.step(2);
+        p.protectUntil = Infinity; // keep the bot from killing the player during mouse input
         // the mouse coming loose as the inventory opens doesn't turn the view
         const look = () => [p.yaw, p.pitch].join(), nudge = () => { const e = new MouseEvent('mousemove', { bubbles: true, buttons: 1 }); Object.defineProperty(e, 'movementX', { value: 90 }); Object.defineProperty(e, 'movementY', { value: 40 }); document.dispatchEvent(e); };
         G.openInv(); const v0 = look(); nudge(); window.__still = look() === v0; G.closeInv(false);
@@ -1038,6 +1043,8 @@ if (chromium) {
         document.addEventListener('keydown', e => {
           if (e.code !== code) return;
           const p = __spud.player;
+          // Fixed Depot spawn. A jump pad legitimately ends a slide in the same tick.
+          p.pos.set(-31, 0, -25); p.vel.set(0, 0, 0);
           p.sprint = true; p.onGround = true; p.slideReady = 0;
           __spud.step(1); window.__slid = p.slide > 0;
         }, { once: true });

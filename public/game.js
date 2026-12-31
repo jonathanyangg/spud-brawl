@@ -52,7 +52,7 @@ import {
 } from './menu.js';
 import { diveOf } from './config.js';
 import { listen } from './space.js';
-import { freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
+import { clearPendingInput, freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
 import { touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
 import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
@@ -798,6 +798,7 @@ function kill(t, src, wname, head) {
   if (oneLife()) { dropAll(t); t.useT = null; }
   t.respawnAt = (t.isPlayer && game === 'zombies') || oneLife() ? Infinity : now + (t.isPlayer ? 4 : 3); // zombies: back next wave
   if (t.isPlayer) {
+    clearPendingInput(); closeInv(false);
     deathPos.copy(camera.position); killer = self ? null : src; t.diedAt = now; KS.lastKiller = self ? null : src;
     $('deathBy').textContent = wname === 'Storm' ? 'The storm got you' : own ? `Killed by your own ${wname === 'RPG' ? 'rocket' : wname.toLowerCase()}` : 'Killed by ' + src.name;
     $('deathHow').textContent = wname === 'Storm' ? 'Stay inside the circle.' : own ? 'Aim it a little further away.' : wname + (head ? ' \u00b7 headshot' : '');
@@ -1169,7 +1170,19 @@ function swapSlots(e, i, j) {
 // with their numbers on hover, and the ammo and heals you carry
 export let invOpen = false, invKey = '', invDrag = -1;
 let invFrom = null, invGhost = null, invPress = ''; // the gun being dragged: where from, its picture under the mouse; what the mouse went down on
-function invDrop() { invDrag = -1; invFrom = null; invGhost?.remove(); invGhost = null; $('inv').classList.remove('over'); }
+// A mouse-up after focus or connection loss must not complete an old trade or drop.
+export function cancelInvDrag() {
+  invPress = '';
+  if (!invFrom) return;
+  invDrop();
+  if (invOpen) renderInv();
+}
+function invDrop() {
+  invPress = ''; invDrag = -1; invFrom = null;
+  invGhost?.remove(); invGhost = null;
+  $('inv').classList.remove('over');
+  for (const slot of $('invGuns').children) slot.classList.remove('drag', 'over');
+}
 export function openInv() {
   const p = player;
   if (!p.alive || p.drop || state !== 'playing') return;
@@ -1210,11 +1223,12 @@ let invHover = ''; // 'g0'..'g3' or a supply's name: what the stats panel shows
   // it lasts, so a key let go of mid-drag stayed down and walked you off
   const under = ev => document.elementFromPoint(ev.clientX, ev.clientY), slotAt = el => el?.closest('#invGuns [data-s]');
   inv.addEventListener('pointerdown', ev => {
-    const el = ev.target.closest('[data-inv]'); invPress = el ? el.dataset.inv : ''; swallow = false; invFrom = null;
-    if (ev.pointerType === 'mouse' && ev.button === 0 && el?.dataset.i && !touchUI() && player.guns.length > 1) invFrom = { x: ev.clientX, y: ev.clientY, el, i: +el.dataset.i };
+    if (invFrom) return;
+    const el = ev.target.closest('[data-inv]'); invPress = el ? el.dataset.inv : ''; swallow = false;
+    if (ev.pointerType === 'mouse' && ev.button === 0 && el?.dataset.i && !touchUI() && player.guns.length > 1) invFrom = { pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, el, i: +el.dataset.i };
   });
   addEventListener('pointermove', ev => {
-    if (!invFrom || !invOpen) return;
+    if (!invFrom || ev.pointerId !== invFrom.pointer || !invOpen) return;
     if (!(ev.buttons & 1)) { invDrop(); renderInv(); return; } // let go of outside the window
     if (invDrag < 0) {
       if (Math.hypot(ev.clientX - invFrom.x, ev.clientY - invFrom.y) < 6) return;
@@ -1224,12 +1238,13 @@ let invHover = ''; // 'g0'..'g3' or a supply's name: what the stats panel shows
     const el = under(ev), to = slotAt(el); inv.classList.toggle('over', el === inv && oneLife()); for (const s of $('invGuns').children) s.classList.toggle('over', s === to);
   });
   addEventListener('pointerup', ev => {
+    if (ev.pointerId !== invFrom?.pointer) return;
     if (invDrag < 0 || !invOpen) { invFrom = null; return; }
     const i = invDrag, el = under(ev), to = slotAt(el); invDrop(); swallow = true; // the click that follows isn't one
     if (to) moveToSlot(player, i, +to.dataset.s); else if (el === inv && oneLife()) dropGun(player, i);
     renderInv();
   });
-  addEventListener('pointercancel', () => { if (invFrom) { invDrop(); if (invOpen) renderInv(); } });
+  addEventListener('pointercancel', ev => { if (ev.pointerId === invFrom?.pointer) cancelInvDrag(); });
   inv.addEventListener('contextmenu', ev => ev.preventDefault());
   inv.addEventListener('click', ev => { if (swallow) { swallow = false; ev.stopPropagation(); ev.preventDefault(); } }, true);
   inv.addEventListener('click', ev => { if (!out(ev)) return; if (touchUI() && invHover) invHint(''); else closeInv(); });
@@ -1696,7 +1711,7 @@ export function setState(s) {
   $('pause').hidden = s !== 'paused';
   $('over').hidden = s !== 'over';
   $('hud').hidden = s === 'menu' || s === 'lobby';
-  if (s !== 'playing') { for (const k in keys) keys[k] = false; $('board').hidden = true; }
+  if (s !== 'playing') { clearPendingInput(); closeInv(false); for (const k in keys) keys[k] = false; $('board').hidden = true; }
   if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; }
   if (s === 'over') { $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {
@@ -1704,7 +1719,7 @@ export function setState(s) {
     $('pauseMsg').textContent = plWorks === false ? 'Press Resume when you are ready.' : 'Click Resume to grab the mouse again.';
   }
   if (s === 'menu' || s === 'over' || s === 'lobby') { $('death').hidden = true; if (document.pointerLockElement) document.exitPointerLock(); }
-  if (s === 'lobby') { $('pause').hidden = true; endSpec(); closeInv(false); }
+  if (s === 'lobby') { $('pause').hidden = true; endSpec(); }
 }
 // Frost Fest: snow falling in a box that follows the camera; each flake wraps around when it leaves the box
 const SNOW_N = 1800, SNOW_R = 28, SNOW_H = 22;
@@ -1823,6 +1838,7 @@ export function beginMatch(m, mine) {
   // The ring travels with the current match number. Never relabel old
   // events as new-round hits or kills. Sequence numbers stay monotonic.
   net.ev = [];
+  resetOrder(); // a respawn keeps slot changes, a new round starts with the saved loadout
   setMatch(m); net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
   resetTeamScore(); resetBR(); resetCod(); clearEffects();

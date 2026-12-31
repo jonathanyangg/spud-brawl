@@ -13,7 +13,7 @@ import { driveVehicle } from './vehicles.js';
 import { initTouch, TOUCH, touchUI } from './touch.js';
 import { KS, perk, streaksOn, useStreak } from './modes/cod.js';
 import {
-  _o, actionFor, binds, bound, camera, canStand, canvas, closeDropBar, closeInv, deathPos, dropBar, dropCamera, dropGun, dropNth, endSlide, game, grip, hideSelf, invOpen, openDropBar, scrollDrop,
+  _o, actionFor, binds, bound, camera, cancelInvDrag, canStand, canvas, closeDropBar, closeInv, deathPos, dropBar, dropCamera, dropGun, dropNth, endSlide, game, grip, hideSelf, invOpen, openDropBar, scrollDrop,
   killer, mode, moveEntity, moveSlot, nextSpec, now, oneLife, openInv, playAgain, player, poseK, rayWorld, reduceMotion, refreshVM, respawn, setState,
   settings, shake, slotIdx, slotOrder, spec, spectate, startHeal, startReload, state, switchWeapon, throwNade, tryFire, useKey, vm
 } from './game.js';
@@ -23,6 +23,8 @@ export const keys = {};
 export let locked = false, plWorks = null, fireLatch = false, triggerUsed = false, zoomed = false, crouchTap = false;
 // out of the scope (and, trigger: let go of the trigger too), from outside this file
 export function releaseAim(trigger) { zoomed = false; if (trigger) fireLatch = false; }
+// Discard taps waiting for a simulation tick without releasing held movement.
+export function clearPendingInput() { crouchTap = false; releaseAim(true); }
 export function requestLock() {
   // some views neither grant nor refuse the lock; fall back to drag-to-aim if nothing happens
   setTimeout(() => { if (!locked && plWorks === null) plWorks = false; }, 1200);
@@ -272,7 +274,15 @@ export function initInput() {
   }, { passive: true });
   // Ctrl+W/T/N can't be blocked in a page, so a crouch bound to Ctrl could close the tab: ask first while in a match
   addEventListener('beforeunload', e => { if (state === 'playing') e.preventDefault(); });
-  addEventListener('blur', () => { for (const k in keys) keys[k] = false; $('board').hidden = true; closeDropBar(true); });
+  const loseFocus = () => {
+    for (const k in keys) keys[k] = false;
+    clearPendingInput();
+    cancelInvDrag();
+    $('board').hidden = true;
+    closeDropBar(true);
+  };
+  addEventListener('blur', loseFocus);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) loseFocus(); });
   document.addEventListener('keydown', e => {
     if (rebinding || (e.target && e.target.tagName === 'INPUT')) return;
     if (e.code === binds.mute && !e.repeat) { toast(toggleMute() ? 'Sound off' : 'Sound on'); }

@@ -8,7 +8,7 @@ import * as P from './progress.js';
 import { applyLook } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
-  CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bleed, bodyC, cfg, corpse, damage, decItems, distVol,
+  CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bleed, bodyC, cancelInvDrag, cfg, corpse, damage, decItems, distVol,
   endGame, ents, game, gunGameStep, hostPeer, idOf, mode, muzzleOf, nearestZombie, newEntity, now, oneLife, openChest, outOfMatch, readyHere, player, poseSoldier, prog,
   refreshVM, resetBR, resetZombies, respawn, revProg, revived, scene, setCanopy, setGame, setMap, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
@@ -131,6 +131,7 @@ export function startOnline(code) {
       updateNetStatus();
     },
     onStatus: s => {
+      if (net.status === 'ready' && s !== 'ready') cancelInvDrag();
       net.status = s; updateNetStatus();
       if (s === 'busy') { toMenu(); toast('That room has a match in progress. Try again when it ends.'); }
       if (s === 'kicked') { toMenu(); toast('The room\'s leader removed you from the room.'); }
