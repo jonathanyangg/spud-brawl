@@ -10,6 +10,8 @@ import { XHAIR, profileChanged } from './front.js';
 import { touchUI } from './touch.js';
 import { sfx } from './audio.js';
 import * as P from './progress.js';
+import { trackOwner } from './account.js';
+import { readTrack } from './tracking.js';
 import { matchProgress, rewardLabels } from './mastery.js';
 import { lookSwatch } from './skins.js';
 import { $, V3, clamp } from './util.js';
@@ -308,7 +310,7 @@ export function showRewards() {
 // Keep the current reward visible alongside XP and newly unlocked items.
 function showMastery() {
   $('mastery')?.remove();
-  const report = matchProgress(prog, game, matchKills, matchHeads, run.unlocks, player.guns[player.weapon]?.id);
+  const report = matchProgress(prog, game, matchKills, matchHeads, run.unlocks, player.guns[player.weapon]?.id, readTrack(trackOwner(), prog));
   if (!report) return;
   const { heading, title, summary, target, rows } = report;
   const card = document.createElement('div');

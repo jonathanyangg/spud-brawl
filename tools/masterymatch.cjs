@@ -83,6 +83,11 @@ async function main() {
       }));
     }, tier);
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (process.argv.includes('--track')) {
+      await require('./trackcamo.cjs')(page, touch, release);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (finish) {
       await require('./finish.cjs')(page, tier);
       assert.deepEqual(errors, []);

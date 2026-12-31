@@ -4,10 +4,11 @@
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, TEAM_COLORS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
-import { ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
+import { canTrack, readTrack, saveTrack } from './tracking.js';
+import { trackedTarget, ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
-import { shop, showGuestSave } from './account.js';
+import { trackOwner, shop, showGuestSave } from './account.js';
 import { setVolume } from './audio.js';
 import { setMusicOn } from './music.js';
 import { gunView } from './gun3d.js';
@@ -141,13 +142,15 @@ function handleReward(id) {
 }
 
 function nextCamo(mode, held) {
-  if (mode === 'br' && held == null) return `<div class="lootGoal"><small>Weapon camos</small>
+  const tracked = trackedTarget(prog, mode, held, readTrack(trackOwner(), prog));
+  if (!tracked && mode === 'br' && held == null) return `<div class="lootGoal"><small>Weapon camos</small>
     Find a gun in a chest. Kills count toward that gun’s camo.</div>`;
-  const report = playGoal(prog, mode, held);
+  const report = tracked ? weaponReport(prog, tracked) : playGoal(prog, mode, held);
   if (!report) return '';
   const { title, heading, summary, target: { camo, goals } } = report;
   const stage = mode === 'gungame' ? ladderHint(report.target.wi, held == null ? null : player.kills) : '';
-  const label = !stage ? heading + ' · ' + summary : held == null
+  const label = tracked ? 'Tracking · ' + summary + (mode === 'gungame' ? ' · ' + ladderHint(tracked.wi) : mode === 'br' && held == null ? ' · Loot' : '')
+    : !stage ? heading + ' · ' + summary : held == null
     ? stage + ' · ' + summary + ' · Career camo' : summary + ' · ' + stage;
   const pending = goals.filter(([, count, total]) => count < total);
   const counts = pending.map(([label, count, total]) =>
@@ -415,7 +418,14 @@ V.smith = {
   html() {
     const g = G(), w = WEAPONS[g];
     const plate = ([id, nm]) => { const o = partOf(id), any = o || attachFor(g, id).some(open_); return `<button type="button" class="plate ${o ? 'f' : ''} ${isPerk(id) ? 'pk' : ''}" data-f="${id}">${ic(o || (any ? attachFor(g, id)[0] : 'lock'))}<span class="k">${nm}${isPerk(id) ? tag(...PERKS[+id[1]].map(q => 'p' + q[0])) : tag(...attachFor(g, id).map(a => P.partKey(a, g)))}</span><span class="nm">${o ? (PERK[o] || ATT[o]).name : any ? 'Empty' : 'Locked'}</span>${o ? dot : ''}</button>`; };
-    const body = camoTab ? `<div class="camos">${camos().map(c => { const ok = P.camoUnlocked(prog, g, c), pr = price(c); return `<button type="button" class="sq ${ok ? '' : 'off'}" data-f="c_${c}" data-key="${c}">${chip(c)}<span>${P.LOOKS[c].name}</span>${tag(`c${g}${c}`)}${prog.camo[g] === c ? dot : ok ? '' : ic('lock')}</button>`; }).join('')}</div><div class="camoNote" id="cn"></div>`
+    const pin = camoTab && readTrack(trackOwner(), prog);
+    const body = camoTab ? `<div class="camoPanel"><div class="camos">${camos().map(c => {
+      const ok = P.camoUnlocked(prog, g, c), trackable = !ok && canTrack(c);
+      const active = pin?.wi === g && pin.camo === c;
+      const toggle = trackable ? ` aria-pressed="${active}" aria-label="Track ${P.LOOKS[c].name} for ${w.name}"` : '';
+      const mark = trackable ? `<b class="trackMark">${active ? 'Tracking' : 'Track'}</b>` : '';
+      return `<button type="button" class="sq ${ok ? '' : 'off'}" data-f="c_${c}" data-key="${c}"${toggle}>${chip(c)}${mark}<span>${P.LOOKS[c].name}</span>${tag(`c${g}${c}`)}${prog.camo[g] === c ? dot : ok ? '' : ic('lock')}</button>`;
+    }).join('')}</div><div class="camoNote" id="cn"></div></div>`
       : `<svg id="ln"></svg><div id="pls" class="${sub ? 'open' : ''}">${plates().map(plate).join('')}</div>${sub ? this.pop() : ''}`;
     return head(w.name + ' Gunsmith', [...(g === 5 ? [] : [['c0', 'Attachments' + count([...P.newsFor(prog, g).filter(k => k[0] === 'a' || k[0] === 'n'), ...prog.news.filter(k => k[0] === 'p')])]]), ['c1', 'Camo' + count(P.newsFor(prog, g).filter(k => k[0] === 'c'))]], camoTab ? 'c1' : 'c0') + body + `<div class="eq">${w.noAtt ? (g === 5 ? 'Camo only' : 'Takes no attachments') : carryText()}</div><div class="sb" id="sb"></div>`
       + (sub === 'buy' ? buyBox(pick) : '') + foot([BACK, ['Enter', 'Select', 'Enter'], ...(camoTab ? [] : [['X', 'Remove', 'x'], ['R', 'Remove all', 'r']]), ['Drag', 'Turn the gun'], ['Wheel', 'Zoom']], equal() || later() || (camoTab ? 'Each gun keeps its own camo' : 'Perks work on every gun you carry'));
@@ -441,7 +451,19 @@ V.smith = {
   enter(id) {
     const g = G(), k = id.slice(2);
     if (id.startsWith('b_')) return buyEnter(id, k2 => { prog.camo[g] = k2; }, 'c_');
-    if (id.startsWith('c_')) { if (P.camoUnlocked(prog, g, k)) { prog.camo[g] = k; changed(); return draw(id); } if (price(k)) { pick = k; return open('buy', 'b_yes'); } return; }
+    if (id.startsWith('c_')) {
+      if (P.camoUnlocked(prog, g, k)) { prog.camo[g] = k; changed(); return draw(id); }
+      if (canTrack(k)) {
+        const owner = trackOwner(), pin = readTrack(owner, prog);
+        const off = pin?.wi === g && pin.camo === k;
+        const saved = saveTrack(owner, off ? null : { wi:g, camo:k });
+        draw(id);
+        if (!saved) $('cn').textContent += ' · This session only';
+        return;
+      }
+      if (price(k)) { pick = k; return open('buy', 'b_yes'); }
+      return;
+    }
     if (id.startsWith('o_')) { if (k !== 'none' && !open_(k)) return; const s = sub, a = attOf(g); if (PERK[k]) prog.perks[PERK[k].slot] = k; else if (k === 'none') prog.att[g] = a.filter(x => ATT[x].slot !== s); else if (full(s)) { $('full').animate([{ opacity: 0.2 }, { opacity: 1 }], 300); $('full').scrollIntoView({ block: 'nearest' }); return; } else prog.att[g] = withPart(a, k); changed(); sub = null; stage({}); return draw(s); }
     open(id, 'o_' + (partOf(id) || 'none'));
   },

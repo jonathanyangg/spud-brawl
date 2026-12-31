@@ -1,5 +1,6 @@
 // Read-only summary of the free camo track. Match counts never enter the save.
 import { GUNGAME, KNIFE, SNIPER, WEAPONS } from './config.js';
+import { canTrack } from './tracking.js';
 import { CAMOS, LOOKS, camoUnlocked, weaponUnlocked } from './progress.js';
 
 // Show one unseen reward without changing slots. Only offer the highest
@@ -38,6 +39,18 @@ export function masteryGoal(p, kills, earned = [], mode) {
 export function weaponGoal(p, wi) {
   const next = CAMOS.find(([id]) => !camoUnlocked(p, wi, id));
   return next ? camoGoal(p, wi, next) : { wi, camo: 'nebula', goals: [] };
+}
+
+// A pin follows a weapon, not a slot. Keep the automatic suggestion in
+// modes where the weapon cannot be used. Practice never earns progress.
+export function trackedTarget(p, mode, held, pin) {
+  if (!pin || mode === 'aim' || !canTrack(pin.camo)) return null;
+  const { wi, camo } = pin;
+  if (!Number.isInteger(wi) || !WEAPONS[wi] || !weaponUnlocked(p, wi) || camoUnlocked(p, wi, camo)) return null;
+  if (mode === 'snipe' ? wi !== SNIPER : mode === 'moon' ? wi !== KNIFE :
+      mode === 'gungame' ? !GUNGAME.includes(wi) :
+      mode !== 'br' && wi !== held && !p.loadout.includes(wi)) return null;
+  return camoGoal(p, wi, CAMOS.find(([id]) => id === camo));
 }
 
 // A paused match knows the weapon in hand, even if the saved loadout
@@ -124,13 +137,16 @@ export function weaponReport(p, focus, n = 0, heads = 0) {
 
 // Keep the match contribution separate from the lifetime counters. A bar
 // may already be full while the other requirement is still outstanding.
-export function matchProgress(p, mode, kills, heads, earned = [], held) {
+export function matchProgress(p, mode, kills, heads, earned = [], held, pin) {
   if (mode === 'aim') return null;
   const scored = kills.some(n => n > 0);
-  const report = scored ? masteryReport(p, kills, earned, heads, mode) : playGoal(p, mode, mode === 'br' ? held : undefined);
+  const tracked = trackedTarget(p, mode, held, pin);
+  const report = tracked ? weaponReport(p, tracked, kills[tracked.wi], heads[tracked.wi])
+    : scored ? masteryReport(p, kills, earned, heads, mode) : playGoal(p, mode, mode === 'br' ? held : undefined);
   if (!report) return null;
   const { target: { wi, goals } } = report;
-  const summary = scored ? report.summary : `No ${WEAPONS[wi].name} kills this match`;
+  if (tracked) report.heading = 'Tracking';
+  const summary = (tracked ? kills[wi] : scored) ? report.summary : `No ${WEAPONS[wi].name} kills this match`;
   const rows = goals.map(([label, count, total]) => {
     const gold = label === 'Gold weapons';
     const before = gold ? count - earned.filter(e => /^c\d+gold$/.test(e.key)).length

@@ -715,3 +715,29 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
   html.touch #ammo{min-width:28px}
   html.touch #ammo b{font-size:22px}
 }
+
+/* Free weapon goals use the existing camo tiles and focus ring. */
+.sq .trackMark{position:absolute;bottom:34%;left:0;padding:2px 4px;background:#0b151ee8;color:#deeffa;font:600 11px/1.1 SairaC,sans-serif;letter-spacing:.05em;text-transform:uppercase}
+.sq[aria-pressed=true] .trackMark{background:#a7daf7;color:#0c1b29}
+.sq[aria-pressed=true]{box-shadow:inset 0 -3px #a7daf7}
+.camoPanel{position:absolute;bottom:8.2rem;left:40rem;right:var(--x);display:flex;flex-direction:column-reverse;gap:8px;pointer-events:none!important}
+.camoPanel .camos,.camoPanel .camoNote{position:static}
+.camoPanel .sq{pointer-events:auto}
+@media(max-height:480px){
+  .camoPanel{left:256px;bottom:38px}
+}
+@media(max-aspect-ratio:1/1),(max-width:700px){
+  .eq,.camoPanel~.sb{display:none}
+  .camoPanel{left:var(--x);bottom:8rem}
+  .camoPanel .camos{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  .camoPanel .sq{width:100%;height:66px}
+  .camoPanel .sq i.chip{height:43px}
+  .camoPanel .sq span{padding:3px 1px;font-size:11px}
+  .camoPanel .sq .trackMark{font-size:10px}
+  .camoPanel .camoNote{font-size:12px;background:#0b151ed9;padding:4px}
+}
+@media(max-height:480px) and (max-width:700px){
+  .camoPanel{bottom:37px}
+  .camoPanel .camos{display:flex;flex-wrap:nowrap;overflow-x:auto;justify-content:start;pointer-events:auto}
+  .camoPanel .sq{flex:0 0 63px}
+}

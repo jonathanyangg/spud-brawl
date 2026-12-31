@@ -12,6 +12,7 @@ const AUTH_KEY = 'spudbrawl-auth';
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let cfg = null, session = null, me = null, prog = null, hooks = {}, pushT = 0, wheelRot = 0, spinning = false;
 // the Gunsmith and Operator screens read this to show prices and Buy buttons
+export const trackOwner = () => me?.id;
 export const shop = { get on() { return !!me; }, get spin() { return !!me?.spinReady; }, get coins() { return me ? me.coins : 0; }, buy };
 
 function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }

@@ -1,0 +1,58 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { newProgress } from '../public/progress.js';
+import { trackedTarget, matchProgress } from '../public/mastery.js';
+import { readTrack, saveTrack } from '../public/tracking.js';
+
+const gold = { wi:0, camo:'gold' };
+const desert = { wi:1, camo:'desert' };
+
+test('tracking follows the weapon across slot changes and compatible modes', () => {
+  const p = newProgress();
+  p.loadout = [1,2,0];
+  for (const mode of ['ffa','tdm','dom','zombies','br','gungame']) {
+    assert.deepEqual(trackedTarget(p, mode, 1, gold), {...gold,goals:[['Kills',0,250],['Headshots',0,50]]});
+  }
+  for (const mode of ['aim','snipe','moon']) assert.equal(trackedTarget(p,mode,undefined,gold),null);
+  p.loadout = [1,2];
+  assert.equal(trackedTarget(p,'ffa',1,gold),null);
+  assert.equal(trackedTarget(p,'br',1,gold).wi,0);
+  for (const camo of ['factory','nebula','unknown']) assert.equal(trackedTarget(p,'br',1,{wi:0,camo}),null);
+});
+
+test('a different weapon scoring never advances the pin, completed goals revert to automatic', () => {
+  const p = newProgress();
+  p.wk[0] = 250; p.wh[0] = 49;
+  const kills = [0,4,0,0,0,0], heads = kills.map(()=>0);
+  const report = matchProgress(p,'ffa',kills,heads,[],1,gold);
+  assert.equal(report.summary,'No SMG kills this match');
+  assert.equal(report.rows[1].previous,49);
+  assert.equal(report.rows[1].text,'1 headshot left');
+  p.wh[0]++;
+  assert.equal(matchProgress(p,'ffa',kills,heads,[],1,gold).target.wi,1);
+  assert.equal(matchProgress(p,'aim',kills,heads,[],1,gold),null);
+});
+
+test('guest, signed-in users and unavailable storage stay separate without changing progression', () => {
+  const p = newProgress(), before = JSON.stringify(p), data = new Map();
+  globalThis.localStorage = {
+    getItem:k=>data.get(k) ?? null, setItem:(k,v)=>data.set(k,v), removeItem:k=>data.delete(k)
+  };
+  saveTrack(null,gold);
+  saveTrack('a',desert);
+  assert.equal(readTrack('b',p),null);
+  assert.deepEqual(readTrack('a',p),desert);
+  assert.deepEqual(readTrack(undefined,p),gold);
+  localStorage.setItem = () => {throw Error('quota');};
+  assert.equal(saveTrack('a',gold),false);
+  assert.deepEqual(readTrack('a',p),gold);
+  assert.equal(JSON.stringify(p),before);
+  p.wk[0]=250; p.wh[0]=50;
+  assert.equal(readTrack(null,p),null);
+  assert.equal(readTrack(null,newProgress()),null);
+  for (const value of ['bad','null','{"wi":99,"camo":"gold"}','{"wi":0,"camo":"invalid"}']) {
+    data.set('spudbrawl-track-guest',value);
+    assert.equal(readTrack(null,p),null);
+  }
+  delete globalThis.localStorage;
+});
