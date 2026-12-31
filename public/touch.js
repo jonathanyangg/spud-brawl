@@ -38,7 +38,7 @@ export function initTouch(a) {
   // a real keyboard or mouse: back to keyboard and mouse controls for good
   const off = () => {
     if (!TOUCH.on) return;
-    TOUCH.on = false; resetStick(); fingers.clear();
+    TOUCH.on = false; resetTouch();
     if (root) { root.remove(); root = null; }
     document.documentElement.classList.remove('touch');
     api.off();
@@ -93,11 +93,10 @@ function build() {
   const up = e => {
     const f = fingers.get(e.pointerId); if (!f) return;
     fingers.delete(e.pointerId);
-    if (f.kind === 'btn') { f.el.classList.remove('on'); api.release(f.a); }
-    else if (f.kind === 'top' && f.el.dataset.k === 'scores') top_('scores', false);
-    else if (f.kind === 'stick') resetStick();
+    releaseFinger(f);
   };
   root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
+  root.addEventListener('lostpointercapture', up);
   root.addEventListener('contextmenu', e => e.preventDefault());
 }
 function top_(k, down) {
@@ -119,13 +118,23 @@ function resetStick() {
   if (!knob) return;
   knob.style.transform = ''; base.classList.remove('live'); base.style.left = base.style.top = '';
 }
+function releaseFinger(f) {
+  if (f.kind === 'btn') { f.el.classList.remove('on'); api.release(f.a); }
+  else if (f.kind === 'top' && f.el.dataset.k === 'scores') api.scores(false);
+  else if (f.kind === 'stick') resetStick();
+}
+// Browser interruptions can lose the final pointerup for every held finger.
+export function resetTouch() {
+  for (const f of fingers.values()) releaseFinger(f);
+  fingers.clear();
+}
 // every frame: show the controls only while you're in play, and only the buttons that apply right now
 export function updateTouch() {
   if (!root) return;
   const show = api.visible();
   if (root.hidden !== !show) {
     root.hidden = !show;
-    if (!show) { for (const [, f] of fingers) if (f.kind === 'btn') { f.el.classList.remove('on'); api.release(f.a); } fingers.clear(); resetStick(); }
+    if (!show) resetTouch();
   }
   if (!show) return;
   const br = api.oneLife();

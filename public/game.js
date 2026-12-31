@@ -798,7 +798,7 @@ function kill(t, src, wname, head) {
   if (oneLife()) { dropAll(t); t.useT = null; }
   t.respawnAt = (t.isPlayer && game === 'zombies') || oneLife() ? Infinity : now + (t.isPlayer ? 4 : 3); // zombies: back next wave
   if (t.isPlayer) {
-    clearPendingInput(); closeInv(false);
+    clearPendingInput(); closeDropBar(true); closeInv(false);
     deathPos.copy(camera.position); killer = self ? null : src; t.diedAt = now; KS.lastKiller = self ? null : src;
     $('deathBy').textContent = wname === 'Storm' ? 'The storm got you' : own ? `Killed by your own ${wname === 'RPG' ? 'rocket' : wname.toLowerCase()}` : 'Killed by ' + src.name;
     $('deathHow').textContent = wname === 'Storm' ? 'Stay inside the circle.' : own ? 'Aim it a little further away.' : wname + (head ? ' \u00b7 headshot' : '');
@@ -843,7 +843,7 @@ function knockDown(t, src, wname, head) {
   t.useT = null; t.rev = null; t.reloading = false; t.sprint = false; t.slide = 0; t.crouchOn = false;
   if (t.vehicle) exitVehicle(t);
   addFeed(by, t, wname, head, true);
-  if (t.isPlayer) { releaseAim(false); $('scope').hidden = true; closeInv(false); shake = Math.max(shake, 0.25); toast('Knocked down: crawl to your squad'); }
+  if (t.isPlayer) { clearPendingInput(); closeDropBar(true); $('scope').hidden = true; closeInv(false); shake = Math.max(shake, 0.25); toast('Knocked down: crawl to your squad'); }
   if (by && by.isPlayer) { sfx.kill(); toast('Knocked <em></em>', t.name, head); }
   if (mode === 'online' && (t.isPlayer || t.ai)) netEvent('kn', idOf(t), idOf(by), WNAMES.indexOf(wname), head ? 1 : 0);
   scoresChanged();
@@ -1169,10 +1169,10 @@ function swapSlots(e, i, j) {
 // opens over the game (which keeps running) and frees the mouse: guns you can drag into a new order or click to hold,
 // with their numbers on hover, and the ammo and heals you carry
 export let invOpen = false, invKey = '', invDrag = -1;
-let invFrom = null, invGhost = null, invPress = ''; // the gun being dragged: where from, its picture under the mouse; what the mouse went down on
+let invFrom = null, invGhost = null, invPress = '', invTouched = false; // the gun being dragged: where from, its picture under the mouse; what the mouse went down on
 // A mouse-up after focus or connection loss must not complete an old trade or drop.
 export function cancelInvDrag() {
-  invPress = '';
+  invTouched = false; invPress = '';
   if (!invFrom) return;
   invDrop();
   if (invOpen) renderInv();
@@ -1185,8 +1185,9 @@ function invDrop() {
 }
 export function openInv() {
   const p = player;
-  if (!p.alive || p.drop || state !== 'playing') return;
-  invOpen = true; invKey = ''; renderInv(); $('inv').hidden = false;
+  if (!p.alive || p.knock || p.drop || state !== 'playing') return;
+  closeDropBar(true);
+  invOpen = true; invTouched = false; invKey = ''; renderInv(); $('inv').hidden = false;
   letGo('shoot', 'scope'); releaseAim(true); // everything you move with stays held
   freeMouse();
 }
@@ -1224,8 +1225,10 @@ let invHover = ''; // 'g0'..'g3' or a supply's name: what the stats panel shows
   const under = ev => document.elementFromPoint(ev.clientX, ev.clientY), slotAt = el => el?.closest('#invGuns [data-s]');
   inv.addEventListener('pointerdown', ev => {
     if (invFrom) return;
+    invTouched = ev.pointerType !== 'mouse';
     const el = ev.target.closest('[data-inv]'); invPress = el ? el.dataset.inv : ''; swallow = false;
-    if (ev.pointerType === 'mouse' && ev.button === 0 && el?.dataset.i && !touchUI() && player.guns.length > 1) invFrom = { pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, el, i: +el.dataset.i };
+    if (ev.pointerType === 'mouse' && ev.button === 0 && el?.gun && !touchUI() && player.guns.length > 1)
+      invFrom = { gun: el.gun, pointer: ev.pointerId, x: ev.clientX, y: ev.clientY, el, i: +el.dataset.i };
   });
   addEventListener('pointermove', ev => {
     if (!invFrom || ev.pointerId !== invFrom.pointer || !invOpen) return;
@@ -1239,14 +1242,27 @@ let invHover = ''; // 'g0'..'g3' or a supply's name: what the stats panel shows
   });
   addEventListener('pointerup', ev => {
     if (ev.pointerId !== invFrom?.pointer) return;
+    // Indices shift on drops, and a pickup can replace a gun in place.
+    if (player.guns[invFrom.i] !== invFrom.gun || !invFrom.el.isConnected) {
+      cancelInvDrag(); swallow = true; return;
+    }
     if (invDrag < 0 || !invOpen) { invFrom = null; return; }
     const i = invDrag, el = under(ev), to = slotAt(el); invDrop(); swallow = true; // the click that follows isn't one
     if (to) moveToSlot(player, i, +to.dataset.s); else if (el === inv && oneLife()) dropGun(player, i);
     renderInv();
   });
-  addEventListener('pointercancel', ev => { if (ev.pointerId === invFrom?.pointer) cancelInvDrag(); });
+  addEventListener('pointercancel', ev => {
+    if (!invFrom || ev.pointerId === invFrom.pointer) cancelInvDrag();
+  });
   inv.addEventListener('contextmenu', ev => ev.preventDefault());
-  inv.addEventListener('click', ev => { if (swallow) { swallow = false; ev.stopPropagation(); ev.preventDefault(); } }, true);
+  // The touch HUD opens this panel on pointerdown. Its follow-up click
+  // can land on the newly exposed backdrop or a button underneath.
+  inv.addEventListener('click', ev => {
+    if (swallow || (touchUI() && ev.detail && !invTouched)) {
+      ev.stopPropagation(); ev.preventDefault();
+    }
+    swallow = invTouched = false;
+  }, true);
   inv.addEventListener('click', ev => { if (!out(ev)) return; if (touchUI() && invHover) invHint(''); else closeInv(); });
 }
 const invSig = () => { const p = player; return [p.weapon, ...p.guns.map((g, i) => g.name + (g.rar | 0) + (g.build | 0) + ':' + p.ammo[i] + '@' + g.slot), JSON.stringify(p.res), JSON.stringify(p.heals), p.frags, !!p.knock, binds.w1, binds.w2, binds.w3, binds.w4].join('|'); };
@@ -1266,11 +1282,13 @@ function renderInv() {
     el.dataset.s = s; // every slot, full or not, takes a dropped gun
     const key = `<span class="k">${touchUI() ? '' : keyName(binds['w' + (s + 1)] || '')}</span>`;
     if (!g) { el.type = 'button'; el.className = 'invGun empty'; el.tabIndex = -1; el.innerHTML = `<span class="n">Empty</span>${key}`; slots.append(el); continue; }
+    el.gun = g;
     el.className = `invGun${i === p.weapon ? ' on' : ''}${invMelee(g) ? ' melee' : ''}`; el.dataset.i = i;
     if (br && !invMelee(g)) el.style.setProperty('--rar', rarCss(g.rar));
     const am = AMMO_OF[g.id];
     el.innerHTML = `<span class="n">${styleName(g)}</span>${key}<img src="${invPic(g)}" alt="" draggable="false">${am ? `<span class="a">${p.ammo[i]} <s>/ ${br ? p.res[am] | 0 : g.mag}</s></span>` : ''}<span class="p">${(g.att || []).map(a => `<i>${ic(a)}</i>`).join('')}</span>`;
-    wire(el, 'g' + s, () => { switchWeapon(p, i); renderInv(); }, br ? () => { dropGun(p, i); renderInv(); } : null);
+    wire(el, 'g' + s, () => { if (p.guns[i] === g) switchWeapon(p, i); renderInv(); },
+      br ? () => { if (p.guns[i] === g) dropGun(p, i); renderInv(); } : null);
     if (!br && !invMelee(g) && g.att?.length) gunPicture({ gun: g.id, att: g.att, camo: prog.camo[g.id] }, u => { const m = el.querySelector('img'); if (m) m.src = u; }); // your own build, drawn once
     slots.append(el);
   }
@@ -1294,7 +1312,14 @@ function invHint(id) {
     : `<header><b>${it.name}</b><em>${it.max ? `${it.have} / ${it.max}` : ''}</em></header><dl>${it.rows.map(([n, v]) => `<div><dt>${n}</dt><dd>${v}</dd></div>`).join('')}</dl>${it.text ? `<p>${it.text}</p>` : ''}`;
   const foot = document.createElement('footer'), btn = (t, f) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.addEventListener('click', f); foot.append(b); };
   const can = oneLife() && (gun ? !invMelee(g) : it.have > 0 && !p.knock);
-  if (touchUI()) { if (it?.use && it.have) btn('Use', () => { closeInv(); startHeal(player, id); }); if (can) btn(gun ? 'Drop' : `Drop ${it.drop}`, () => { if (gun) dropGun(p, i); else dropStuff(p, it.kind, it.k); renderInv(); }); }
+  if (touchUI()) {
+    if (it?.use && it.have) btn('Use', () => { closeInv(); startHeal(player, id); });
+    if (can) btn(gun ? 'Drop' : `Drop ${it.drop}`, () => {
+      if (!gun) dropStuff(p, it.kind, it.k);
+      else if (p.guns[i] === g) dropGun(p, i);
+      renderInv();
+    });
+  }
   else foot.innerHTML = [gun ? (i === p.weapon ? '' : 'Click to hold') : it.use && it.have ? `Click or ${key(it.key)} to use` : it.kind === 'frag' || it.kind === 'throw' ? `${key(it.key)} to throw` : '', can ? `Right click to drop${gun ? '' : ' ' + it.drop}` : gun && p.guns.length > 1 ? 'Drag to swap' : ''].filter(Boolean).map(x => `<span>${x}</span>`).join('');
   if (foot.childNodes.length) tip.append(foot);
   const r = el.getBoundingClientRect(), w = tip.offsetWidth, top = $('invBar').getBoundingClientRect().top; // over the middle of what you point at
@@ -1303,8 +1328,9 @@ function invHint(id) {
 function updateInv() {
   drawDropBar();
   if (!invOpen) return;
-  if (state !== 'playing' || !player.alive) { closeInv(false); return; }
-  if (invDrag < 0 && invSig() !== invKey) renderInv();
+  if (state !== 'playing' || !player.alive || player.knock) { closeInv(false); return; }
+  if (invFrom && player.guns[invFrom.i] !== invFrom.gun) cancelInvDrag();
+  else if (!invFrom && invSig() !== invKey) renderInv();
 }
 // natural end: you stay crouched; cancelled: you stand (if there's room)
 export function endSlide(p, natural) {
@@ -1418,7 +1444,7 @@ const encItems = list => list.flatMap(it => [it.kind === 'gun' ? 0 : it.kind ===
 export function decItems(flat) {
   const out = [];
   for (let i = 0; i + 2 < flat.length && out.length < 12; i += 3) {
-    const k = flat[i] | 0, t = flat[i + 1] | 0, q = clamp(flat[i + 2] | 0, 1, 999);
+    const k = flat[i] | 0, t = flat[i + 1] | 0, q = clamp(flat[i + 2] | 0, k === 0 ? 0 : 1, 999);
     if (k === 0) { const g = unpackGun(flat[i + 1]); if (g) out.push({ kind: 'gun', ...g, qty: Math.min(q, brGun(g.w, g.r, g.b).mag) }); } // weapon + 10 x rarity + 100 x build; no such gun: nothing
     else if (k === 1 && AMMO_KEYS[t]) out.push({ kind: 'ammo', type: AMMO_KEYS[t], qty: q });
     else if (k === 2 && HEAL_KEYS[t]) out.push({ kind: 'heal', type: HEAL_KEYS[t], qty: q });
@@ -1462,23 +1488,27 @@ export function openDropBar() {
   Object.assign(dropBar, { on: true, at: now, used: false, key: '' }); dropSel(player);
 }
 export function scrollDrop(d) { const l = carried(player), i = dropSel(player, l); if (l.length) { dropBar.sel = l[(i + d + l.length) % l.length][1]; dropBar.used = true; } }
-const dropNow = () => { const l = carried(player), i = dropSel(player, l); if (i >= 0) dropStuff(player, l[i][0], l[i][1]); };
+// Reloading or healing can exhaust a selection while the drop key is held.
+const dropNow = () => {
+  const selected = carried(player).find(([, k]) => k === dropBar.sel);
+  if (selected) dropStuff(player, ...selected);
+};
 export function dropNth(n) { const s = carried(player)[n]; if (!s) return; dropBar.sel = s[1]; dropNow(); dropBar.used = false; dropBar.at = -99; }
 // letting go drops it, unless you only held the key to look
 export function closeDropBar(cancel) { if (!dropBar.on) return; dropBar.on = false; if (!cancel && (dropBar.used || now - dropBar.at < 0.3)) dropNow(); drawDropBar(); }
 export function drawDropBar() {
   const p = player, box = $('dropBar'); if (dropBar.on && (!p.alive || p.knock || p.drop || invOpen || state !== 'playing')) { dropBar.on = false; }
   const show = dropBar.on && (dropBar.used || now - dropBar.at > 0.15); if (!show) { box.hidden = true; dropBar.key = ''; return; }
-  const l = carried(p), i = dropSel(p, l); if (!l.length) { dropBar.on = false; box.hidden = true; return; }
+  const l = carried(p), i = l.findIndex(([, k]) => k === dropBar.sel); if (i < 0) { dropBar.on = false; box.hidden = true; return; }
   const have = ([kind, k]) => (kind === 'ammo' ? p.res[k] : kind === 'heal' ? p.heals[k] : p.frags), key = i + l.map(s => s[1] + have(s)).join(); box.hidden = false; if (key === dropBar.key) return; dropBar.key = key;
   const [kind, k] = l[i], n = kind === 'ammo' ? Math.min(p.res[k], AMMO[k].pack) : 1;
   box.innerHTML = `<div>${l.map((s, j) => `<span class="${j === i ? 'on' : ''}"><kbd class="key">${j + 1}</kbd>${ic(s[0] === 'ammo' ? 'a_' + s[1] : s[1])}<b>${have(s)}</b></span>`).join('')}</div><p>Drop ${lootName({ kind, type: k, qty: n })}</p>`;
 }
 // a gun you carry, as something on the ground: it keeps its rarity and parts
-const gunItem = (g, ammo) => ({ kind: 'gun', w: g.id, qty: Math.max(1, ammo), r: g.rar | 0, b: g.build | 0 });
+const gunItem = (g, ammo) => ({ kind: 'gun', w: g.id, qty: Math.max(0, ammo), r: g.rar | 0, b: g.build | 0 });
 // battle royale: put a gun down at your feet (never the knife). The gun in your hands goes back to the knife.
 export function dropGun(e, i) {
-  if (!oneLife() || !e.alive || e.drop) return;
+  if (!oneLife() || !e.alive || e.knock || e.drop) return;
   const g = e.guns[i];
   if (!g || g.kind === 'melee') { if (e.isPlayer && g) toast("You can't drop the knife"); return; }
   dropItems(e, [gunItem(g, e.ammo[i])]);
@@ -1711,7 +1741,7 @@ export function setState(s) {
   $('pause').hidden = s !== 'paused';
   $('over').hidden = s !== 'over';
   $('hud').hidden = s === 'menu' || s === 'lobby';
-  if (s !== 'playing') { clearPendingInput(); closeInv(false); for (const k in keys) keys[k] = false; $('board').hidden = true; }
+  if (s !== 'playing') { clearPendingInput(); closeDropBar(true); closeInv(false); for (const k in keys) keys[k] = false; $('board').hidden = true; }
   if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; }
   if (s === 'over') { $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {

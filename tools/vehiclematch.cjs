@@ -14,8 +14,10 @@ async function main() {
     browser = await chromium.launch();
     const errors = [], clients = [];
     const wait = (pg, fn, arg) => pg.waitForFunction(fn, arg, { polling: 80, timeout: 30000 });
-    for (const peer of ['driver01', 'driver02']) {
-      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    const inventory = process.argv.includes('--inventory');
+    const peers = inventory ? ['driver01', 'driver02', 'driver03'] : ['driver01', 'driver02'];
+    for (const peer of peers) {
+      const page = await browser.newPage({ hasTouch: inventory && peer === 'driver02', viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
       await page.addInitScript(() => {
         localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'island', game: 'br' });
@@ -25,27 +27,32 @@ async function main() {
         };
       });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
-      await page.evaluate(async id => {
+      await page.evaluate(async ({ id, inventory }) => {
         const { net, settings, player } = __spud;
         const game = await import('/game.js'), sync = await import('/netsync.js'), cars = await import('/vehicles.js');
         net.myPeer = id;
         window.qa = { net, game, sync, cars, player, car: () => cars.VEH[0], other: () => net.remotes.values().next().value,
           send: () => sync.netSend(true), settle: () => { for (let i = 0; i < 35; i++) cars.updateVehicles(.05); } };
         document.querySelector('#nameIn').value = id;
-        Object.assign(settings, { mode: 'online', room: 'tractorqa', game: 'br', map: 'island', bots: 0, sq: 1, pub: false });
+        Object.assign(settings, { mode: 'online', room: 'tractorqa', game: 'br', map: 'island', bots: 0, sq: inventory ? 2 : 1, pub: false });
         __spud.startGame();
-      }, peer);
+      }, { id: peer, inventory });
       await wait(page, () => qa.net.status === 'ready');
       clients.push(page);
     }
     const both = fn => Promise.all(clients.map(fn)), [driver, observer] = clients;
-    await both(pg => wait(pg, () => qa.net.remotes.size === 1 && qa.net.map === 'island'));
+    await both(pg => wait(pg, n => qa.net.remotes.size === n && qa.net.map === 'island', peers.length - 1));
     await both(pg => pg.evaluate(() => { qa.net.ready = true; qa.send(); __spud.renderLobbyUI(); }));
     await both(pg => wait(pg, () => {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();
       return __spud.state === 'playing' && qa.other().alive;
     }));
     await both(pg => pg.evaluate(() => { qa.player.drop = null; qa.send(); }));
+    if (inventory) {
+      await require('./brinventory.cjs')(driver, observer, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     const spawnPose = await driver.evaluate(() => qa.cars.vehicleState(qa.car()));
     const route = await driver.evaluate(() => {
       const v = qa.car(), origin = [v.x, v.z];

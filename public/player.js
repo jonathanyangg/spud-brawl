@@ -10,7 +10,7 @@ import { brAlive, dropPress, updateDrop } from './modes/br.js';
 import { moveMapCursor, pingAim, pingMap } from './ping.js';
 import { $, clamp, rand, V3 } from './util.js';
 import { driveVehicle } from './vehicles.js';
-import { initTouch, TOUCH, touchUI } from './touch.js';
+import { initTouch, resetTouch, TOUCH, touchUI } from './touch.js';
 import { KS, perk, streaksOn, useStreak } from './modes/cod.js';
 import {
   _o, actionFor, binds, bound, camera, cancelInvDrag, canStand, canvas, closeDropBar, closeInv, deathPos, dropBar, dropCamera, dropGun, dropNth, endSlide, game, grip, hideSelf, invOpen, openDropBar, scrollDrop,
@@ -277,6 +277,7 @@ export function initInput() {
   const loseFocus = () => {
     for (const k in keys) keys[k] = false;
     clearPendingInput();
+    resetTouch();
     cancelInvDrag();
     $('board').hidden = true;
     closeDropBar(true);
