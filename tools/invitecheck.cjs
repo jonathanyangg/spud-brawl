@@ -1,4 +1,5 @@
 // node tools/teammatch.cjs --invite. Private local relay and real UI inputs.
+// Add --returncamo to join with an unseen guest unlock and equip while ready.
 const assert = require('node:assert/strict');
 module.exports = async function checkInvite(browser, port, wait) {
   const url = 'http://localhost:' + port + '/', code = 'spud-long-room-12345';
@@ -47,6 +48,12 @@ module.exports = async function checkInvite(browser, port, wait) {
   await wait(host, () => __spud.net.status === 'ready');
   const link = host.url();
   assert.equal(link, url + '#room=' + code);
+  const returning = process.argv.includes('--returncamo');
+  if (returning) await phone.addInitScript(() => {
+    if (sessionStorage.seeded) return;
+    sessionStorage.seeded = '1';
+    localStorage.setItem('spudbrawl-progress', JSON.stringify({ wk: [10], news: ['c0woodland'] }));
+  });
   await phone.goto(link, { timeout: 120000 });
   await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
   await both(draw);
@@ -56,6 +63,39 @@ module.exports = async function checkInvite(browser, port, wait) {
     assert.match(await card.textContent(), expected);
   };
   const fresh = /SMG.*Woodland.*0\/10 kills/s;
+  if (returning) {
+    const equip = '[data-f="equip_c0woodland"]';
+    const inventory = () => phone.evaluate(() => {
+      const { loadout, wk, camo, news } = __spud.prog;
+      return [__spud.state, loadout, wk[0], camo[0], news.includes('c0woodland')];
+    });
+    const worn = ['lobby', [0, 1, 2], 10, 'woodland', false];
+    assert.deepEqual(await inventory(), ['lobby', [0, 1, 2], 10, 'factory', true]);
+    await goal(host, '#ui .playGoal', fresh);
+    assert.equal(await host.locator(equip).count(), 0);
+    await phone.tap('#lobbyReady');
+    await wait(host, () => [...__spud.net.remotes.values()][0]?.ready);
+    await shot('invite-unlock');
+    await phone.tap(equip);
+    assert.deepEqual(await inventory(), worn);
+    assert.equal(await phone.evaluate(() => __spud.net.ready), true);
+    assert.equal(await phone.locator(equip).count(), 0);
+    await wait(phone, () => {
+      const prev = __spud.net.sendAt;
+      __spud.step(1);
+      return __spud.net.sendAt > prev;
+    });
+    await wait(host, () => [...__spud.net.remotes.values()][0]?.cm === 'woodland');
+    assert.equal(await host.evaluate(() => [...__spud.net.remotes.values()][0].ready), true);
+    await phone.reload({ timeout: 120000 });
+    await wait(phone, () => __spud.state === 'lobby' && __spud.net.remotes.size === 1);
+    await both(draw);
+    assert.deepEqual(await inventory(), worn);
+    assert.equal(await phone.locator(equip).count(), 0);
+    assert.deepEqual(errors, []);
+    console.log('Guest equipped Woodland while ready, host saw it, invite reload kept it');
+    return;
+  }
   await both(pg => goal(pg, '#ui .playGoal', fresh));
   for (const mode of ['gungame', 'br', 'ffa']) {
     await host.click('[data-f=mode]');

@@ -2,6 +2,23 @@
 import { GUNGAME, KNIFE, SNIPER, WEAPONS } from './config.js';
 import { CAMOS, LOOKS, camoUnlocked, weaponUnlocked } from './progress.js';
 
+// Show one unseen reward without changing slots. Only offer the highest
+// earned finish per weapon, so equipping Gold never prompts for Woodland.
+// Nebula has one marker per weapon but is a single account-wide milestone.
+export function pendingCamo(p) {
+  for (const wi of new Set([...p.loadout, ...WEAPONS.map(w => w.id)])) {
+    if (!weaponUnlocked(p, wi)) continue;
+    for (let i = CAMOS.length - 1; i > 0; i--) {
+      const camo = CAMOS[i][0], key = 'c' + wi + camo;
+      if (camo === 'nebula' && wi !== p.loadout[0] && p.camo[wi] !== camo) continue;
+      if (!camoUnlocked(p, wi, camo)) continue;
+      if (p.camo[wi] !== camo && p.news.includes(key)) return { wi, camo, key };
+      break;
+    }
+  }
+  return null;
+}
+
 export function masteryGoal(p, kills, earned = [], mode) {
   // If no weapon scored, give the player a target for their primary.
   let wi = mode === 'gungame' ? GUNGAME[0] : p.loadout[0];

@@ -1,6 +1,6 @@
 // node tools/masterycheck.mjs
 import assert from 'node:assert/strict';
-import { ladderHint, matchProgress, playGoal, masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
+import { pendingCamo, ladderHint, matchProgress, playGoal, masteryGoal, masteryReport, rewardLabels } from '../public/mastery.js';
 import { award, newProgress } from '../public/progress.js';
 
 const p = newProgress();
@@ -130,4 +130,19 @@ assert.equal(matchProgress(guest, 'br', zero, zero, [], 2).summary, 'No Sniper k
 assert.equal(matchProgress(guest, 'br', [0,1,0,0,0,0], zero, [], 2).target.wi, 1);
 assert.equal(playGoal(guest, 'aim', 2), null);
 assert.equal(matchProgress(guest, 'gungame', tied, zero).target.wi, 3);
+const returning = newProgress();
+assert.equal(pendingCamo(returning), null);
+returning.news.push('c0woodland', 'c0desert', 'c4woodland');
+returning.wk[4] = 10;
+assert.equal(pendingCamo(returning), null, 'reject stale badges and level-locked RPG');
+returning.wk[0] = 10;
+assert.deepEqual(pendingCamo(returning), { wi: 0, camo: 'woodland', key: 'c0woodland' });
+returning.wk[0] = 25;
+assert.equal(pendingCamo(returning).camo, 'desert');
+returning.camo[0] = 'desert';
+assert.equal(pendingCamo(returning), null, 'no downgrade to unseen Woodland');
+returning.xp = 100000;
+assert.equal(pendingCamo(returning).wi, 4, 'can dress a newly available gun outside the loadout');
+assert.deepEqual(returning.loadout, [0, 1, 2]);
+assert.equal(pendingCamo(newProgress()), null, 'no marker inherited on profile switch');
 console.log('Weapon mastery checks passed');

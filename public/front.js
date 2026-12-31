@@ -4,7 +4,7 @@
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, TEAM_COLORS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
-import { ladderHint, playGoal, weaponGoal, weaponReport } from './mastery.js';
+import { ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
 import { shop, showGuestSave } from './account.js';
@@ -114,6 +114,32 @@ function peek(id) { // looking down the lists changes the picture
 
 const V = {};
 // ---------- Play ----------
+function rewardRow() {
+  const reward = pendingCamo(prog);
+  if (!reward) return '';
+  const { wi, camo, key } = reward, name = P.LOOKS[camo].name, gun = WEAPONS[wi].name;
+  return `<div class="newFinish">
+    <button type="button" data-f="equip_${key}" aria-label="Equip ${name} on ${gun}">${chip(camo)}
+      <span><small>New camo · ${gun}</small><strong>${name}</strong></span><b>Equip</b></button>
+    <button type="button" data-f="dismiss_${key}" aria-label="Dismiss ${name} for ${gun}">×</button></div>`;
+}
+
+function handleReward(id) {
+  // Revalidate against the active profile in case a sync changed the menu.
+  const reward = pendingCamo(prog);
+  if (!reward || sub) return;
+  const { wi, camo, key } = reward;
+  if (id === 'equip_' + key) {
+    prog.camo[wi] = camo;
+    P.looked(prog, key);
+    loadoutChanged();
+    say(P.LOOKS[camo].name + ' equipped · ' + WEAPONS[wi].name);
+  } else if (id === 'dismiss_' + key) {
+    looked(key);
+    draw();
+  }
+}
+
 function nextCamo(mode, held) {
   if (mode === 'br' && held == null) return `<div class="lootGoal"><small>Weapon camos</small>
     Find a gun in a chest. Kills count toward that gun’s camo.</div>`;
@@ -152,8 +178,8 @@ V.play = {
     const S = setup(), o = options(S), line = o.filter(q => ['ts', 'sq', 'bots', 'diff', 'lim'].includes(q[0])).slice(0, 2).map(q => (q[0] === 'bots' ? `${q[3]} bots` : q[0] === 'lim' ? `First to ${q[3]}` : optName(q))), opp = row('net', 'Opponents', cyc('net', S.online ? 'Online' : 'Bots'), S.online ? 'Real players, in a room of up to 12.' : 'Play offline against bots.');
     const name = row('name', 'Callsign', val(esc(settings.name)), 'The name other players see.');
     const body = S.online
-      ? row('find', 'Find a game', '', 'Join a public room, or a friend with their code.', 'big') + row('new', 'Create a room', '', 'Pick the game and map, then invite friends.') + opp + name
-      : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + nextCamo(S.g) + rows(S) + opp + name;
+      ? row('find', 'Find a game', '', 'Join a public room, or a friend with their code.', 'big') + row('new', 'Create a room', '', 'Pick the game and map, then invite friends.') + rewardRow() + opp + name
+      : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + rewardRow() + nextCamo(S.g) + rows(S) + opp + name;
     return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col"><div class="guestSave" hidden></div>${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], playTip(S));
   },
   find: () => `<div class="col fly find"><div id="roomError" role="alert" hidden></div><div id="roomList" aria-live="polite"></div><div class="inp"><label for="joinIn">Room code or invite link</label><input type="text" id="joinIn" maxlength="2048" autocapitalize="none" enterkeyhint="go" autocomplete="off" spellcheck="false" placeholder="spud-"><button type="button" class="btn" data-f="join" id="joinBtn">Join</button></div><p>Private rooms aren't listed: use their code or an invite link. In public rooms each player's game reports its own hits, so a modded one can cheat.</p></div>`,
@@ -162,6 +188,7 @@ V.play = {
   focus: peek,
   turn(id, d) { if (id === 'net') { settings.mode = settings.mode === 'online' ? 'bots' : 'online'; fix(); saveSettings(); } else if (!turnSetup(id, d)) return false; draw(id); return true; },
   enter(id) {
+    if (id.startsWith('equip_') || id.startsWith('dismiss_')) return handleReward(id);
     if (id === 'go') return startGame(); if (id === 'find') return open('find', 'join'); if (id === 'new') { code = freshCode(); return go('create'); }
     if (id === 'name') { go('me'); $('nameIn').focus(); $('nameIn').select(); return; } if (id === 'card') return enterSetup('map');
     if (id === 'join') return joinCode(readRoom($('joinIn'), true)); if (id.startsWith('r_')) { const r = roomList.list?.find(room => room.code === id.slice(2)); if (r && !r.busy && r.players < r.max) joinCode(r.code); return; }
@@ -216,7 +243,7 @@ const seatStatus = q => ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a ma
 V.lobby = {
   html() {
     const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, e = pick && net.remotes.get(pick);
-    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${nextCamo(S.g)}${rows(S, can)}
+    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${rewardRow()}${nextCamo(S.g)}${rows(S, can)}
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
       <div class="lh" id="lobbyMsg"></div><div class="seats${line.length >= 3 ? ' roster' : ''}" role="group" aria-label="Room players">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(teamsOn() ? TEAM_COLORS[p.t] : q.color)}"><b><span title="${esc(q.name)}">${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${seatStatus(q)}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`
@@ -228,6 +255,7 @@ V.lobby = {
   focus: peek,
   turn(id, d) { if (sub) return false; if (!isHost() || lobbyStatus().still) return ['mode', 'map'].includes(id) || id.startsWith('o_'); return turnSetup(id, d); },
   enter(id) {
+    if (id.startsWith('equip_') || id.startsWith('dismiss_')) return handleReward(id);
     if (id === 'rdy') { net.ready = !net.ready; netSend(true); renderLobbyUI(); return focus('rdy'); } if (id === 'leave') return toMenu(); if (id === 'inv') return invite(settings.room);
     if (id.startsWith('seat_')) { const p = id.slice(5); if (p === 'me' || !isHost()) return; pick = p; return open('pl', 'a_lead'); }
     if (id.startsWith('a_')) { if (!isHost() || !net.remotes.has(pick)) return; const p = pick; sub = pick = null; if (id === 'a_lead') net.room?.control({ t: 'lead', k: p }); if (id === 'a_kick') net.room?.control({ t: 'kick', k: p }); return draw('seat_' + p); }

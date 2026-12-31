@@ -75,6 +75,11 @@ async function main() {
       });
     }
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (process.argv.includes('--returncamo')) {
+      await require('./returncamo.cjs')(page, touch);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--guestgoals')) {
       await require('./guestgoals.cjs')(page, touch);
       assert.deepEqual(errors, []);
@@ -283,6 +288,7 @@ async function main() {
       await page.waitForFunction(() => __spud.prog.xp === 90000, null, { polling: 100 });
       assert.equal(reads, 2, 'read a fresh account after replay');
       assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['urban', 51]);
+      assert.equal(await page.locator('.newFinish').count(), 0, 'guest unlock hidden on account');
       if (prolonged) {
         // Reload once while still signed in. The account must not replace
         // the temporary guest copy, even on a subsequent visibility change.
@@ -297,6 +303,7 @@ async function main() {
       assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0]]), ['woodland', 40]);
       if (prolonged) {
         await page.reload({ timeout: 120000 });
+        assert.ok(await page.locator('[data-f="equip_c0desert"]').isVisible(), 'guest reward restored on sign-out and reload');
         const stats = () => page.evaluate(() => {
           const p = __spud.prog;
           return [p.xp, p.matches, p.wk[0], p.camo[0], p.owned];
