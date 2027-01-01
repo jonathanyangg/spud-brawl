@@ -440,7 +440,45 @@ export const muzzleOf = e => e.mesh.userData.muzzle.getWorldPosition(new V3());
 // ---------- pools: particles, tracers, bodies, blasts ----------
 const parts = [], partMats = new Map();
 const partMat = c => { if (!partMats.has(c)) partMats.set(c, new THREE.MeshLambertMaterial({ color: c })); return partMats.get(c); };
-for (let i = 0; i < 280; i++) { const m = new THREE.Mesh(chipGeo, partMat(0xffffff)); m.visible = false; scene.add(m); parts.push({ m, vel: new V3(), life: 0, max: 1, size: 0.1 }); }
+for (let i = 0; i < 280; i++) { const m = new THREE.Mesh(chipGeo, partMat(0xffffff)); m.visible = false; parts.push({ m, vel: new V3(), life: 0, max: 1, size: 0.1 }); }
+// Keep the pool's transforms and bounce physics. Only visible chips go to
+// the GPU, in one Lambert draw with the original linear colours.
+const chips = new THREE.InstancedMesh(chipGeo, partMat(0xffffff), parts.length);
+chips.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+chips.setColorAt(0, chips.material.color);
+chips.instanceColor.setUsage(THREE.DynamicDrawUsage);
+chips.frustumCulled = false;
+chips.visible = false;
+chips.count = 0;
+scene.add(chips);
+const chipView = new THREE.Frustum(), chipProjection = new THREE.Matrix4();
+function packParts() {
+  // The player and scope can move after the simulation's earlier view test.
+  camera.updateMatrixWorld();
+  chipView.setFromProjectionMatrix(chipProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+  let count = 0;
+  for (const { m } of parts) {
+    if (!m.visible) continue;
+    m.updateMatrixWorld();
+    if (!chipView.intersectsObject(m)) continue;
+    chips.setMatrixAt(count, m.matrixWorld);
+    chips.setColorAt(count++, m.material.color);
+  }
+  chips.visible = count > 0;
+  chips.count = count;
+  if (!count) return;
+  for (const attr of [chips.instanceMatrix, chips.instanceColor]) {
+    attr.clearUpdateRanges();
+    attr.addUpdateRange(0, count * attr.itemSize);
+    attr.needsUpdate = true;
+  }
+}
+function resetEffects() {
+  clearEffects();
+  for (const { m } of parts) m.visible = false;
+  chips.visible = false;
+  chips.count = 0;
+}
 let partIdx = 0;
 initEffects(scene);
 export function burst(pos, colors, n, speed, size = 0.12, life = 0.9) {
@@ -1949,7 +1987,7 @@ export function startGame(fromLink = false) {
   clearBodies();
   $('feed').innerHTML = '';
   resetBR(game === EVENT.game ? EVENT.map : mapFor(game, settings.map)); // online, the room's map replaces this once connected
-  resetTeamScore(); resetCod(); clearEffects();
+  resetTeamScore(); resetCod(); resetEffects();
   player.team = teamsOn() || (game === 'br' && mode !== 'online' && (settings.sq | 0) > 1) ? 0 : undefined; // online, the server seats you once connected
   endSpec();
   if (mode === 'online' || !versus()) setupBots(0, settings.diff);
@@ -1996,7 +2034,7 @@ export function beginMatch(m, mine) {
   clearBodies();
   setMatch(m); net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
-  resetTeamScore(); resetBR(); resetCod(); clearEffects();
+  resetTeamScore(); resetBR(); resetCod(); resetEffects();
   if (oneLife() && net.lootMatch === m) receiveLoot(net.lootReplay);
   net.lootReplay = [];
   for (const e of ents) if (e.ai) { e.kills = e.deaths = 0; respawn(e); }
@@ -2157,7 +2195,7 @@ export function tick(t, draw = true) {
   renderer.info.reset(); renderer.clear();
   if (state === 'menu' && !camHold) menuWarm(t);
   if (frontUp() && !camHold) drawFront(renderer, dt); // the menus have their own 3D scene (stage.js)
-  else renderer.render(scene, camera);
+  else { packParts(); renderer.render(scene, camera); }
   if (showVM) { renderer.clearDepth(); renderer.render(vmScene, vmCam); }
   // Fade over the submitted world and hands. Keep the timeout as a ceiling
   // if a tab stops drawing. Airborne starts have no view model.

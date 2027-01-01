@@ -11,6 +11,8 @@ const assert = require('node:assert/strict');
 // on a laptop. Check the reported renderer before interpreting the result.
 async function main() {
   // --pace --pings draws a 6v6 match with five active teammate markers.
+  // --fire samples a fixed five-second firefight and paired world draws.
+  const fire = process.argv.includes('--fire');
   const pings = process.argv.includes('--pings');
   // --cpu --compare path/to/previous/public replays a moving, turning player.
   const compare = process.argv.includes('--compare') && process.argv[process.argv.indexOf('--compare') + 1];
@@ -19,6 +21,7 @@ async function main() {
   // --cpu --profile samples the JS stack, including the 120 warmup ticks.
   const profile = process.argv.includes('--profile');
   const cpu = process.argv.includes('--cpu');
+  assert.ok(!fire || !(layout || cpu || pace || pings || compare), 'Run --fire separately');
   assert.ok(!profile || cpu, 'Use --cpu --profile');
   assert.ok(!pings || pace, 'Use --pace --pings to measure rendered frames');
   assert.ok(!compare || cpu && !layout, 'Use --cpu --compare without --layout');
@@ -68,7 +71,12 @@ async function main() {
       let seed = 42;
       window.resetSeed = () => { seed = 42; };
       Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-    }, { quality, cpu });
+    }, { quality, cpu: cpu || fire });
+    if (fire) await page.route('**/game.js', async route => {
+      const response = await route.fetch();
+      const body = await response.text() + '\nexport { parts, renderer, detonate, updateParts, chips, packParts };';
+      await route.fulfill({ response, body });
+    });
     if (compare) for (const file of ['hud.js', 'soldier.js']) {
       const body = require('node:fs').readFileSync(require('node:path').join(compare, file), 'utf8');
       await page.route('**/' + file, route => sync ? route.fulfill({ contentType: 'text/javascript', body }) : route.continue());
@@ -94,6 +102,12 @@ async function main() {
     }, pings);
     await page.waitForFunction(() => __spud.MODELS.pending === 0 &&
       bench.world.children.every(o => !o.material?.userData.tile || o.material.map), null, { polling: 200, timeout: 90000 });
+    if (fire) {
+      await require('./firebench.cjs')(page);
+      assert.deepEqual(errors, []);
+      await page.close();
+      return;
+    }
     let baseline, metrics;
     if (pings || compare) {
       const session = await page.context().newCDPSession(page);
