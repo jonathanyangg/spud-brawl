@@ -311,7 +311,7 @@ function botShotFx(b) {
   const w = WEAPONS[b.weapon]; if (w.kind === 'melee') return;
   b.shotAt = now; if (!b.hush) b.firedAt = now; // the recoil, and a red dot
   eyePos(b, _o); fwdVec(b.yaw, b.pitch, _f);
-  tracer(muzzleOf(b), _o.clone().addScaledVector(_f, rayWorld(_o, _f, w.range)), false);
+  tracer(muzzleOf(b), _o.clone().addScaledVector(_f, rayWorld(_o, _f, w.range)), false, b);
   sfxShot(w.id, distVol(b.pos), { sup: !!b.su, by: b });
 }
 export function removeNetBot(b) {

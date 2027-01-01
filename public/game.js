@@ -437,8 +437,9 @@ export function poseSoldier(e, dt) {
   // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
   const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * (e.zombie ? 1 : 2) ? 3 : d > Q.slow * (e.zombie ? 0.4 : 1) ? 2 : 1;
   detailFor(m, camera); u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
-  const solve = u.poseN >= every;
+  const solve = u.poseN >= every || (e.shotAt != null && u.poseShot !== e.shotAt);
   if (solve) {
+    u.poseShot = e.shotAt;
     poseModel(m, e, u.poseDt, doing(e, u, u.poseDt));
     u.poseDt = u.poseN = 0;
   }
@@ -530,7 +531,7 @@ function updateParts(dt) {
     p.m.scale.setScalar(p.size * Math.min(1, p.life / p.max * 2));
   }
 }
-export const tracer = streak; // (from, to, mine)
+export const tracer = streak; // (from, to, mine, optional third-person shooter)
 // blood where a round lands: a few drops and a little mist
 export const bleed = (pos, head, size = 0.45) => { burst(pos, BLOOD, head ? 4 : 2, 3, 0.04, 0.5); puff(pos, { color: 0x5a0d0d, size, life: 0.4, rise: 0.1, opacity: 0.7 }); };
 // someone healing: a breath of antiseptic spray and a scrap of torn wrapper, enough to give them away across a street
@@ -832,7 +833,7 @@ function hitscan(shooter, o, d, w, muzzle, acc) {
   }
   const head = zone === 'head';
   const hit = o.clone().addScaledVector(d, best);
-  if (!melee) tracer(muzzle, hit, shooter.isPlayer);
+  if (!melee) tracer(muzzle, hit, shooter.isPlayer, shooter.isPlayer ? null : shooter);
   if (aimHit) { acc.aimHit = true; hitMarker(false, false); sfx.hit(); burst(hit, [0x9aa0a4, 0xffffff], 6, 4, 0.05, 0.5); spark(hit, 6); aimTarget(aimHit); }
   else if (target) {
     let dmg = w.dmg * (head ? w.head : zone === 'legs' ? 0.85 : 1) * (shooter.isPlayer ? 1 : shooter.ai.d.dmg);

@@ -329,7 +329,7 @@ function handleNetEvent(r, e) {
   const type = e[1];
   if (type === 's') {
     const from = muzzleOf(r);
-    for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false);
+    for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false, r.weapon === e[2] ? r : null);
     sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos), { sup: !!r.su, by: r });
     r.shotAt = now;
     if (!r.hush && WEAPONS[e[2] | 0]?.kind !== 'melee') r.firedAt = now; // a red dot for a moment

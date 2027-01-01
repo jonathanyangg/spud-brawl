@@ -286,9 +286,18 @@ class Rig { // forward kinematics over the bones we drive: d = how far each has 
 }
 // one arm (x: -1 left, 1 right) reaching so its palm is at H.p, fingers toward H.f, palm facing H.n
 const wristOf = (H, F, N) => H.p.clone().addScaledVector(F, -0.082).addScaledVector(N, -0.028);
-function reachHand(rig, x, H) {
+function reachHand(rig, x, H, rail = null) {
   const name = x > 0 ? 'Right' : 'Left', F = H.f.normalize(), N = H.n.addScaledVector(F, -H.n.dot(F)).normalize();
-  rig.limb(name + 'Arm', name + 'ForeArm', name + 'Hand', wristOf(H, F, N), H.pole);
+  const wrist = wristOf(H, F, N);
+  if (rail) {
+    // Find the nearest reachable point along the handguard. Clamping
+    // the whole arm alone lets the palm drift sideways off the weapon.
+    const delta = rig.p.LeftArm.clone().sub(wrist);
+    const along = delta.dot(rail), reach = (R.upper + R.fore) * .99;
+    const span = Math.sqrt(Math.max(0, reach*reach - delta.lengthSq() + along*along));
+    wrist.addScaledVector(rail, clamp(along - span, 0, .14));
+  }
+  rig.limb(name + 'Arm', name + 'ForeArm', name + 'Hand', wrist, H.pole);
   rig.put(name + 'Hand', frame(F, N, new THREE.Quaternion()).multiply(R.bones[name + 'Hand'].palmInverse));
 }
 // where a stride puts one foot: k 0..1 through its cycle. On the ground it moves back under the body, then swings
@@ -346,6 +355,12 @@ export function poseModel(g, e, dt, ctx) {
   if (sp > 0.4) { ease(s, 'mx', (e.vel.x * cy - e.vel.z * sy) / sp, 12, dt); ease(s, 'mz', (e.vel.x * sy + e.vel.z * cy) / sp, 12, dt); } // travel in soldier space: -z forward
   const mv = V(s.mx, 0, s.mz); if (mv.lengthSq() > 0.01) mv.normalize(); else mv.set(0, 0, -1);
   const amp = ease(s, 'amp', e.seated || dead ? 0 : clamp(sp / 5.5, 0, 1.15) * (1 - sl) * (1 - air), 12, dt), fwd = -mv.z, moving = clamp(amp * 3, 0, 1);
+  // A shot has already happened. Shoulder the weapon on this pose, then
+  // allow the normal carry blend to return after the firing cooldown.
+  if (ctx.shot <= dt + 1e-6 && ctx.gunId !== 5 && !rel && !m.z) {
+    s.spr = 0;
+    s.pitch = clamp(e.pitch || 0, -1.2, 1.2);
+  }
   const sprint = ease(s, 'spr', (u.runSpeed ?? sp) > 8.1 && fwd > 0.6 && ctx.shot > 0.35 && !rel && !ctx.heal ? 1 : 0, 9, dt) * (1 - sl) * (1 - c);
   const pitch = ease(s, 'pitch', clamp(e.pitch || 0, -1.2, 1.2), 25, dt), breath = Math.sin(s.t * 1.7), ph = u.bob / (Math.PI * 2);
   const blade = ease(s, 'blade', ctx.gunId === 5 ? 0.3 : 1 - 0.75 * Math.min(1, amp), 8, dt) * (1 - seat); // standing side-on behind the gun, squarer on the move
@@ -376,7 +391,10 @@ export function poseModel(g, e, dt, ctx) {
   rig.put('Hips', hips, hip);
 
   // ----- spine, head: the lean and a third of the aim, turned back to face where the gun points -----
-  const aimK = (1 - prone) * (1 - (dead ? 1 : 0)) * (1 - fall), face = (dead ? D0 : quat(0, mix(-0.24 * blade, 0, seat) + Math.sin(u.bob) * -0.1 * amp, 0));
+  // Bring the support shoulder forward while a long gun is shouldered.
+  const brace = !zt && ctx.gunId < 4 && !dead && !ctx.drop ?
+    (1 - sprint) * (1 - heal) * (1 - prone) * (1 - rev) : 0;
+  const aimK = (1 - prone) * (1 - (dead ? 1 : 0)) * (1 - fall), face = (dead ? D0 : quat(0, mix(mix(-0.24 * blade, -.52, brace), 0, seat) + Math.sin(u.bob) * -0.1 * amp, 0));
   const chestPitch = (dead ? 0 : hipPitch * (sl || prone || fall ? 1 : 0.5)) + lean + pitch * 0.32 * aimK;
   const chest = dead ? hips.clone().multiply(quat(lean, 0, 0)) : face.clone().multiply(quat(chestPitch, 0, -hipRoll * 0.6));
   if (skyQ) chest.slerp(skyQ.clone().multiply(quat(lean, 0, 0)), fall);
@@ -422,7 +440,7 @@ export function poseModel(g, e, dt, ctx) {
   const holds = !m.z && ctx.gun !== false && !dead && heal < 0.5 && prone < 0.5 && !(ctx.revive) && !e.seated && !ctx.drop;
   if (knife) { const k = clamp(ctx.shot / 0.32, 0, 1), sw = Math.sin(Math.PI * Math.sqrt(k)) * (k < 1 ? 1 : 0); gp.set(0.2 - sw * 0.24, sh.y - 0.2 + sw * 0.1, -0.34 - sw * 0.32).add(V(sh.x - 0.16, 0, sh.z)); gunQ.copy(quat(pitch * 0.7 + 0.35 - sw * 0.5, 0.25 + sw * 0.9, 0.1)); }
   else if (rpg) gp.set(-0.03, 0.03, -0.27).applyQuaternion(gunQ).add(sh);
-  else gp.set(-0.055, 0.035, -0.075 + kick * 0.03).applyQuaternion(quat(pitch * 0.5, 0, 0)).add(sh).sub(G.stock.clone().applyQuaternion(gunQ));
+  else gp.set(-0.055, 0.035, -0.075 + brace * .035 + kick * 0.03).applyQuaternion(quat(pitch * 0.5, 0, 0)).add(sh).sub(G.stock.clone().applyQuaternion(gunQ));
   if (!knife && sprint > 0.01) { gunQ.slerp(quat(-0.45, 0.95, 0.35), sprint); gp.lerp(V(0.13, sh.y - 0.27 + Math.sin(u.bob * 2) * 0.015, -0.27 + sh.z), sprint); } // sprinting: across the chest
   if (rel && !knife) { const t = Math.sin(Math.PI * clamp(rel * 1.05, 0, 1)), k = Math.min(1, t * 2.2); gunQ.multiply(quat(0.32 * k, 0.1 * k, 0.3 * k)); gp.y -= 0.045 * k; gp.z += 0.02 * k; }
   if (air > 0.01) gp.y -= 0.03 * air;
@@ -462,7 +480,7 @@ export function poseModel(g, e, dt, ctx) {
     if (skyQ) { const w = Math.sin(s.t * 10 + x * 1.7) * 0.016; go(H, fall, inBody(x * mix(0.54, 0.36, dv), mix(0.78, 0.0, dv), mix(0.1, 0.2, dv) + w), turned(x * mix(0.35, 0.12, dv), mix(1, -1, dv), 0.1), turned(-x * 0.9 * dv, 0, -1 + 0.6 * dv), turned(x, mix(-0.5, 0.2, dv), mix(0.15, 0.7, dv))); }
     if (prone > 0.01) { const k = drag * x; go(H, prone, V(x * (0.24 - 0.03 * k), 0.045, -0.62 - 0.2 * k), V(-x * 0.15, 0, -1), V(0, -1, 0), V(x * 1, 0.35, 0.5)); }
     if (dead) { const D = ctx.dead, t = smooth(clamp(dead * 1.25, 0, 1)), b = D.dir, sh0 = rig.p[x > 0 ? 'RightArm' : 'LeftArm']; go(H, t, x === D.side ? V(sh0.x + x * 0.42, 0.06, sh0.z + b * 0.12) : V(sh0.x + x * 0.2, b > 0 ? 0.2 : 0.06, sh0.z - b * 0.33), V(x * 0.6, 0, -b * 0.6), V(0, b > 0 && x === D.side ? 1 : -1, 0), V(x, b > 0 ? 0.4 : 0.6, 0.1)); }
-    reachHand(rig, x, H);
+    reachHand(rig, x, H, x < 0 && holds && !knife && !rpg && !rel ? turn(Z) : null);
   }
   if (m.eyes) { m.eyes.visible = dead < 0.6; m.eyes.scale.setScalar(m.eyeK || 1); } // the light goes out of them
   const fing = m.z ? 'claw' : holds || heal > 0.5 || seat > 0.5 || glide > 0.5 ? 'grip' : 'open'; // hands closed on something, or open

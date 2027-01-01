@@ -138,7 +138,12 @@ function spray(pos, n, speed, life, w) {
 // bright chips off metal or stone
 export const spark = (pos, n = 4) => spray(pos, n, 6, 0.22, 0.012);
 // a tracer from a to b. mine: from your own gun
-export function streak(a, b, mine) { const s = S[trI++ % TR]; s.on = true; s.spark = false; s.t = 0; s.life = 0.08; s.w = 0.022; s.a.copy(a); s.b.copy(b); s.r = 2.4; s.g = mine ? 2 : 1.35; s.bl = mine ? 1.1 : 0.5; }
+export function streak(a, b, mine, actor = null) {
+  const s = S[trI++ % TR];
+  s.actor = actor;
+  s.weapon = actor?.weapon;
+  s.on = true; s.spark = false; s.t = 0; s.life = 0.08; s.w = 0.022; s.a.copy(a); s.b.copy(b); s.r = 2.4; s.g = mine ? 2 : 1.35; s.bl = mine ? 1.1 : 0.5;
+}
 
 const byDepth = (a, b) => b.d - a.d;
 export function updateEffects(dt, now, camera) {
@@ -157,6 +162,13 @@ export function updateEffects(dt, now, camera) {
   puffs.mesh.visible = n > 0; puffs.g.instanceCount = n; if (n) for (const k in puffs.A) puffs.A[k].needsUpdate = true;
   let m = 0; const A = streaks.A;
   for (const s of S) if (s.on) {
+    // Network and bot shots arrive before the current pose is solved.
+    // Sample once after posing, then leave the streak fixed in the world.
+    if (s.actor) {
+      const e = s.actor;
+      if (e.alive && e.weapon === s.weapon && e.mesh?.visible) e.mesh.userData.muzzle.getWorldPosition(s.a);
+      s.actor = null;
+    }
     s.t += dt; if (s.t >= s.life) { s.on = false; continue; }
     if (s.spark) { s.v.y -= 14 * dt; s.a.addScaledVector(s.v, dt); s.b.copy(s.a); s.a.addScaledVector(s.v, -0.035); }
     A.aA.setXYZ(m, s.a.x, s.a.y, s.a.z); A.aB.setXYZ(m, s.b.x, s.b.y, s.b.z); A.aCol.setXYZW(m, s.r, s.g, s.bl, s.spark ? 1 - s.t / s.life : 1 - (s.t / s.life) ** 2 * 0.8); A.aW.setXY(m, s.w, s.spark ? -1 : s.t / s.life); m++;
@@ -198,4 +210,4 @@ void main() {
 }
 export const updateStorm = (material, now) => { material.uniforms.uT.value = now % 10000; };
 // a new match: nothing left over from the last one (a scorch would hang in the air on another map)
-export function clearEffects() { for (const p of P) { p.on = false; p.d = -1; } for (const s of S) s.on = false; for (const s of scorches) { s.t = 99; s.m.visible = false; } if (puffs) puffs.mesh.visible = streaks.mesh.visible = false; }
+export function clearEffects() { for (const p of P) { p.on = false; p.d = -1; } for (const s of S) { s.on = false; s.actor = null; } for (const s of scorches) { s.t = 99; s.m.visible = false; } if (puffs) puffs.mesh.visible = streaks.mesh.visible = false; }
