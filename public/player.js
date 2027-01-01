@@ -1,6 +1,7 @@
 // The player: input (mouse, keys, pointer lock, the one-shot actions) and each frame's movement and camera.
 // Shooting itself, damage and kills are shared with bots and other players, so they're in game.js.
 import { initAudio, sfx, toggleMute } from './audio.js';
+import { resetStride, stride } from './strides.js';
 import { underfoot } from './footing.js';
 import { EYE, JUMP, KNOCK, MOVE } from './config.js';
 import { showScores, MM, toast, toggleBigMap } from './hud.js';
@@ -102,10 +103,14 @@ function pressCode(code) {
 }
 
 // ---------- player update ----------
-let stepD = 0, airT = 0, wasGround = true; // footsteps
+let airT = 0, wasGround = true; // footsteps
 let skid = null; // the sound of the slide I'm in
 export function updatePlayer(dt) {
   const p = player;
+  if (!p.alive || p.drop || p.vehicle || p.knock) {
+    resetStride(p);
+    airT = 0; wasGround = true;
+  }
   // cut short (a jump, standing up, death, a jump pad) or gone off an edge: the ground stops scraping
   if (skid && (!p.alive || p.slide <= 0 || airT > 0.12)) { skid.stop(0.08); skid = null; }
   if (!p.alive) {
@@ -203,10 +208,8 @@ export function updatePlayer(dt) {
   // your footsteps: one per stride, quieter crouched, none while sliding; a thud when you land
   if (p.onGround && !wasGround && airT > 0.35) sfx.land(Math.min(1, airT), underfoot(p.pos));
   airT = p.onGround ? 0 : airT + dt; wasGround = p.onGround;
-  if (p.onGround && p.slide <= 0 && sp > 1.2) {
-    stepD += sp * dt;
-    if (stepD >= (p.sprint ? 2.5 : 1.9)) { stepD = 0; sfx.step(p.crouch > 0.5 ? 0.3 : p.sprint ? 0.85 : 0.6, underfoot(p.pos), p.sprint); }
-  } else stepD = Math.min(stepD, 1.2);
+  const step = stride(p, sp, dt);
+  if (step) sfx.step(p.crouch > 0.5 ? 0.3 : step === 2 ? 0.85 : 0.6, underfoot(p.pos), step === 2);
   const bobY = reduceMotion ? 0 : Math.sin(vm.bob * 2) * 0.04 * Math.min(1, sp / 6) * (zoomed ? 0 : 1 - vm.ads);
   camera.position.set(p.pos.x, p.pos.y + EYE * poseK(p) + bobY, p.pos.z);
   camera.rotation.set(p.pitch, p.yaw, reduceMotion ? 0 : p.slideK * 0.07);

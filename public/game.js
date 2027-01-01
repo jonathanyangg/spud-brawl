@@ -13,6 +13,7 @@ import {
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, impactPreparations, puff, spark, streak, updateEffects } from './effects.js';
+import { resetStride, stride } from './strides.js';
 import { underfoot } from './footing.js';
 import { blimpSound, initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
@@ -384,10 +385,12 @@ export function poseSoldier(e, dt) {
   }
   const run = e.seated ? 0 : Math.min(1, sp / 6) * (1 - e.slideK), c = e.seated || revTarget(e) ? 1 : e.crouch * (1 - e.slideK), s = e.slideK; // reviving: kneel
   u.bob += dt * sp * 1.9;
-  const ph = Math.floor(u.bob / Math.PI);
-  if (ph !== u.stepPh) {
-    u.stepPh = ph;
-    if (e !== player && sp > 2 && c < 0.5 && !e.seated && !e.drop && !e.zombie && e.alive !== false && state === 'playing') { const v = distVol(e.pos) * (sp > 6.5 ? 1 : 0.7); if (v > 0.08) sfx.step(v * 0.9, underfoot(e.pos), sp > 7.5, e); }
+  if (e !== player && !e.zombie && state === 'playing') {
+    const step = stride(e, sp, dt, solids);
+    if (step && c < 0.5) {
+      const v = distVol(e.pos) * (step === 2 ? 1 : 0.7);
+      if (v > 0.08) sfx.step(v * 0.9, underfoot(e.pos), step === 2, e);
+    }
   }
   const sw = Math.sin(u.bob) * 0.7 * run * (1 - 0.5 * c);
   const hipY = HIP - 0.35 * c - 0.57 * s;
@@ -591,6 +594,7 @@ function pickSpawn(e) {
   return best;
 }
 export function respawn(e) {
+  resetStride(e);
   const s = pickSpawn(e);
   e.pos.set(s[0] + rand(-0.5, 0.5), 0, s[1] + rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
   e.guns = gunsFor(e); e.weapon = e.isPlayer ? 0 : (Math.random() * e.guns.length) | 0; e.prevWeapon = e.guns.length > 1 ? 1 : 0;

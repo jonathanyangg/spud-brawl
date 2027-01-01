@@ -1,4 +1,5 @@
 // Sound effects: recordings (samples.js), and sounds made in Web Audio, which stand in until the files are in.
+import { channel } from './space.js';
 import { loadSamples, play, ready } from './samples.js';
 // ---------- audio ----------
 const TRIM = 0.7937;
@@ -22,12 +23,12 @@ export function initAudio() {
     loadSamples();
   } catch (e) { ac = null; }
 }
-function noise(dur, freq, vol, type = 'lowpass', q = 1, at = 0) {
+function noise(dur, freq, vol, type = 'lowpass', q = 1, at = 0, output = master) {
   if (!ac || muted || vol <= 0.005) return null;
   const t = ac.currentTime + at, s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
   s.buffer = noiseBuf; f.type = type; f.frequency.value = freq; f.Q.value = q;
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
+  s.connect(f); f.connect(g); g.connect(output); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.05);
   return s;
 }
 // rushing air while you fall: a looping recording of a gale, louder and sharper with speed (0 stops it)
@@ -61,12 +62,12 @@ export function blimpSound(d, from = null, aboard = false) {
   eng.src.playbackRate.setTargetAtTime(aboard ? 1 : 340 / (340 + Math.max(-60, Math.min(60, eng.v))), t, 0.2);
   seat.inside = aboard; // riding it, it's all round you
 }
-function tone(freq, dur, vol, type = 'square', to, at = 0) {
+function tone(freq, dur, vol, type = 'square', to, at = 0, output = master) {
   if (!ac || muted || vol <= 0.005) return null;
   const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(freq, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g); g.connect(master); o.start(t); o.stop(t + dur + 0.05);
+  o.connect(g); g.connect(output); o.start(t); o.stop(t + dur + 0.05);
   return o;
 }
 function madeShot(wi, v) {
@@ -162,7 +163,12 @@ const made = {
   chest: (v = 1) => { tone(420, 0.12, 0.15 * v, 'triangle', 620); setTimeout(() => tone(880, 0.22, 0.14 * v, 'triangle'), 110); noise(0.25, 1400, 0.08 * v, 'bandpass', 2); },
   pick: () => tone(900, 0.05, 0.1, 'triangle', 1300),
   // a footstep: a soft scuff and a low thud (v: loudness, from distance and how fast they move)
-  step: (v = 1) => { noise(0.06, 700 + Math.random() * 400, 0.16 * v, 'bandpass', 1.4); tone(85 + Math.random() * 20, 0.05, 0.07 * v, 'sine', 55); },
+  step: (v = 1, from) => {
+    if (!ac || muted) return;
+    const out = from ? channel(from, 0.12) : master;
+    noise(0.06, 700 + Math.random() * 400, 0.16 * v, 'bandpass', 1.4, 0, out);
+    tone(85 + Math.random() * 20, 0.05, 0.07 * v, 'sine', 55, 0, out);
+  },
   crash: (v = 1) => made.land(v),
   land: (v = 1) => { noise(0.12, 500, 0.25 * v, 'bandpass', 1); tone(70, 0.09, 0.12 * v, 'sine', 45); },
   heal: () => { tone(520, 0.12, 0.12, 'sine', 780); setTimeout(() => tone(780, 0.2, 0.12, 'sine'), 120); },
@@ -196,7 +202,7 @@ export const sfx = {
   chest: (v = 1, from) => rec('chest', 0.42 * v, { from }) || made.chest(v),
   pick: () => rec('pick', 0.3) || made.pick(),
   // run: a sprint comes down harder and lower, with your kit shifting on you
-  step: (v = 1, ground = 'grass', run = false, from) => { if (!rec('step-' + ground, 0.24 * v, { from, rate: run ? 0.93 : 1 })) return made.step(v); if (run) rec('gear', 0.15 * v, { from }); },
+  step: (v = 1, ground = 'grass', run = false, from) => { if (!rec('step-' + ground, 0.24 * v, { from, rate: run ? 0.93 : 1 })) return made.step(v, from); if (run) rec('gear', 0.15 * v, { from }); },
   land: (v = 1, ground = 'grass') => { if (!rec('land', 0.32 * v)) return made.land(v); rec('step-' + ground, 0.2 * v, { rate: 0.9 }); },
   crash: (v = 1, from) => rec('crash', 0.38 * v, { from }) || made.crash(v), // something heavy and metal: a tractor into a wall, a crate landing
   heal: () => rec('heal', 0.45) || made.heal(),

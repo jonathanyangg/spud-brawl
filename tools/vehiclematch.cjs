@@ -58,6 +58,11 @@ async function main() {
       return;
     }
     await both(pg => pg.evaluate(() => { qa.player.drop = null; qa.send(); }));
+    if (process.argv.includes('--steps')) {
+      await require('./stepcheck.cjs')(clients, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (botround) {
       await require('./botround.cjs')(clients, wait);
       assert.deepEqual(errors, []);
