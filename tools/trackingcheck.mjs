@@ -56,3 +56,17 @@ test('guest, signed-in users and unavailable storage stay separate without chang
   }
   delete globalThis.localStorage;
 });
+
+test('only a finish earned this round keeps a completed pin in focus after mixed kills', () => {
+  const p = newProgress();
+  p.wk[0] = 10; p.wk[1] = 3;
+  const kills = [1,3,0,0,0,0], heads = kills.map(() => 0);
+  const report = key => matchProgress(p,'ffa',kills,heads,[{key}],1,{wi:0,camo:'woodland'});
+  const next = report('c0woodland');
+  assert.equal(next.heading,'Next camo');
+  assert.equal(next.target.wi,0);
+  assert.equal(next.target.camo,'desert');
+  assert.deepEqual(next.rows,[{count:10,total:25,previous:9,text:'15 kills left'}]);
+  assert.equal(report('c1woodland').target.wi,1);
+  assert.equal(report('c0desert').target.wi,1);
+});

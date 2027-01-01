@@ -141,7 +141,12 @@ export function matchProgress(p, mode, kills, heads, earned = [], held, pin) {
   if (mode === 'aim') return null;
   const scored = kills.some(n => n > 0);
   const tracked = trackedTarget(p, mode, held, pin);
-  const report = tracked ? weaponReport(p, tracked, kills[tracked.wi], heads[tracked.wi])
+  // A completed pin is removed from preferences. Keep its weapon in focus
+  // for this report only, and only when this match earned that exact finish.
+  const finished = pin && Number.isInteger(pin.wi) && canTrack(pin.camo) && WEAPONS[pin.wi] && kills[pin.wi] > 0 &&
+    earned.some(e => e.key === 'c' + pin.wi + pin.camo) && camoUnlocked(p, pin.wi, pin.camo);
+  const focus = tracked || (finished && weaponGoal(p, pin.wi));
+  const report = focus ? weaponReport(p, focus, kills[focus.wi], heads[focus.wi])
     : scored ? masteryReport(p, kills, earned, heads, mode) : playGoal(p, mode, mode === 'br' ? held : undefined);
   if (!report) return null;
   const { target: { wi, goals } } = report;

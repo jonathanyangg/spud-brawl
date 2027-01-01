@@ -261,6 +261,15 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{f
 #overTbl{margin-top:1.2rem}
 #over .actions{flex:none}
 #mastery{display:grid;grid-template-columns:auto 1fr minmax(17rem,40%);align-items:center;gap:1.2rem;background:linear-gradient(105deg,#20394b,#14222e);border-left:2px solid var(--bl);padding:.9rem 1.3rem;font-size:max(12px,1.35rem)}
+#mastery:has(.trackGoal){grid-template-columns:auto minmax(0,1fr) minmax(15rem,34%) auto}
+#mastery .trackGoal{min-width:76px;min-height:40px;padding:4px 9px;background:#1b394e;box-shadow:inset 0 0 0 1px #5289a8;color:var(--ah);font-size:max(12px,1.2rem);text-transform:uppercase;font-weight:600;letter-spacing:.04em}
+#mastery .trackGoal[aria-pressed=true]{background:#b4eaff;color:#102130}
+#mastery .trackGoal:hover,#mastery .trackGoal:focus-visible{outline:2px solid var(--ah);outline-offset:1px}
+@media(max-width:600px){
+  #mastery:has(.trackGoal){grid-template-columns:auto minmax(0,1fr) auto;gap:6px 8px}
+  #mastery .trackGoal{grid-column:3;grid-row:1}
+  #mastery:has(.trackGoal) .targets{grid-column:1/-1}
+}
 #mastery .chip{width:5.2rem;height:5.2rem}
 #mastery small{color:var(--ah);text-transform:uppercase;letter-spacing:.13em;font-size:max(10px,1.1rem);font-weight:600}
 #mastery b{display:block;color:var(--w);font-weight:600}

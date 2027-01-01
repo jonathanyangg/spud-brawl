@@ -88,6 +88,11 @@ async function main() {
       assert.deepEqual(errors, []);
       return;
     }
+    if (process.argv.includes('--report')) {
+      await require('./reportcheck.cjs')(page, touch);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--track')) {
       await require('./trackcamo.cjs')(page, touch, release);
       assert.deepEqual(errors, []);

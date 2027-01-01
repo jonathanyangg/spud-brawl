@@ -596,10 +596,18 @@ const tick = () => new Promise(r => setTimeout(r, 100));
   assert.deepEqual(await changeRoom({ game: 'tdm' }), ['tdm', 'depot'], 'leaving battle royale moves off it');
   other.send(JSON.stringify({ t: 'kick', k: 'kthem1' })); await tick();
   assert.ok(!them.closed, 'only the leader kicks');
-  lead.send(JSON.stringify({ t: 'kick', k: 'kthem1' })); await tick();
+  // Socket close and the leader's departure notice arrive independently.
+  // Bound the wait as for room changes, then check every protocol assertion.
+  async function waitForKick(socket, departure) {
+    const deadline = Date.now() + 3000;
+    while (Date.now() < deadline && (!socket.closed || (departure && !departure()))) await tick();
+  }
+  const departed = () => lead.msgs.some(m => m.t === 'bye' && m.k === 'kthem1');
+  lead.send(JSON.stringify({ t: 'kick', k: 'kthem1' }));
+  await waitForKick(them, departed);
   assert.ok(them.msgs.some(m => m.t === 'kicked') && them.closed, 'kicked and closed');
-  assert.ok(lead.msgs.some(m => m.t === 'bye' && m.k === 'kthem1'), 'everyone sees them go');
-  const back = await open('kthem1'); await tick();
+  assert.ok(departed(), 'everyone sees them go');
+  const back = await open('kthem1'); await waitForKick(back);
   assert.ok(back.msgs.some(m => m.t === 'kicked') && back.closed, 'no way back in');
   for (const s of [lead, other]) s.close(); await tick();
   console.log('kick and island ok');

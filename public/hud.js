@@ -11,8 +11,8 @@ import { touchUI } from './touch.js';
 import { sfx } from './audio.js';
 import * as P from './progress.js';
 import { trackOwner } from './account.js';
-import { readTrack } from './tracking.js';
-import { matchProgress, rewardLabels } from './mastery.js';
+import { readTrack, saveTrack } from './tracking.js';
+import { matchProgress, rewardLabels, trackedTarget } from './mastery.js';
 import { lookSwatch } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
@@ -238,7 +238,13 @@ export function updateHUD(dt, viewportHeight) {
 // ---------- XP and unlocks ----------
 export const run = { xp: 0, unlocks: [], startLv: 1 }; // this match, for the Match over screen
 const matchKills = WEAPONS.map(() => 0), matchHeads = WEAPONS.map(() => 0);
-export function resetRun() { matchKills.fill(0); matchHeads.fill(0); clearPings(); run.xp = 0; run.unlocks = []; run.startLv = P.level(prog); }
+let openingPin, runOwner;
+export function resetRun() {
+  matchKills.fill(0); matchHeads.fill(0); clearPings();
+  run.xp = 0; run.unlocks = []; run.startLv = P.level(prog);
+  runOwner = trackOwner();
+  openingPin = readTrack(runOwner, prog);
+}
 export function gainXP(xp, opts) {
   const r = P.award(prog, xp, opts);
   const wi = opts?.kill?.w;
@@ -310,7 +316,9 @@ export function showRewards() {
 // Keep the current reward visible alongside XP and newly unlocked items.
 function showMastery() {
   $('mastery')?.remove();
-  const report = matchProgress(prog, game, matchKills, matchHeads, run.unlocks, player.guns[player.weapon]?.id, readTrack(trackOwner(), prog));
+  const owner = trackOwner(), pin = readTrack(owner, prog);
+  const completed = owner === runOwner && openingPin && P.camoUnlocked(prog, openingPin.wi, openingPin.camo) ? openingPin : null;
+  const report = matchProgress(prog, game, matchKills, matchHeads, run.unlocks, player.guns[player.weapon]?.id, pin || completed);
   if (!report) return;
   const { heading, title, summary, target, rows } = report;
   const card = document.createElement('div');
@@ -322,6 +330,30 @@ function showMastery() {
        <div class="bar" aria-hidden="true"><i style="width:${100 * previous / total}%"></i><i class="earned" style="width:${100 * (count - previous) / total}%"></i></div>`
     ).join('')}</div>`;
   card.firstElementChild.style.backgroundImage = `url(${lookSwatch(target.camo)})`;
+  // Never replace a pin hidden by the current mode or offer an unreachable
+  // target for the next round. This is the same device preference as Gunsmith.
+  const matches = goal => goal?.wi === target.wi && goal.camo === target.camo;
+  if (owner === runOwner && (!pin || matches(pin)) && trackedTarget(prog, game, undefined, target)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'trackGoal';
+    button.setAttribute('aria-label', `Track ${P.LOOKS[target.camo].name} for ${WEAPONS[target.wi].name}`);
+    const refresh = (on, saved = true) => {
+      button.setAttribute('aria-pressed', String(on));
+      button.textContent = on ? 'Untrack' : 'Track';
+      const label = on ? 'Tracking' : heading === 'Tracking' ? 'Camo goal' : heading;
+      card.querySelector('small').textContent = saved ? label : label + ' · Session only';
+    };
+    refresh(matches(pin));
+    button.onclick = () => {
+      if (state !== 'over' || owner !== trackOwner()) return;
+      const current = readTrack(owner, prog);
+      if ((current && !matches(current)) || !trackedTarget(prog, game, undefined, target)) return showMastery();
+      const on = !matches(current);
+      refresh(on, saveTrack(owner, on ? { wi: target.wi, camo: target.camo } : null));
+    };
+    card.append(button);
+  }
   $('overXp').append(card);
 }
 // victim: who went down (for medals: revenge, longshot)
