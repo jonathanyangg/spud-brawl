@@ -12,10 +12,16 @@ const assert = require('node:assert/strict');
 async function main() {
   // --pace --pings draws a 6v6 match with five active teammate markers.
   const pings = process.argv.includes('--pings');
+  // --cpu --compare path/to/previous/public replays a moving, turning player.
+  const compare = process.argv.includes('--compare') && process.argv[process.argv.indexOf('--compare') + 1];
   const layout = process.argv.includes('--layout');
   const pace = process.argv.includes('--pace');
+  // --cpu --profile samples the JS stack, including the 120 warmup ticks.
+  const profile = process.argv.includes('--profile');
   const cpu = process.argv.includes('--cpu');
+  assert.ok(!profile || cpu, 'Use --cpu --profile');
   assert.ok(!pings || pace, 'Use --pace --pings to measure rendered frames');
+  assert.ok(!compare || cpu && !layout, 'Use --cpu --compare without --layout');
   assert.ok(!layout || cpu, 'Use --cpu --layout for a paired layout comparison');
   assert.ok(!(pace && cpu), "Choose either --pace or --cpu");
   const width = Number(process.argv[2] || 640);
@@ -32,14 +38,15 @@ async function main() {
       once(server, 'exit').then(() => { throw Error('Benchmark server failed to start'); })
     ]);
     browser = await chromium.launch({ headless: !process.argv.includes('--headed') });
-    if (layout) {
+    if (layout || compare) {
       // Reverse order on the second pair. Only compare matching replays.
       let reference;
       for (const sync of [true, false, false, true]) {
-        const { replay, medianMs, p95Ms } = await run(sync);
+        const { replay, medianMs, p95Ms, layouts, styleRecalculations } = await run(sync);
         if (reference) assert.ok(JSON.stringify(reference) === JSON.stringify(replay), 'Replay diverged');
         reference = replay;
-        console.log(sync ? 'per-frame' : 'observer', { medianMs, p95Ms, checkpoints: replay.length });
+        console.log(compare ? (sync ? 'previous' : 'current') : (sync ? 'per-frame' : 'observer'),
+          { medianMs, p95Ms, checkpoints: replay.length, layouts, styleRecalculations });
       }
     } else await run(false);
   } finally {
@@ -62,6 +69,10 @@ async function main() {
       window.resetSeed = () => { seed = 42; };
       Math.random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
     }, { quality, cpu });
+    if (compare) for (const file of ['hud.js', 'soldier.js']) {
+      const body = require('node:fs').readFileSync(require('node:path').join(compare, file), 'utf8');
+      await page.route('**/' + file, route => sync ? route.fulfill({ contentType: 'text/javascript', body }) : route.continue());
+    }
     if (layout) await page.route('**/game.js', async route => {
       const response = await route.fetch();
       const source = await response.text();
@@ -84,13 +95,19 @@ async function main() {
     await page.waitForFunction(() => __spud.MODELS.pending === 0 &&
       bench.world.children.every(o => !o.material?.userData.tile || o.material.map), null, { polling: 200, timeout: 90000 });
     let baseline, metrics;
-    if (pings) {
+    if (pings || compare) {
       const session = await page.context().newCDPSession(page);
       await session.send('Performance.enable');
       metrics = async () => Object.fromEntries((await session.send('Performance.getMetrics')).metrics.map(m => [m.name, m.value]));
       await page.exposeFunction('startMetrics', async () => { baseline = await metrics(); });
     }
-    const result = await page.evaluate(async ({ count, cpu, pace, layout, pings }) => {
+    const profiler = profile && await page.context().newCDPSession(page);
+    if (profiler) {
+      await profiler.send('Profiler.enable');
+      await profiler.send('Profiler.setSamplingInterval', { interval: 100 });
+      await profiler.send('Profiler.start');
+    }
+    const result = await page.evaluate(async ({ count, cpu, pace, layout, pings, turn }) => {
       const replay = [];
       const keys = layout && (await import('/player.js')).keys;
       const { game } = bench;
@@ -142,6 +159,10 @@ async function main() {
           continue;
         }
         if (layout) {
+          if (turn) {
+            if (!i) await startMetrics();
+            __spud.player.yaw = i * Math.PI / 180;
+          }
           keys[game.binds.fwd] = i >= 0 && i % 120 < 40;
           keys[game.binds.scope] = i >= 0 && i % 120 >= 60;
           if (i % 30 === 0) replay.push(__spud.ents.map(e => [...e.pos.toArray(), e.kills, e.hp]));
@@ -152,6 +173,13 @@ async function main() {
         if (!cpu) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
         if (i < 0) continue;
         samples.push(performance.now() - start);
+        if (turn && (i === count - 1 || i % 120 === 0)) {
+          const posed = __spud.ents.filter(e => e.mesh?.userData.model);
+          if (!posed.length) throw Error('Missing soldier rigs');
+          replay.push(posed.map(e => Object.values(e.mesh.userData.model.bones)
+            .map(b => [...b.position.toArray(), ...b.quaternion.toArray()])));
+          replay.push(__spud.ents.map(e => [...e.pos.toArray(), e.kills, e.hp]));
+        }
         if (cpu) continue;
         const info = __spud.info();
         draws.push(info.calls); triangles.push(info.triangles);
@@ -170,13 +198,33 @@ async function main() {
           { medianCalls: percentile(draws, .5), medianTriangles: percentile(triangles, .5) }),
         glError: gl.getError()
       };
-    }, { count, cpu, pace, layout, pings });
-    if (pings) {
+    }, { count, cpu, pace, layout: layout || !!compare, pings, turn: !!compare });
+    if (pings || compare) {
       const end = await metrics();
       result.layouts = end.LayoutCount - baseline.LayoutCount;
       result.styleRecalculations = end.RecalcStyleCount - baseline.RecalcStyleCount;
     }
-    if (!layout) console.log({ quality, cpu, pace, count, ...result });
+    if (profiler) {
+      const { profile: { nodes } } = await profiler.send('Profiler.stop');
+      const byId = new Map(nodes.map(n => [n.id, n]));
+      const totals = new Map();
+      function visit(node) {
+        const name = node.callFrame.functionName;
+        const samples = (node.hitCount || 0) + (node.children || []).reduce((n,id) => n + visit(byId.get(id)), 0);
+        if (name) totals.set(name, (totals.get(name) || 0) + samples);
+        return samples;
+      }
+      visit(nodes[0]);
+      const ticks = totals.get('tick');
+      assert.ok(ticks > 0);
+      const groups = ['updateBot','canSee','moveEntity','rayWorld','poseSoldier','updateHUD','updateCodHud'];
+      console.log('Inclusive % of tick samples (nested costs overlap)', Object.fromEntries(
+        groups.map(k => [k, +((totals.get(k) || 0) * 100 / ticks).toFixed(1)])));
+      console.log('Self samples', nodes.sort((a,b) => b.hitCount-a.hitCount).slice(0,12)
+        .map(n => [n.callFrame.functionName,n.hitCount]));
+      await profiler.detach();
+    }
+    if (!layout && !compare) console.log({ quality, cpu, pace, count, ...result });
     assert.equal(result.glError, 0);
     assert.equal(result.state, 'playing');
     assert.equal(result.soldiers, 12);

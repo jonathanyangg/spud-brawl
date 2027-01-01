@@ -39,6 +39,7 @@ async function main() {
     for (const [width, height] of [[640, 360], [390, 844], [1280, 720]]) {
       await page.setViewportSize({ width, height });
       await waitSize(width, height);
+      await require("./headingcheck.cjs")(page);
       const result = await page.evaluate(async () => {
         const game = await import('/game.js'), ping = await import('/ping.js');
         const layer = document.getElementById('pings'), cross = document.getElementById('cross');

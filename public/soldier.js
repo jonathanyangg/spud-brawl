@@ -36,6 +36,19 @@ function readRest(gltf) {
   R.len = (a, b) => bones[a].p.distanceTo(bones[b].p);
   R.thigh = R.len('LeftUpLeg', 'LeftLeg'); R.shin = R.len('LeftLeg', 'LeftFoot'); R.upper = R.len('LeftArm', 'LeftForeArm'); R.fore = R.len('LeftForeArm', 'LeftHand');
   R.ankle = bones.LeftFoot.p.y;
+  // Parent offsets and inverse rest frames belong to the loaded skeleton.
+  // Both first-person grips and full-body poses use these same constants.
+  for (const b of Object.values(bones)) if (b.parent) b.offset = b.p.clone().sub(bones[b.parent].p);
+  for (const side of ['Left', 'Right']) {
+    for (const joint of ['Leg', 'Foot', 'ForeArm', 'Hand']) {
+      const b = bones[side + joint];
+      const pole = joint === 'Leg' || joint === 'Foot' ? V(0, 0, -1) : Z;
+      b.length = b.offset.length();
+      b.restInverse = frame(b.offset, pole, new THREE.Quaternion()).invert();
+    }
+    const palm = V(side === 'Left' ? -1 : 1, 0, 0);
+    bones[side + 'Hand'].palmInverse = frame(palm, V(0, -1, 0), new THREE.Quaternion()).invert();
+  }
   // finger curls: each finger bone's rest rotation turned toward the palm (rest: T-pose, palms down)
   // how: { curl, trigger, thumb } or, for a fitted grip (grips.js), every joint's own angle in a list
   R.curl = (side, how) => {
@@ -242,7 +255,7 @@ class Rig { // forward kinematics over the bones we drive: d = how far each has 
   constructor(bones) { this.b = bones; this.d = {}; this.p = {}; }
   put(name, d, pos) {
     const r = R.bones[name], bone = this.b[name], par = r.parent;
-    const fixed = this.at?.[name], p = pos ? pos.clone() : fixed ? fixed.clone() : r.p.clone().sub(R.bones[par].p).applyQuaternion(this.d[par]).add(this.p[par]);
+    const fixed = this.at?.[name], p = pos ? pos.clone() : fixed ? fixed.clone() : r.offset.clone().applyQuaternion(this.d[par]).add(this.p[par]);
     this.d[name] = d.clone(); this.p[name] = p;
     if (fixed) bone.position.copy(p).sub(this.p[par]).applyQuaternion(q1.copy(this.d[par]).multiply(R.bones[par].q).invert());
     q1.copy(d).multiply(r.q);
@@ -250,14 +263,13 @@ class Rig { // forward kinematics over the bones we drive: d = how far each has 
     else { bone.quaternion.copy(R.armQ).multiply(q1); bone.position.copy(p).applyQuaternion(R.armQ); }
     return p;
   }
-  // two bones reaching for `to`, bending toward `pole`; restPole: which way the joint bends at rest
-  limb(up, mid, end, to, pole, restPole) {
-    const s = this.put(up, this.d[R.bones[up].parent]), L1 = R.len(up, mid), L2 = R.len(mid, end), dir = to.clone().sub(s), d = clamp(dir.length(), 0.12, (L1 + L2) * 0.998); dir.normalize();
+  // two bones reaching for `to`, bending toward `pole`
+  limb(up, mid, end, to, pole) {
+    const s = this.put(up, this.d[R.bones[up].parent]), L1 = R.bones[mid].length, L2 = R.bones[end].length, dir = to.clone().sub(s), d = clamp(dir.length(), 0.12, (L1 + L2) * 0.998); dir.normalize();
     const side = pole.clone().addScaledVector(dir, -pole.dot(dir)).normalize(), a = (L1 * L1 - L2 * L2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, L1 * L1 - a * a));
     const joint = s.clone().addScaledVector(dir, a).addScaledVector(side, h), reach = s.clone().addScaledVector(dir, d);
-    const rest = (x, y) => frame(R.bones[y].p.clone().sub(R.bones[x].p), restPole, new THREE.Quaternion()).invert();
-    this.put(up, frame(joint.clone().sub(s), side, new THREE.Quaternion()).multiply(rest(up, mid)));
-    this.put(mid, frame(reach.clone().sub(joint), side, new THREE.Quaternion()).multiply(rest(mid, end)));
+    this.put(up, frame(joint.clone().sub(s), side, new THREE.Quaternion()).multiply(R.bones[mid].restInverse));
+    this.put(mid, frame(reach.clone().sub(joint), side, new THREE.Quaternion()).multiply(R.bones[end].restInverse));
     return reach;
   }
 }
@@ -265,8 +277,8 @@ class Rig { // forward kinematics over the bones we drive: d = how far each has 
 const wristOf = (H, F, N) => H.p.clone().addScaledVector(F, -0.082).addScaledVector(N, -0.028);
 function reachHand(rig, x, H) {
   const name = x > 0 ? 'Right' : 'Left', F = H.f.normalize(), N = H.n.addScaledVector(F, -H.n.dot(F)).normalize();
-  rig.limb(name + 'Arm', name + 'ForeArm', name + 'Hand', wristOf(H, F, N), H.pole, Z);
-  rig.put(name + 'Hand', frame(F, N, new THREE.Quaternion()).multiply(frame(V(x, 0, 0), V(0, -1, 0), new THREE.Quaternion()).invert()));
+  rig.limb(name + 'Arm', name + 'ForeArm', name + 'Hand', wristOf(H, F, N), H.pole);
+  rig.put(name + 'Hand', frame(F, N, new THREE.Quaternion()).multiply(R.bones[name + 'Hand'].palmInverse));
 }
 // where a stride puts one foot: k 0..1 through its cycle. On the ground it moves back under the body, then swings
 // forward in an arc. Returns [along the direction of travel (-1..1), height (0..1), foot pitch]
@@ -352,7 +364,7 @@ export function poseModel(g, e, dt, ctx) {
     if (skyQ) { const w = Math.sin(s.t * 9 + i * 2.4) * 0.018 * (1 + dv); go(inBody(x * mix(0.3, 0.11, dv), mix(-0.56, -0.8, dv), mix(0.5, 0.14, dv) + w), fall, mix(-1.9, -2.9, dv)); pole.lerp(turned(x * mix(0.5, 0.15, dv), -0.2, -1), fall); }
     if (prone > 0.01) { const k = drag * x; go(V(x * (0.16 + 0.1 * Math.max(0, k)), 0.09, 1.08 - 0.22 * Math.max(0, k)), prone, -1.45); pole.lerp(V(x * 0.9, -0.5, -0.2), prone); }
     if (dead) { const D = ctx.dead, t = smooth(clamp(dead * 1.2, 0, 1)), b = D.dir, fold = x === D.side; f.lerp(V(x * 0.17 + D.side * 0.05, 0.1, hip.z - b * (fold ? 0.62 : 0.8)), t); toe = mix(toe, b * 1.1, t); yaw = mix(yaw, -x * 0.5, t); pole.copy(V(x * 0.7, b > 0 ? 1 : 0.2, -0.2 * b)); }
-    rig.limb(side + 'UpLeg', side + 'Leg', side + 'Foot', f, pole, V(0, 0, -1));
+    rig.limb(side + 'UpLeg', side + 'Leg', side + 'Foot', f, pole);
     rig.put(side + 'Foot', quat(toe, yaw, 0)); rig.put(side + 'ToeBase', quat(toe < 0 && !prone && !dead ? toe * 0.35 : toe, yaw, 0));
   }
 

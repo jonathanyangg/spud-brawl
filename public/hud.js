@@ -454,20 +454,54 @@ function drawMinimap() {
   }
   for (const e of squadmates()) if (e !== me) { const [x, y] = pin(e.pos.x, e.pos.z, 8 * u); dot(x, y, 4, e.knock ? '#ff9d3c' : '#7fd464'); }
   if (me.alive || me !== player) arrow(me, 1.05, '#ffffff');
-  if (!big) { const L = 1e4, [x, y] = pin(ox, oz - L, 9 * u); label(g, 'N', x, y + 4.5 * u, 11 * u, '#dff0fb', W); }
+  if (!big) { const L = 1e4, [x, y] = pin(ox, oz - L, 9 * u); drawNorth(g, x, y + 4.5 * u, u, W); }
 }
 function label(g, t, x, y, px, fill, W) { g.font = `600 ${px}px Saira, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const w = g.measureText(t).width / 2 + 4; x = clamp(x, w, W - w); g.lineJoin = 'round'; g.lineWidth = px * 0.28; g.strokeStyle = 'rgba(6,10,14,.85)'; g.strokeText(t, x, y); g.fillStyle = fill; g.fillText(t, x, y); }
+// Rasterize the fixed lettering once per size. Text on a live canvas can
+// force the browser to resolve HUD styles in the middle of a game tick.
+let north, headings;
+function drawNorth(g, x, y, u, W) {
+  if (north?.scale !== u) {
+    const tile = document.createElement('canvas'), half = Math.ceil(12 * u);
+    tile.width = tile.height = half * 2;
+    const ctx = tile.getContext('2d');
+    label(ctx, 'N', half, half * 1.4, 11 * u, '#dff0fb', tile.width);
+    north = { tile, scale: u, half, margin: ctx.measureText('N').width / 2 + 4 };
+  }
+  const { tile, half, margin } = north;
+  g.drawImage(tile, Math.round(clamp(x, margin, W - margin) - half), Math.round(y - half * 1.4));
+}
+function headingStrip(height) {
+  const strip = document.createElement('canvas'), width = 2 * height;
+  strip.width = 24 * width;
+  strip.height = height;
+  const g = strip.getContext('2d');
+  g.textAlign = 'center';
+  for (let a = 0; a < 360; a += 15) {
+    const big = a % 45 === 0;
+    g.font = big ? `600 ${height * .5}px Saira, sans-serif` : `400 ${height * .36}px Saira, sans-serif`;
+    g.fillStyle = big ? '#fff' : '#d3dfe7';
+    const text = big ? ['N','NE','E','SE','S','SW','W','NW'][a / 45] : a;
+    g.fillText(text, (a / 15 + .5) * width, height * (big ? .55 : .52));
+  }
+  return strip;
+}
+// Replace any fallback glyphs once the local Saira faces arrive.
+document.fonts?.addEventListener('loadingdone', () => { north = headings = null; cpKey = ''; });
+
 // ---------- compass: which way you face, with north at 0 ----------
 let cpKey = '', cpW = 0, cpH = 0; addEventListener('resize', () => { cpKey = ''; cpW = 0; MM.w = 0; });
 function drawCompass() {
-  const el = $('compass'), on = settings.compass !== false && state !== 'menu' && !MM.big, me = !player.alive && spec.who ? spec.who : player; el.hidden = !on; if (!on) return;
+  const el = $('compass'), on = settings.compass !== false && state !== 'menu' && !MM.big, me = !player.alive && spec.who ? spec.who : player; if (el.hidden === on) el.hidden = !on; if (!on) return;
   const h = ((-me.yaw * 180 / Math.PI) % 360 + 360) % 360, key = h.toFixed(1); if (key === cpKey) return; cpKey = key;
   const r = Math.min(2, devicePixelRatio || 1); if (!cpW) { cpW = el.width = Math.round(el.clientWidth * r); cpH = el.height = Math.round(el.clientHeight * r); if (!cpW) { cpKey = ''; return; } }
+  if (!cpH) { cpW = 0; cpKey = ''; return; }
+  if (headings?.height !== cpH) headings = headingStrip(cpH);
   const g = el.getContext('2d'), W = cpW, H = cpH, k = W / 130; g.clearRect(0, 0, W, H); g.textAlign = 'center'; g.shadowColor = 'rgba(0,0,0,.8)'; g.shadowBlur = 3 * r;
   for (let d = Math.ceil((h - 65) / 5) * 5; d <= h + 65; d += 5) {
-    const x = W / 2 + (d - h) * k, a = (d + 720) % 360, big = a % 45 === 0, mid = a % 15 === 0; g.globalAlpha = Math.max(0, 1 - Math.pow(Math.abs(d - h) / 65, 3));
+    const x = W / 2 + (d - h) * k, a = (d + 720) % 360, mid = a % 15 === 0; g.globalAlpha = Math.max(0, 1 - Math.pow(Math.abs(d - h) / 65, 3));
     g.fillStyle = '#fff'; g.fillRect(x - r / 2, H * 0.72, r, H * (mid ? 0.2 : 0.11));
-    if (big) { g.font = `600 ${H * 0.5}px Saira, sans-serif`; g.fillText(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][a / 45], x, H * 0.55); } else if (mid) { g.font = `400 ${H * 0.36}px Saira, sans-serif`; g.fillStyle = '#d3dfe7'; g.fillText(a, x, H * 0.52); }
+    if (mid) g.drawImage(headings, a / 15 * 2 * H, 0, 2 * H, H, Math.round(x) - H, 0, 2 * H, H);
   }
   g.globalAlpha = 1; g.fillStyle = '#ffd564'; g.beginPath(); g.moveTo(W / 2 - 4 * r, H); g.lineTo(W / 2 + 4 * r, H); g.lineTo(W / 2, H * 0.8); g.fill();
 }
