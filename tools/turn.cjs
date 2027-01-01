@@ -1,20 +1,26 @@
-// node tools/teammatch.cjs --turn --jitter [--high]
+// node tools/teammatch.cjs --turn --jitter [--high] [--suppressed | --subsonic]
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 module.exports = async (host, viewer, wait) => {
-  await host.evaluate(() => {
+  const quiet = process.argv.includes('--suppressed') ? 1 : process.argv.includes('--subsonic') ? 2 : 0;
+  await host.evaluate(quiet => {
     qa.advance(65);
     const p = qa.player;
     p.pos.set(3,0,-11.2);
     p.vel.set(0,0,0);
     p.yaw = p.pitch = 0;
-    p.guns[p.weapon] = {...__spud.WEAPONS[3], spread:0, kick:0};
+    p.guns[p.weapon] = {...__spud.WEAPONS[3], spread:0, kick:0, sup:quiet===1, hush:quiet===2,
+      att:quiet===1 ? ['sup'] : quiet===2 ? ['subs'] : []};
+    qa.game.refreshVM();
     p.ammo[p.weapon] = 30;
     __spud.keys.KeyW = __spud.keys.ShiftLeft = true;
     qa.send();
-  });
+  },quiet);
   await viewer.evaluate(async () => {
     qa.advance(65);
+    qa.build = (await import('/guns.js')).gunBuild;
+    (await import('/audio.js')).initAudio();
+    qa.sounds = [];
     qa.T = await import('three');
     const g = qa.game, saved = g.scene.onAfterRender;
     g.scene.onAfterRender = r => { qa.renderer = r; };
@@ -56,6 +62,16 @@ module.exports = async (host, viewer, wait) => {
           const end = new T.Vector3().fromBufferAttribute(geom.attributes.aB,0);
           const muzzle = g.muzzleOf(e);
           const axis = new T.Vector3(0,0,-1).transformDirection(m.gun.matrixWorld);
+          const puffs = g.scene.children.find(o=>o.geometry?.attributes.aAdd).geometry;
+          let flash = 0;
+          for (let j=0;j<puffs.instanceCount;j++) {
+            if (puffs.attributes.aAdd.getX(j) && new T.Vector3().fromBufferAttribute(puffs.attributes.aPos,j).distanceTo(muzzle)<.00001) flash++;
+          }
+          out.flash = flash;
+          const expected = qa.build(3,0,e.su ? ['sup'] : []);
+          out.device = [e.su,e.hush,e.mesh.userData.muzzle.position.distanceTo(expected.muzzle),
+            geom.attributes.aCol.getW(0)];
+          expected.dispose();
           out.shot = [i, axis.angleTo(end.sub(from))*180/Math.PI, from.distanceTo(muzzle),e.yaw,e.tyaw];
         }
         if (!k && capture && (i===18 || i===21 || i===48)) {
@@ -76,17 +92,34 @@ module.exports = async (host, viewer, wait) => {
       fs.mkdirSync(process.env.CAPTURE_DIR,{recursive:true});
       fs.writeFileSync(process.env.CAPTURE_DIR+'/'+phase+'.png',Buffer.from(result.snap,'base64'));
     }
-    if (result.shot) shots.push(result.shot);
+    if (result.shot) {
+      shots.push(result.shot);
+      const [sup,hush,error,alpha] = result.device;
+      assert.deepEqual([sup,hush],[quiet===1,quiet!==0]);
+      assert.equal(result.flash,quiet===1 ? 0 : 2);
+      assert.ok(error < .00001,'Muzzle offset from expected tip: '+error);
+      assert.ok(quiet===1 ? alpha > .29 && alpha <= .32 : alpha > .9);
+    }
     rounds += packet.fired;
     assert.equal(packet.fired, Number(!!result.shot), 'shot delivery at '+phase);
     recovery.push(result.carry);
   }
   assert.equal(rounds,4);
+  const samples = await viewer.evaluate(() => qa.sounds.filter(s=>s==='gun-ar' || s==='gun-ar-sup'));
+  assert.deepEqual(samples,Array(rounds).fill(quiet===1 ? 'gun-ar-sup' : 'gun-ar'));
   assert.equal(shots[0][0],21);
   assert.ok(Math.abs(shots[0][3]-shots[0][4]) > 1, 'simulation keeps its gradual turn');
   for (const [,angle,offset] of shots) assert.ok(angle < 4 && offset < .00001, JSON.stringify(shots));
   assert.ok(recovery[18] > .95 && recovery.slice(21,35).every(v=>v < .01));
   assert.ok(recovery[48] > .95);
+  if (process.env.CAPTURE_DIR) {
+    await host.evaluate(() => {
+      __spud.keys.KeyW = __spud.keys.ShiftLeft = false;
+      qa.advance(12);
+      qa.draw();
+    });
+    await host.screenshot({path:process.env.CAPTURE_DIR+'/shooter.png',timeout:60000});
+  }
   const bot = await viewer.evaluate(async () => {
     const {syncBots} = await import('/bots.js');
     const {game:g,T} = qa;

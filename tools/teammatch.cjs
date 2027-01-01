@@ -91,6 +91,16 @@ async function main() {
           }
         };
       }, { map, quality: process.argv.includes('--high') ? 'high' : 'low', jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
+      // Observe the receiver's sample choices without replacing audio playback.
+      if (process.argv.includes('--turn')) await page.route('**/samples.js', async route => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace('export function play(', 'function recordedPlay(') + `
+          export function play(name, opts) {
+            if (opts?.from?.remote) window.qa?.sounds?.push(name);
+            return recordedPlay(name,opts);
+          }`;
+        await route.fulfill({ response, body });
+      });
       if (process.argv.includes('--blast')) await page.route('**/game.js', async route => {
         const response = await route.fetch();
         const body = await response.text() + '\nexport { renderer, detonate, updateParts, packParts };';

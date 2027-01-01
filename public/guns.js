@@ -698,9 +698,19 @@ export function gunBuild(id, detail = 0, att = []) {
   for (const k of KINDS) { const q = list.filter(e => e.p[k]).map(e => (e.dz ? e.p[k].clone().translate(0, 0, e.dz) : e.p[k])); m[k] = q.length ? grow(q.length > 1 ? mergeGeometries(q) : q[0].clone()) : null; }
   return { ...m, ...info, dispose() { for (const k of KINDS) m[k]?.dispose(); } };
 }
-export function gunModel(id, detail = 0) {
+export function gunModel(id, detail = 0, suppressed = false) {
   detail = detail ? 1 : 0; if (!BUILD[id]) id = 3;
-  const b = pieces(id, detail); if (b.model) return b.model;
+  const b = pieces(id, detail);
+  // The relay distinguishes suppression from subsonic ammo, but doesn't
+  // identify the muzzle variant. Share one standard build per gun and LOD.
+  if (suppressed && id < 4) {
+    if (!b.suppressed) {
+      const { dispose, ...model } = gunBuild(id, detail, ['sup']);
+      b.suppressed = model;
+    }
+    return b.suppressed;
+  }
+  if (b.model) return b.model;
   const all = Object.keys(b.out).filter(n => n[0] === '_'), m = {};
   for (const k of KINDS) { const q = all.map(n => b.out[n][k]).filter(Boolean); m[k] = q.length ? grow(q.length > 1 ? mergeGeometries(q) : q[0]) : null; }
   return (b.model = { ...m, ...b.info });

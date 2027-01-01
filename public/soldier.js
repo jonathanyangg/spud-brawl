@@ -242,9 +242,11 @@ export function dropModel(g) {
   }
 }
 function setLod(m, l) { if (m.lod === l) return; m.lod = l; m.lods.forEach((list, i) => list.forEach(o => { o.visible = i === l; })); }
-function setGun(u, id) {
-  const m = u.model; if (m.gunId === id) return; m.gunId = id;
-  const g = gunModel(id, u.hi ? 1 : 0); m.g = g;
+function setGun(u, id, suppressed = false) {
+  const m = u.model;
+  if (m.gunId === id && m.suppressed === suppressed) return;
+  m.gunId = id; m.suppressed = suppressed;
+  const g = gunModel(id, u.hi ? 1 : 0, suppressed); m.g = g;
   if (g.mag) { g.mag.boundingBox || g.mag.computeBoundingBox(); m.magAt = g.mag.boundingBox.getCenter(V()); m.magAt.y -= 0.03; } // where the left hand goes in a reload
   m.camo.geometry = g.camo; m.dark.geometry = g.dark; m.glass.visible = !!g.glass; if (g.glass) m.glass.geometry = g.glass;
   m.extra.visible = !!g.mag; if (g.mag) m.extra.geometry = g.mag;
@@ -343,7 +345,7 @@ export function blendLegs(model, interval, solve) {
 // g: the soldier's group; e: who it is; ctx: what game.js knows about what they're doing (see poseSoldier there)
 export function poseModel(g, e, dt, ctx) {
   const u = g.userData, m = u.model, s = m.s, rig = new Rig(m.bones); s.t += dt;
-  setGun(u, ctx.gunId);
+  setGun(u, ctx.gunId, ctx.suppressed);
   // what they're doing, eased in and out
   const down = ease(s, 'kn', ctx.knock ? 1 : 0, 7, dt), dead = ctx.dead ? ctx.dead.k : 0, prone = Math.max(down, 0);
   const seat = ease(s, 'seat', e.seated ? 1 : 0, 12, dt), rev = ease(s, 'rev', ctx.revive ? 1 : 0, 9, dt);

@@ -76,6 +76,23 @@ module.exports = async ({host,phone,both,wait,tier}) => {
     assert.equal(skipped,1,'unchanged distant rigs keep their animation budget');
   };
   await check(0,'woodland','spawn');
+  // Change only the muzzle device, keeping the weapon ID and camo fixed.
+  for (const quiet of [1,2,0]) {
+    await phone.evaluate(quiet => {
+      const p = game.player;
+      p.guns[p.weapon] = {...p.guns[p.weapon],sup:quiet===1,hush:quiet===2};
+      sync.netSend(true);
+    },quiet);
+    await wait(host,q => peer().su===(q===1) && peer().hush===(q!==0),quiet);
+    await check(0,'woodland',['bare','suppressed','subsonic'][quiet]);
+    const correct = await host.evaluate(async () => {
+      const {gunModel} = await import('/guns.js');
+      const e = peer(), u = e.mesh.userData;
+      const expected = gunModel(e.weapon,0,e.su);
+      return u.model.dark.geometry===expected.dark && u.muzzle.position.equals(expected.muzzle);
+    });
+    assert.ok(correct,'same weapon, muzzle mode '+quiet);
+  }
   await check(1,'desert','swap');
   await check(2,'gold','sniper');
   await phone.evaluate(() => {

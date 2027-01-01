@@ -442,7 +442,8 @@ export function poseSoldier(e, dt) {
   // A remote weapon is already a gun ID. Update the grip, muzzle and
   // finish together on the first frame of a swap, even at a distance.
   const changedGun = e.remote && !e.zombie &&
-    (u.model.gunId !== e.weapon || u.model.camo.material.map !== u.gunM.map);
+    (u.model.gunId !== e.weapon || u.model.suppressed !== (e.weapon < 4 && !!e.su) ||
+      u.model.camo.material.map !== u.gunM.map);
   const solve = firing || changedGun || u.poseN >= every || (e.shotAt != null && u.poseShot !== e.shotAt);
   if (solve) {
     u.poseShot = e.shotAt;
@@ -470,7 +471,7 @@ function doing(e, u, dt) {
   const air = e.seated || stairs ? false : e.remote ? Math.abs(u.vy) > 1.4 && rayWorld(_hb.set(e.pos.x, e.pos.y + 0.3, e.pos.z), DOWN, 1) > 0.65 && e.pos.y > 0.35 : !e.onGround;
   u.airT = air ? (u.airT || 0) + dt : 0;
   const rl = e.remote ? remoteReloadPose(e, now) : e.reloading ? clamp((now - e.reloadStart) / Math.max(0.01, e.reloadEnd - e.reloadStart), 0, 1) : 0;
-  return Object.assign(_ctx, { now, stairs, gunId: w.id, reload: rl, heal: healOf(e), knock: !!e.knock && !e.drop, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
+  return Object.assign(_ctx, { now, stairs, gunId: w.id, suppressed: w.id < 4 && !!(e.remote ? e.su : w.sup), reload: rl, heal: healOf(e), knock: !!e.knock && !e.drop, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
 }
 const DOWN = new V3(0, -1, 0);
 export const muzzleOf = e => e.mesh.userData.muzzle.getWorldPosition(new V3());
