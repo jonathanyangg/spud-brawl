@@ -1,4 +1,5 @@
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
+import { silenceRemoteReload, stopRemoteReload, updateRemoteReload } from './remote-reload.js';
 import { dropModel } from './soldier.js';
 import * as THREE from 'three';
 import { AMMO_OF, DIFF, GAMES, HATS, TEAM_COLORS, WEAPONS, WNAMES } from './config.js';
@@ -141,6 +142,9 @@ export function startOnline(code) {
       // Resolve the runner before removing peers (mixed-version rooms
       // can elect by peer ID). Never infer kills from a score change alone.
       const runner = game === 'zombies' ? hostPeer() : simulationPeer();
+      if (id === null || id === runner) {
+        for (const b of net.bots.values()) silenceRemoteReload(b);
+      }
       const wave = id === null && game === 'zombies' ?
         { game, runner, wave: Z.wave, targets: new Set(Z.byId.keys()) } : null;
       // Catch-up is per peer. Another disconnect may arrive partway
@@ -188,6 +192,7 @@ export function leaveRoom() {
   resetZombies();
 }
 function removeRemote(r) {
+  stopRemoteReload(r);
   if (game === 'tdm' && r.m === net.m) teams.humans.remember(r.peer);
   releaseDriver(r); dropModel(r.mesh); net.remotes.delete(r.peer);
   const i = ents.indexOf(r); if (i >= 0) ents.splice(i, 1);
@@ -258,7 +263,7 @@ export function applyRemote(id, s, seat) {
   if (alive && !r.alive) { r.alive = true; r.pos.copy(r.target); r.yaw = r.tyaw; r.mesh.visible = true; poseSoldier(r, 0); }
   else if (!alive && r.alive) { r.alive = false; r.mesh.visible = false; }
   remoteDrop(r, s.dr);
-  remoteReload(r, s.rl);
+  remoteReload(r, r.m === net.m && !r.dead && !r.over && !r.lobby ? s.rl : 0);
   // A paused driver is hidden (a = 0), but still occupies the seat until
   // exit, death or disconnect. Ignore seat claims from previous matches.
   const driving = r.m === net.m && !r.dead && !r.lobby && !r.over;
@@ -387,11 +392,11 @@ function creditWaveKill(weapon, head, id, legacy = false) {
 }
 const wname = i => WNAMES[clamp(i | 0, 0, WNAMES.length - 1)];
 // someone else started a reload (rl: its length in seconds): play it where they stand
+function playReload(r, duration, shells) {
+  return sfxReload(r.weapon, duration, distVol(r.pos) * 0.9, shells, r);
+}
 export function remoteReload(r, rl) {
-  const on = r.alive && Number.isFinite(rl) && rl > 0;
-  if (on && !r.rlOn) sfxReload(r.weapon, clamp(rl, 0.3, 6), distVol(r.pos) * 0.9, 4, r);
-  if (on && !r.rlOn) { r.rlAt = now; r.rlLen = clamp(rl, 0.3, 6); }
-  r.rlOn = on;
+  updateRemoteReload(r, state === 'playing' || state === 'paused' ? rl : 0, now, playReload);
 }
 // someone else's drop stage (0 on the ground, then ride, fall, glide): hidden and safe on the blimp, canopy while gliding
 export function remoteDrop(r, v) {
@@ -406,6 +411,7 @@ function creditRemoteKill(r, wname, head) {
   awardKill(wname, head, r.alive ? undefined : r); netSend(true);
 }
 function remoteDied(r, k, wname, head) {
+  stopRemoteReload(r);
   r.alive = false; r.mesh.visible = false;
   bodyC(r, _b); r.drop = null; setCanopy(r, false); bleed(_b, true, 1);
   corpse(r, k);
@@ -453,6 +459,8 @@ export function checkWinOnline() {
 export function setMatch(m) {
   cancelFinish();
   if (net.m !== m) {
+    for (const r of net.remotes.values()) stopRemoteReload(r);
+    for (const b of net.bots.values()) stopRemoteReload(b);
     interrupted.clear();
     if (oneLife()) for (const b of [...net.bots.values()]) removeNetBot(b);
   }

@@ -43,7 +43,15 @@ export function play(name, { v = 1, rate = 1, at = 0, low = 0, from: where = nul
   src.buffer = buf; src.playbackRate.value = rate; src.loop = loop; g.gain.setValueAtTime(v, t);
   if (low) { const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = low; node.connect(f); node = filter = f; }
   node.connect(g); g.connect(where ? channel(where, loop ? 1e9 : at + (dur ? dur + 0.12 : (buf.duration - from) / rate)) : master); src.start(t, from);
-  const stop = (fade = 0.04) => { const n = Math.max(ac.currentTime, t); g.gain.cancelScheduledValues(n); g.gain.setTargetAtTime(0, n, fade / 3); try { src.stop(n + fade * 2); } catch (e) {} };
+  const stop = (fade = 0.04) => {
+    const n = ac.currentTime;
+    // Fading from a future start time still lets the attack click through.
+    // Silence queued samples before they start, fade only audible ones.
+    g.gain.cancelScheduledValues(n);
+    if (n <= t) g.gain.setValueAtTime(0, n);
+    else g.gain.setTargetAtTime(0, n, fade / 3);
+    try { src.stop(n <= t ? n : n + fade * 2); } catch (e) {}
+  };
   if (dur) { g.gain.setValueAtTime(v, t + dur); g.gain.setTargetAtTime(0, t + dur, 0.02); src.stop(t + dur + 0.12); }
   return { stop, gain: g, src, filter };
 }

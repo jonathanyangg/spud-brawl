@@ -1,4 +1,5 @@
 // Bots: their brains (offline, and on the bot host online), the roster, and drawing the host's bots on everyone else's screen.
+import { silenceRemoteReload } from './remote-reload.js';
 import { dropModel } from './soldier.js';
 import { decodeBotKit, encodeBotKit, restoreBotKit } from './botkit.js';
 import { BOT_NAMES, DIFF, H, HATS, JUMP, KNOCK, R, STEP, TEAM_COLORS, WEAPONS } from './config.js';
@@ -45,6 +46,7 @@ export function handOffBots() {
   for (const b of ents.filter(e => e.ai)) removeBot(b, false);
 }
 function removeBot(b, bank = true) {
+  b.rlStop?.();
   if (bank && teamsOn() && b.team !== undefined) teams.bank[b.team] += b.kills; // their kills still count for the team
   dropModel(b.mesh); ents.splice(ents.indexOf(b), 1); scoresChanged();
 }
@@ -288,11 +290,12 @@ export function syncBots(list) {
     b.kills = Math.max(0, a[10] | 0); b.deaths = Math.max(0, a[11] | 0); b.crouch = clamp(num(a[13]), 0, 1); b.hp = clamp(num(a[14]), 0, 100);
     if (a[9] === 1 && !b.alive) { b.alive = true; b.pos.copy(b.target); b.yaw = b.tyaw; b.mesh.visible = true; poseSoldier(b, 0); }
     else if (a[9] !== 1 && b.alive) { b.alive = false; b.mesh.visible = false; }
-    remoteDrop(b, a[15]); remoteReload(b, num(a[16]));
+    remoteDrop(b, a[15]);
     b.knock = b.alive && num(a[17]) > 0 ? { hp: clamp(num(a[17]), 0, 100) } : null;
     b.healT = b.alive ? HEAL_KEYS[(a[18] | 0) - 1] || null : null; b.healP = clamp(num(a[19]), 0, 1);
     b.revId = b.alive && typeof a[20] === 'string' && a[20] ? a[20].slice(0, 16) : null; b.revP = clamp(num(a[21]), 0, 1); b.su = a[22] === 1; b.hush = b.su || a[22] === 2;
     b.kit = oneLife() && b.alive ? decodeBotKit(a[23], b.weapon, b.kit) : null;
+    remoteReload(b, num(a[16]));
     if (a[12] === 1 && b.alive) botShotFx(b);
   }
   for (const [id, b] of net.bots) if (!seen.has(id)) removeNetBot(b);
@@ -312,6 +315,7 @@ function botShotFx(b) {
   sfxShot(w.id, distVol(b.pos), { sup: !!b.su, by: b });
 }
 export function removeNetBot(b) {
+  silenceRemoteReload(b);
   dropModel(b.mesh); net.bots.delete(b.peer);
   const i = ents.indexOf(b); if (i >= 0) ents.splice(i, 1);
   scoresChanged();

@@ -85,10 +85,17 @@ module.exports = async function checkSpectate(clients, wait) {
     b.pos.set(x, 0, z); b.hp = 45; b.drop = null; b.landedAt = qa.game.now - 8;
     b.guns.push(brGun(3, 2, 1)); b.weapon = 1; b.ammo[1] = 13;
     b.res.light = 31; b.heals.bandage = 4; b.frags = 2;
+    qa.game.startReload(b);
     qa.send();
     return b.bid;
   });
   await wait(phone, id => qa.net.bots.get('b' + id)?.kit?.ammo[1] === 13, bid);
+  const clock = await phone.evaluate(id => {
+    const b = qa.net.bots.get('b' + id);
+    qa.oldBot = b;
+    return [b.rlOn, b.rlAt, b.rlAt + b.rlLen];
+  }, bid);
+  assert.equal(clock[0], true);
   await host.evaluate(() => { clearInterval(qa.keepActive); dropRelay(); });
   await wait(phone, () => qa.net.host === qa.net.myPeer && qa.net.remotes.size === 1);
   assert.deepEqual(await phone.evaluate(id => {
@@ -96,6 +103,10 @@ module.exports = async function checkSpectate(clients, wait) {
     const g = b.guns[b.weapon];
     return [b.drop, b.hp, g.id, g.rar, g.build, b.ammo[b.weapon], b.res.light, b.heals.bandage, b.frags];
   }, bid), [null, 45, 3, 2, 1, 13, 31, 4, 2], 'promoted bot remains on the ground with its kit');
+  assert.deepEqual(await phone.evaluate(id => {
+    const b = qa.game.ents.find(e => e.ai && e.bid === id);
+    return [qa.oldBot.stopReloadSound, b.reloading, b.reloadStart, b.reloadEnd];
+  }, bid), [null, ...clock], 'old audio stops while the new host keeps the bot reload clock');
   await step(phone);
   assert.equal(await phone.evaluate(() => qa.game.spec.who?.peer), 'driver03');
   assert.equal(await phone.isVisible('#specNext'), false);

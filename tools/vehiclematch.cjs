@@ -17,7 +17,7 @@ async function main() {
     const flight = process.argv.includes('--flight'), revive = process.argv.includes('--revive');
     const botround = process.argv.includes('--botround');
     const endgame = process.argv.includes('--endgame');
-    const loot = process.argv.includes('--loot'), spectate = process.argv.includes('--spectate');
+    const reloads = process.argv.includes('--reloads'), loot = reloads || process.argv.includes('--loot'), spectate = process.argv.includes('--spectate');
     const inventory = botround || endgame || spectate || loot || flight || revive || process.argv.includes('--inventory');
     const peers = botround ? ['driver01', 'driver02'] : endgame ? ['driver01', 'driver02', 'driver04', 'driver05', 'driver03'] : inventory ? ['driver01', 'driver02', 'driver03'] : ['driver01', 'driver02'];
     for (const peer of peers) {
@@ -69,7 +69,7 @@ async function main() {
       return;
     }
     if (loot || spectate) {
-      await require(spectate ? './specCheck.cjs' : './lootcheck.cjs')(clients, wait);
+      await require(reloads ? './reloadcheck.cjs' : spectate ? './specCheck.cjs' : './lootcheck.cjs')(clients, wait);
       assert.deepEqual(errors, []);
       return;
     }

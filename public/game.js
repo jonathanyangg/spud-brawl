@@ -26,6 +26,7 @@ import { teamTally } from './team-tally.js';
 import { readGuest } from './device-progress.js';
 import { boards, initAccount, postScore, progressSaved, startRun } from './account.js';
 import { $, V3, clamp, rand } from './util.js';
+import { remoteReloadPose, stopRemoteReload } from './remote-reload.js';
 import { byId, navPoint, setupBots, stairWaypoint, updateBot, updateRoster } from './bots.js';
 import {
   applyRemote, botHost, checkWinOnline, cleanName, cleanRoom, leaveRoom, myHat, net, netEvent, netSend, num, r2, sendLock, setMatch, startOnline,
@@ -431,7 +432,7 @@ function doing(e, u, dt) {
   const vy = dt > 0 && u.lastY !== undefined ? (e.pos.y - u.lastY) / dt : 0; u.lastY = e.pos.y; u.vy = (u.vy || 0) + (vy - (u.vy || 0)) * Math.min(1, dt * 14);
   const air = e.seated ? false : e.remote ? Math.abs(u.vy) > 1.4 && rayWorld(_hb.set(e.pos.x, e.pos.y + 0.3, e.pos.z), DOWN, 1) > 0.65 && e.pos.y > 0.35 : !e.onGround;
   u.airT = air ? (u.airT || 0) + dt : 0;
-  const rl = e.remote ? (e.rlOn ? clamp((now - e.rlAt) / e.rlLen, 0, 1) : 0) : e.reloading ? clamp((now - e.reloadStart) / Math.max(0.01, e.reloadEnd - e.reloadStart), 0, 1) : 0;
+  const rl = e.remote ? remoteReloadPose(e, now) : e.reloading ? clamp((now - e.reloadStart) / Math.max(0.01, e.reloadEnd - e.reloadStart), 0, 1) : 0;
   return Object.assign(_ctx, { now, gunId: w.id, reload: rl, heal: healOf(e), knock: !!e.knock && !e.drop, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
 }
 const DOWN = new V3(0, -1, 0);
@@ -1889,6 +1890,12 @@ function waitForMenu() {
   return menuWait ??= new Promise(resolve => { resolveMenu = resolve; });
 }
 export function setState(s) {
+  if (s === 'menu' || s === 'lobby' || s === 'over') {
+    for (const e of ents) {
+      if (e.remote) stopRemoteReload(e);
+      else if (e.rlStop) { e.rlStop(); e.rlStop = null; }
+    }
+  }
   if (s !== 'playing') { wind(0); blimpSound(null); }
   state = s;
   if (s === 'menu' || s === 'lobby') clearBodies();
