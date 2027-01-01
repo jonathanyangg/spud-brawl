@@ -1,4 +1,5 @@
 // Spud Brawl: an arena shooter. The game itself: rendering, physics, combat, loot, matches and the main loop.
+import { poseFacing } from './shot-facing.js';
 import { chestLight, chestParts, chestSpent } from './chest.js';
 import * as THREE from 'three';
 import { movementGrid } from './nearby.js';
@@ -423,7 +424,8 @@ export function poseSoldier(e, dt) {
     u.upper.position.y = 0.3; u.upper.rotation.x = -1.3; u.aim.rotation.x = 1.25 + cr * 0.25;
     u.legs.forEach(({ hip, knee }, i) => { hip.position.y = 0.3; hip.rotation.x = -1.35 + (i ? cr : -cr) * 0.2; knee.rotation.x = -0.3; });
   }
-  m.position.copy(e.pos); m.rotation.set(0, e.yaw, 0);
+  const firing = poseFacing(e, dt);
+  m.position.copy(e.pos); m.rotation.set(0, u.renderYaw ?? e.yaw, 0);
   e.flash = Math.max(0, e.flash - dt);
   u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0, THREE.SRGBColorSpace);
   if (!u.model) return;
@@ -437,7 +439,7 @@ export function poseSoldier(e, dt) {
   // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
   const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * (e.zombie ? 1 : 2) ? 3 : d > Q.slow * (e.zombie ? 0.4 : 1) ? 2 : 1;
   detailFor(m, camera); u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
-  const solve = u.poseN >= every || (e.shotAt != null && u.poseShot !== e.shotAt);
+  const solve = firing || u.poseN >= every || (e.shotAt != null && u.poseShot !== e.shotAt);
   if (solve) {
     u.poseShot = e.shotAt;
     poseModel(m, e, u.poseDt, doing(e, u, u.poseDt));

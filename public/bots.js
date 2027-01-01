@@ -1,4 +1,5 @@
 // Bots: their brains (offline, and on the bot host online), the roster, and drawing the host's bots on everyone else's screen.
+import { faceRemoteShot } from './shot-facing.js';
 import { silenceRemoteReload } from './remote-reload.js';
 import { dropModel } from './soldier.js';
 import { decodeBotKit, encodeBotKit, restoreBotKit } from './botkit.js';
@@ -310,7 +311,8 @@ export function applyBotKit(b, nb) {
 function botShotFx(b) {
   const w = WEAPONS[b.weapon]; if (w.kind === 'melee') return;
   b.shotAt = now; if (!b.hush) b.firedAt = now; // the recoil, and a red dot
-  eyePos(b, _o); fwdVec(b.yaw, b.pitch, _f);
+  faceRemoteShot(b);
+  eyePos(b, _o); fwdVec(b.tyaw, b.pitch, _f);
   tracer(muzzleOf(b), _o.clone().addScaledVector(_f, rayWorld(_o, _f, w.range)), false, b);
   sfxShot(w.id, distVol(b.pos), { sup: !!b.su, by: b });
 }

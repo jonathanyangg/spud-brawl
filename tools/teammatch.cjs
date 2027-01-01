@@ -98,6 +98,7 @@ async function main() {
         let clock = performance.now() + 500;
         net.myPeer = id;
         window.qa = { net, game, sync, cod, player, other: () => net.remotes.values().next().value,
+          frame: () => game.tick(clock += 1000/60, false),
           draw: () => game.tick(clock += 50, true),
           send: () => sync.netSend(true), advance: n => { for (let i = 0; i < n; i++) game.tick(clock += 50, false); } };
         document.querySelector('#nameIn').value = combat && id === 'driver01' ? 'WWWWWWWWWWWWWW01' : id;
@@ -117,6 +118,11 @@ async function main() {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();
       return __spud.state === 'playing' && qa.other().alive;
     }));
+    if (process.argv.includes('--turn')) {
+      await require('./turn.cjs')(host, guest, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--firepose')) {
       await require('./firepose.cjs')(host, guest, wait);
       assert.deepEqual(errors, []);

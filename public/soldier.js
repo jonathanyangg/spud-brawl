@@ -351,7 +351,8 @@ export function poseModel(g, e, dt, ctx) {
   const fall = ease(s, 'fall', ctx.drop === 'fall' ? 1 : 0, 6, dt), glide = ease(s, 'glide', ctx.drop === 'glide' ? 1 : 0, 6, dt);
   const air = ease(s, 'air', ctx.air && !ctx.drop && !dead ? 1 : 0, 11, dt) * (1 - sl);
   const heal = ease(s, 'heal', ctx.heal ? 1 : 0, 10, dt), rel = ctx.reload; // 0..1 through a reload, 0 when not
-  const sp = Math.hypot(e.vel.x, e.vel.z), sy = Math.sin(e.yaw), cy = Math.cos(e.yaw);
+  const yaw = u.renderYaw ?? e.yaw, aimPitch = u.firePitch ?? e.pitch ?? 0;
+  const sp = Math.hypot(e.vel.x, e.vel.z), sy = Math.sin(yaw), cy = Math.cos(yaw);
   if (sp > 0.4) { ease(s, 'mx', (e.vel.x * cy - e.vel.z * sy) / sp, 12, dt); ease(s, 'mz', (e.vel.x * sy + e.vel.z * cy) / sp, 12, dt); } // travel in soldier space: -z forward
   const mv = V(s.mx, 0, s.mz); if (mv.lengthSq() > 0.01) mv.normalize(); else mv.set(0, 0, -1);
   const amp = ease(s, 'amp', e.seated || dead ? 0 : clamp(sp / 5.5, 0, 1.15) * (1 - sl) * (1 - air), 12, dt), fwd = -mv.z, moving = clamp(amp * 3, 0, 1);
@@ -359,10 +360,10 @@ export function poseModel(g, e, dt, ctx) {
   // allow the normal carry blend to return after the firing cooldown.
   if (ctx.shot <= dt + 1e-6 && ctx.gunId !== 5 && !rel && !m.z) {
     s.spr = 0;
-    s.pitch = clamp(e.pitch || 0, -1.2, 1.2);
+    s.pitch = clamp(aimPitch, -1.2, 1.2);
   }
   const sprint = ease(s, 'spr', (u.runSpeed ?? sp) > 8.1 && fwd > 0.6 && ctx.shot > 0.35 && !rel && !ctx.heal ? 1 : 0, 9, dt) * (1 - sl) * (1 - c);
-  const pitch = ease(s, 'pitch', clamp(e.pitch || 0, -1.2, 1.2), 25, dt), breath = Math.sin(s.t * 1.7), ph = u.bob / (Math.PI * 2);
+  const pitch = ease(s, 'pitch', clamp(aimPitch, -1.2, 1.2), 25, dt), breath = Math.sin(s.t * 1.7), ph = u.bob / (Math.PI * 2);
   const blade = ease(s, 'blade', ctx.gunId === 5 ? 0.3 : 1 - 0.75 * Math.min(1, amp), 8, dt) * (1 - seat); // standing side-on behind the gun, squarer on the move
 
   // ----- hips -----

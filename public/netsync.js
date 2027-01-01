@@ -1,4 +1,5 @@
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
+import { faceRemoteShot } from './shot-facing.js';
 import { resetMovement } from './strides.js';
 import { silenceRemoteReload, stopRemoteReload, updateRemoteReload } from './remote-reload.js';
 import { dropModel } from './soldier.js';
@@ -328,6 +329,7 @@ function recoverCredit(before, r, snapshot, e) {
 function handleNetEvent(r, e) {
   const type = e[1];
   if (type === 's') {
+    if (e.length >= 6 && r.alive && r.weapon === e[2]) faceRemoteShot(r);
     const from = muzzleOf(r);
     for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false, r.weapon === e[2] ? r : null);
     sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos), { sup: !!r.su, by: r });
