@@ -74,3 +74,20 @@ export function blockedStep(walls, origin, dx, dy, dz) {
   for (const b of walls) if (rayBox(origin, step, b, 1) !== null) return true;
   return false;
 }
+
+// Exponential drag bounds horizontal travel by speed / drag. The simulation
+// damps before moving, so even an irregular sequence of frames stays inside
+// this rectangle. Collision can stop horizontal motion but never reverse it.
+export function plumeWalls(p, walls, out) {
+  out.length = 0;
+  const span = p.drag ? Math.min(p.life, 1 / p.drag) : p.life;
+  const x = p.x + p.vx * span, z = p.z + p.vz * span;
+  const x0 = Math.min(x,p.x)-1e-6, x1 = Math.max(x,p.x)+1e-6;
+  const z0 = Math.min(z,p.z)-1e-6, z1 = Math.max(z,p.z)+1e-6;
+  for (const b of walls) {
+    // Vehicles can enter this footprint while the smoke is still rising.
+    if (!b.dyn && (b.max.x < x0 || b.min.x > x1 || b.max.z < z0 || b.min.z > z1)) continue;
+    out.push(b);
+  }
+  return out.length ? out : null;
+}

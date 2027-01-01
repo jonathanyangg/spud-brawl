@@ -1,6 +1,6 @@
 // Fire, smoke, dust, sparks, tracers, scorch marks and the battle royale storm wall. Everything is pooled and drawn in a
 // few calls: all the soft puffs are one batch, all the streaks another. Only for show: nothing here decides a hit.
-import { blastCover, blockedStep } from './cover.js';
+import { blastCover, blockedStep, plumeWalls } from './cover.js';
 import * as THREE from 'three';
 
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -28,7 +28,7 @@ function puffSheet() {
 }
 
 // ---------- puffs ----------
-const NP = 220, P = Array.from({ length: NP }, () => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, drag: 0, s0: 1, s1: 1, t: 0, life: 1, rot: 0, spin: 0, tile: 0, r: 1, g: 1, b: 1, a: 1, heat: 0, cool: 1, add: 0, d: 0 }));
+const NP = 220, P = Array.from({ length: NP }, () => ({ near: [], on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, drag: 0, s0: 1, s1: 1, t: 0, life: 1, rot: 0, spin: 0, tile: 0, r: 1, g: 1, b: 1, a: 1, heat: 0, cool: 1, add: 0, d: 0 }));
 let pI = 0, puffs = null, streaks = null, scorches = [], sI = 0; const order = P.slice(), col = new THREE.Color();
 function emit(x, y, z, o) {
   // Short muzzle flashes expire well before smoke. Skip occupied slots
@@ -48,6 +48,7 @@ function emit(x, y, z, o) {
   }
   p.on = true; p.x = x; p.y = y; p.z = z; p.t = o.t ?? 0;
   p.vx = o.vx || 0; p.vy = o.vy || 0; p.vz = o.vz || 0; p.drag = o.drag || 0; p.s0 = o.s0; p.s1 = o.s1; p.life = o.life; p.rot = o.rot ?? rnd(-0.6, 0.6); p.spin = o.spin ?? rnd(-0.5, 0.5); p.tile = o.tile || 0;
+  if (p.walls) p.walls = plumeWalls(p, p.walls, p.near);
   col.set(o.color ?? 0xffffff); p.r = col.r; p.g = col.g; p.b = col.b; p.a = o.a ?? 1; p.heat = o.heat || 0; p.cool = o.cool || 1; p.add = o.add ? 1 : 0;
 }
 // logdepthbuf: the game's depth buffer is logarithmic, and a puff that writes plain depth is behind everything
@@ -270,4 +271,4 @@ void main() {
 }
 export const updateStorm = (material, now) => { material.uniforms.uT.value = now % 10000; };
 // a new match: nothing left over from the last one (a scorch would hang in the air on another map)
-export function clearEffects() { for (const p of P) { p.on = false; p.walls = p.clip = null; p.d = -1; } for (const s of S) { s.on = false; s.walls = s.actor = null; } for (const s of scorches) { s.t = 99; s.m.visible = false; } if (puffs) puffs.mesh.visible = streaks.mesh.visible = false; }
+export function clearEffects() { for (const p of P) { p.near.length = 0; p.on = false; p.walls = p.clip = null; p.d = -1; } for (const s of S) { s.on = false; s.walls = s.actor = null; } for (const s of scorches) { s.t = 99; s.m.visible = false; } if (puffs) puffs.mesh.visible = streaks.mesh.visible = false; }

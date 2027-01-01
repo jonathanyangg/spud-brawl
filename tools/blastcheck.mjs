@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Vector3, Scene, PerspectiveCamera } from 'three';
-import { blastCover, blockedStep } from '../public/cover.js';
+import { blastCover, blockedStep, plumeWalls } from '../public/cover.js';
 import { boxes } from '../public/kit.js';
 import { initEffects, clearEffects, boom, updateEffects, puff } from '../public/effects.js';
 
@@ -47,4 +47,27 @@ test('smoke and sparks stay inside thin walls at multiple update rates and relea
   updateEffects(.01,0,camera);
   assert.equal(cloud.geometry.instanceCount,1);
   assert.ok(aBounds.getX(0)<-10);
+});
+test('drag bounds exclude unreachable walls and keep thin panels on either axis', () => {
+  const p = {x:0,z:0,vx:4,vz:-8,drag:4,life:2};
+  const side = box(1,0,-2,.01,2,2), far = box(1.01,0,-2,1,2,2);
+  const end = box(0,0,-2.01,1,2,.01);
+  const walls = [side,far,end], out = [];
+  assert.deepEqual(plumeWalls(p,walls,out),[side,end]);
+  p.life = .1;
+  assert.equal(plumeWalls(p,walls,out),null);
+  assert.equal(out.length,0);
+  p.drag = 0;
+  p.life = 1;
+  assert.deepEqual(plumeWalls(p,walls,out),walls);
+});
+test('a moving vehicle remains in the collision list as it enters a plume', () => {
+  const vehicle = {...box(5,0,-1,2,2,2),dyn:true};
+  const p = {x:0,y:1,z:0,vx:1,vz:0,life:2,drag:4};
+  const near = plumeWalls(p,[vehicle],[]);
+  assert.deepEqual(near,[vehicle]);
+  assert.ok(!blockedStep(near,p,.2,0,0));
+  vehicle.min.x = .15;
+  vehicle.max.x = 2.15;
+  assert.ok(blockedStep(near,p,.2,0,0));
 });
