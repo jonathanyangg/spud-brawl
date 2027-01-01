@@ -22,7 +22,7 @@ module.exports = async (host, viewer, wait) => {
   });
   // Simulate the approach on the receiving client, then deliver the shot
   // via the real relay. Keep the shot endpoint independent of muzzle pose.
-  for (const [id,pitch] of [[3,0],[0,0],[1,0],[2,0],[3,.34],[3,-.24]]) {
+  for (const [id,pitch,sup=false] of [[3,0],[3,0,true],[0,0],[1,0],[2,0],[3,.34],[3,-.24]]) {
     await viewer.evaluate(id => {
       const e = qa.other(), u = e.mesh.userData;
       qa.game.camera.position.set(3,1.55,-6.1);
@@ -38,14 +38,15 @@ module.exports = async (host, viewer, wait) => {
       qa.game.poseSoldier(e,0);
       for (let i=0;i<60;i++) qa.game.poseSoldier(e,1/60);
     }, id);
-    await host.evaluate(([id,pitch]) => {
+    await host.evaluate(([id,pitch,sup]) => {
       qa.player.pitch = pitch;
       qa.player.weapon = id;
+      qa.player.guns = qa.player.guns.map(w => ({...w,sup}));
       const target = [25,1.62+22*Math.tan(pitch),-8.5];
       qa.sync.netEvent('s', id, ...target, ...(id === 1 ? [25,1.7,-8.4,25,1.5,-8.6] : []));
-    }, [id,pitch]);
+    }, [id,pitch,sup]);
     await wait(viewer, () => qa.other().shotAt === qa.game.now);
-    const {shots, row} = await viewer.evaluate(({id,capture}) => {
+    const {shots, row} = await viewer.evaluate(({id,capture,sup}) => {
       const {game:g,THREE:T,renderer,fx} = qa;
       const e = qa.other(), u = e.mesh.userData, m = u.model, shots = {};
       const camera = g.camera.clone();
@@ -57,7 +58,7 @@ module.exports = async (host, viewer, wait) => {
         camera.lookAt(3.25,1.27,-8.5);
         renderer.clear();
         renderer.render(g.scene,camera);
-        shots[id+'-'+name] = g.canvas.toDataURL().split(',')[1];
+        shots[id+(sup ? '-suppressed-' : '-')+name] = g.canvas.toDataURL().split(',')[1];
       }
       const tick = () => fx.updateEffects(1/60,g.now,camera);
       const carry = m.s.spr;
@@ -88,6 +89,43 @@ module.exports = async (host, viewer, wait) => {
       });
       snap('side',3, -6.1);
       if (id === 3) snap('front',5.4,-7.4);
+      const glow = g.scene.children.find(o=>o.geometry?.attributes.aAdd);
+      const flashes = glow.geometry.instanceCount, strength = geom.attributes.aCol.getW(0);
+      let pixels;
+      if (id === 3 && !e.pitch) {
+        // Keep the game camera and actual shot. Compare with effects hidden
+        // against a light and dark backstop, then move it in front as cover.
+        camera.position.set(3,1.55,-6.1);
+        camera.lookAt(3.25,1.27,-8.5);
+        const wall = new T.Mesh(new T.PlaneGeometry(8,8), new T.MeshBasicMaterial());
+        const rays = g.scene.children.find(o=>o.geometry === geom);
+        const gl = renderer.getContext();
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const read = () => {
+          renderer.clear();
+          renderer.render(g.scene,camera);
+          const buf = new Uint8Array(w*h*4);
+          gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,buf);
+          return buf;
+        };
+        const compare = (z,color) => {
+          wall.position.set(3,1,z);
+          wall.material.color.setHex(color);
+          const on = read();
+          rays.visible = glow.visible = false;
+          const off = read();
+          rays.visible = true;
+          glow.visible = !!flashes;
+          let changed = 0;
+          for(let i=0;i<on.length;i+=4) if (on[i]-off[i]>5) changed++;
+          return changed;
+        };
+        g.scene.add(wall);
+        pixels = [compare(-9,0xcccccc),compare(-9,0x222222),compare(-7,0x222222)];
+        wall.removeFromParent();
+        wall.geometry.dispose();
+        wall.material.dispose();
+      }
       e.pos.x += .14;
       g.poseSoldier(e,1/60);
       tick();
@@ -112,8 +150,8 @@ module.exports = async (host, viewer, wait) => {
       e.vel.set(0,0,0);
       g.poseSoldier(e,0);
       const reloadTravel = hand().distanceTo(belt);
-      return {shots,row:{id,carry,angle,hands,error:muzzle.distanceTo(from),drift,end:end.toArray(),count,split,swapped,reloadTravel}};
-    }, {id,capture:!pitch && !!process.env.CAPTURE_DIR});
+      return {shots,row:{id,flashes,strength,pixels,carry,angle,hands,error:muzzle.distanceTo(from),drift,end:end.toArray(),count,split,swapped,reloadTravel}};
+    }, {id,sup,capture:!pitch && !!process.env.CAPTURE_DIR});
     if (process.env.CAPTURE_DIR) {
       fs.mkdirSync(process.env.CAPTURE_DIR,{recursive:true});
       for (const [name,data] of Object.entries(shots))
@@ -121,6 +159,13 @@ module.exports = async (host, viewer, wait) => {
     }
     const label = JSON.stringify(row);
     console.log(id, pitch, row.angle.toFixed(2), row.error.toFixed(6), row.reloadTravel.toFixed(2));
+    assert.equal(row.flashes,sup ? 0 : 2,label);
+    assert.equal(row.strength < .4,sup,label);
+    if (row.pixels) {
+      console.log({sup,pixels:row.pixels});
+      const [bright,dark,covered] = row.pixels;
+      assert.ok(bright > 0 && dark > 0 && covered === 0,label);
+    }
     assert.ok(row.carry > .95 && row.angle < 3, label);
     assert.ok(row.hands.every(([off,along]) => off < .015 && Math.abs(along) <= .145), label);
     assert.ok(row.error < .00001 && row.drift === 0 && row.swapped < .00001, label);

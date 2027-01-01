@@ -331,7 +331,7 @@ function handleNetEvent(r, e) {
   if (type === 's') {
     if (e.length >= 6 && r.alive && r.weapon === e[2]) faceRemoteShot(r);
     const from = muzzleOf(r);
-    for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false, r.weapon === e[2] ? r : null);
+    for (let i = 3; i + 2 < e.length && i < 12; i += 3) tracer(from, new V3(num(e[i]), num(e[i + 1]), num(e[i + 2])), false, r.weapon === e[2] ? r : null, i === 3);
     sfxShot(clamp(e[2] | 0, 0, WEAPONS.length - 1), distVol(r.pos), { sup: !!r.su, by: r });
     r.shotAt = now;
     if (!r.hush && WEAPONS[e[2] | 0]?.kind !== 'melee') r.firedAt = now; // a red dot for a moment

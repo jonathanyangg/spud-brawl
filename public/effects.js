@@ -30,7 +30,7 @@ function puffSheet() {
 const NP = 220, P = Array.from({ length: NP }, () => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, drag: 0, s0: 1, s1: 1, t: 0, life: 1, rot: 0, spin: 0, tile: 0, r: 1, g: 1, b: 1, a: 1, heat: 0, cool: 1, add: 0, d: 0 }));
 let pI = 0, puffs = null, streaks = null, scorches = [], sI = 0; const order = P.slice(), col = new THREE.Color();
 function emit(x, y, z, o) {
-  const p = P[pI++ % NP]; p.on = true; p.x = x; p.y = y; p.z = z; p.t = 0;
+  const p = P[pI++ % NP]; p.on = true; p.x = x; p.y = y; p.z = z; p.t = o.t ?? 0;
   p.vx = o.vx || 0; p.vy = o.vy || 0; p.vz = o.vz || 0; p.drag = o.drag || 0; p.s0 = o.s0; p.s1 = o.s1; p.life = o.life; p.rot = o.rot ?? rnd(-0.6, 0.6); p.spin = o.spin ?? rnd(-0.5, 0.5); p.tile = o.tile || 0;
   col.set(o.color ?? 0xffffff); p.r = col.r; p.g = col.g; p.b = col.b; p.a = o.a ?? 1; p.heat = o.heat || 0; p.cool = o.cool || 1; p.add = o.add ? 1 : 0;
 }
@@ -71,15 +71,22 @@ function batch(n, attrs, mat, order) {
 // ---------- streaks: tracers and sparks ----------
 const NS = 112, TR = 48, S = Array.from({ length: NS }, () => ({ on: false, a: new THREE.Vector3(), b: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, life: 1, w: 0.02, r: 1, g: 1, bl: 1, spark: false, len: 0 })); let trI = 0, spI = 0;
 const STREAK_V = `attribute vec3 aA, aB; attribute vec4 aCol; attribute vec2 aW; varying vec2 vQ; varying vec4 vCol; varying float vT;
+#include <common>
+#include <logdepthbuf_pars_vertex>
 void main() {
   vec3 p = mix(aA, aB, position.y + 0.5), d = normalize(aB - aA + vec3(1e-5)), e = cameraPosition - p; float D = length(e);
   vec3 side = cross(d, e); side /= max(length(side), 1e-4); // turned to face you, and never thinner than a pixel or so
   p += side * position.x * max(aW.x, D * 0.0022); vQ = vec2(position.x * 2.0, position.y + 0.5); vCol = aCol; vT = aW.y; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  #include <logdepthbuf_vertex>
 }`;
 const STREAK_F = `varying vec2 vQ; varying vec4 vCol; varying float vT;
+#include <common>
+#include <logdepthbuf_pars_fragment>
 void main() {
-  float across = 1.0 - abs(vQ.x), core = pow(across, 3.0), along = smoothstep(0.0, 0.08, vQ.y) * smoothstep(1.0, 0.97, vQ.y);
-  float head = vT < 0.0 ? vQ.y : exp(-pow((vQ.y - vT) * 3.2, 2.0)) + 0.22; // vT: how far the round has gone; below 0 it's a spark, bright at the front
+  #include <logdepthbuf_fragment>
+  float offset = (vQ.y - vT) * 3.2;
+  float across = 1.0 - abs(vQ.x), core = pow(across, 3.0), along = smoothstep(0.0, 0.08, vQ.y) * (1.0 - smoothstep(0.97, 1.0, vQ.y));
+  float head = vT < 0.0 ? vQ.y : exp(-offset * offset) + 0.22; // vT: how far the round has gone; below 0 it's a spark, bright at the front
   float k = (across * across * 0.35 + core) * along * head * vCol.a; gl_FragColor = vec4(vCol.rgb * k + vec3(1.0) * core * k * 0.8, k);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -138,16 +145,44 @@ function spray(pos, n, speed, life, w) {
 // bright chips off metal or stone
 export const spark = (pos, n = 4) => spray(pos, n, 6, 0.22, 0.012);
 // a tracer from a to b. mine: from your own gun
-export function streak(a, b, mine, actor = null) {
+export function streak(a, b, mine, actor = null, first = true) {
   const s = S[trI++ % TR];
   s.actor = actor;
   s.weapon = actor?.weapon;
+  // Capture the attachment before another snapshot can change it.
+  const suppressed = actor && (actor.remote ? actor.su : actor.guns?.[s.weapon]?.sup);
+  s.flash = first && !mine && !suppressed;
+  s.strength = suppressed ? 0.32 : 1;
   s.on = true; s.spark = false; s.t = 0; s.life = 0.08; s.w = 0.022; s.a.copy(a); s.b.copy(b); s.r = 2.4; s.g = mine ? 2 : 1.35; s.bl = mine ? 1.1 : 0.5;
 }
 
 const byDepth = (a, b) => b.d - a.d;
 export function updateEffects(dt, now, camera) {
   if (!puffs) return; const c = camera.position; let n = 0;
+  let m = 0; const A = streaks.A;
+  for (const s of S) if (s.on) {
+    // Network and bot shots arrive before the current pose is solved.
+    // Sample once after posing, then leave the streak fixed in the world.
+    if (s.actor) {
+      const e = s.actor;
+      if (e.alive && e.weapon === s.weapon && e.mesh?.visible) {
+        e.mesh.userData.muzzle.getWorldPosition(s.a);
+        // One hot core and a short amber halo per discharge. Start at full
+        // brightness even if this frame took longer than the flash lifetime.
+        if (s.flash) {
+          const { x, y, z } = s.a;
+          emit(x,y,z,{ s0:.38, s1:.23, life:.055, tile:2, color:0xff861f, a:.68, add:true, rot:0, spin:0, t:-dt });
+          emit(x,y,z,{ s0:.14, s1:.06, life:.038, tile:2, color:0xffebbc, a:1, add:true, rot:0, spin:0, t:-dt });
+        }
+      }
+      s.actor = null;
+    }
+    s.t += dt; if (s.t >= s.life) { s.on = false; continue; }
+    if (s.spark) { s.v.y -= 14 * dt; s.a.addScaledVector(s.v, dt); s.b.copy(s.a); s.a.addScaledVector(s.v, -0.035); }
+    A.aA.setXYZ(m, s.a.x, s.a.y, s.a.z); A.aB.setXYZ(m, s.b.x, s.b.y, s.b.z); A.aCol.setXYZW(m, s.r, s.g, s.bl, s.spark ? 1 - s.t / s.life : s.strength * (1 - (s.t / s.life) ** 2 * 0.8)); A.aW.setXY(m, s.w, s.spark ? -1 : s.t / s.life); m++;
+    if (s.spark) s.a.addScaledVector(s.v, 0.035);
+  }
+  streaks.mesh.visible = m > 0; streaks.g.instanceCount = m; if (m) for (const k in A) A[k].needsUpdate = true;
   for (const p of P) if (p.on) {
     p.t += dt; if (p.t >= p.life) { p.on = false; p.d = -1; continue; } const k = Math.exp(-p.drag * dt); p.vx *= k; p.vz *= k; p.vy = p.drag > 3 ? p.vy * k + (p.heat ? 2.6 : 0.3) * dt : p.vy;
     p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.spin * dt; p.d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2 + (p.z - c.z) ** 2;
@@ -160,21 +195,6 @@ export function updateEffects(dt, now, camera) {
     aCol.setXYZW(n, p.r, p.g, p.b, p.a * near * (p.add ? 1 - k : k < 0.35 ? 1 : 1 - ((k - 0.35) / 0.65) ** 1.3)); aAdd.setX(n, p.add); n++;
   }
   puffs.mesh.visible = n > 0; puffs.g.instanceCount = n; if (n) for (const k in puffs.A) puffs.A[k].needsUpdate = true;
-  let m = 0; const A = streaks.A;
-  for (const s of S) if (s.on) {
-    // Network and bot shots arrive before the current pose is solved.
-    // Sample once after posing, then leave the streak fixed in the world.
-    if (s.actor) {
-      const e = s.actor;
-      if (e.alive && e.weapon === s.weapon && e.mesh?.visible) e.mesh.userData.muzzle.getWorldPosition(s.a);
-      s.actor = null;
-    }
-    s.t += dt; if (s.t >= s.life) { s.on = false; continue; }
-    if (s.spark) { s.v.y -= 14 * dt; s.a.addScaledVector(s.v, dt); s.b.copy(s.a); s.a.addScaledVector(s.v, -0.035); }
-    A.aA.setXYZ(m, s.a.x, s.a.y, s.a.z); A.aB.setXYZ(m, s.b.x, s.b.y, s.b.z); A.aCol.setXYZW(m, s.r, s.g, s.bl, s.spark ? 1 - s.t / s.life : 1 - (s.t / s.life) ** 2 * 0.8); A.aW.setXY(m, s.w, s.spark ? -1 : s.t / s.life); m++;
-    if (s.spark) s.a.addScaledVector(s.v, 0.035);
-  }
-  streaks.mesh.visible = m > 0; streaks.g.instanceCount = m; if (m) for (const k in A) A[k].needsUpdate = true;
   for (const s of scorches) if (s.m.visible) { s.t += dt; s.m.material.opacity = clamp((12 - s.t) / 3, 0, 1); if (s.t > 12) s.m.visible = false; }
 }
 

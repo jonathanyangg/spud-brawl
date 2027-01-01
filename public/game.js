@@ -791,7 +791,7 @@ export function tryFire(e) {
     if ((e.isPlayer || e.ai) && mode === 'online') netEvent('n', r2(pos.x), r2(pos.y), r2(pos.z), r2(vel.x), r2(vel.y), r2(vel.z), NADE_TYPES.indexOf('rocket'), e.ai ? 'b' + e.bid : '');
   } else {
     const muzzle = muzzlePos(e), acc = new Map(), ends = [];
-    for (let i = 0; i < w.pellets; i++) ends.push(hitscan(e, _o, spreadDir(_f, spread), w, muzzle, acc));
+    for (let i = 0; i < w.pellets; i++) ends.push(hitscan(e, _o, spreadDir(_f, spread), w, muzzle, acc, i === 0));
     if (e.isPlayer && game === 'aim') { AIM.shots++; if (acc.aimHit) AIM.hits++; }
     if (mode === 'online' && (e.isPlayer || e.ai)) {
       // others see my shots from my events; the bots I run show theirs as a flag in their state
@@ -819,7 +819,7 @@ export function tryFire(e) {
   return true;
 }
 // one ray: walls, then soldiers (and aim-trainer targets). The knife is a short ray with fatter hit spheres.
-function hitscan(shooter, o, d, w, muzzle, acc) {
+function hitscan(shooter, o, d, w, muzzle, acc, first) {
   const melee = w.kind === 'melee', pad = melee ? 0.3 : 0;
   let best = rayWorld(o, d, w.range), target = null, zone = null, aimHit = null;
   for (const t of ents) {
@@ -835,7 +835,7 @@ function hitscan(shooter, o, d, w, muzzle, acc) {
   }
   const head = zone === 'head';
   const hit = o.clone().addScaledVector(d, best);
-  if (!melee) tracer(muzzle, hit, shooter.isPlayer, shooter.isPlayer ? null : shooter);
+  if (!melee) tracer(muzzle, hit, shooter.isPlayer, shooter.isPlayer ? null : shooter, first);
   if (aimHit) { acc.aimHit = true; hitMarker(false, false); sfx.hit(); burst(hit, [0x9aa0a4, 0xffffff], 6, 4, 0.05, 0.5); spark(hit, 6); aimTarget(aimHit); }
   else if (target) {
     let dmg = w.dmg * (head ? w.head : zone === 'legs' ? 0.85 : 1) * (shooter.isPlayer ? 1 : shooter.ai.d.dmg);
