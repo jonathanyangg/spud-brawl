@@ -118,6 +118,8 @@ function reflexMark(kind, green) {
 }
 
 // the reticle of an optic, centred on the point that sits on the crosshair. aim(k): k from 0, held low, to 1, aimed
+// The weapon and hands settle around the sight before the mark lights up.
+const sightLock = 0.9;
 function sightFor(G, id) {
   const r = G.reticle, root = new THREE.Group(); if (!r) return null;
   if (r.kind === 'dot' || r.kind === 'ring') {
@@ -127,8 +129,8 @@ function sightFor(G, id) {
     mark.material.depthWrite = false;
     root.add(mark);
     return { root, aim(k, height) {
-      root.visible = k > 0.65;
-      mark.material.opacity = span(k, 0.65, 0.94);
+      root.visible = k > sightLock;
+      mark.material.opacity = span(k, sightLock, 0.99);
       // Keep the ring legible on short landscape displays.
       if (ring) mark.scale.setScalar(clamp(540 / height, 1, 1.65));
     } };
@@ -137,7 +139,7 @@ function sightFor(G, id) {
   // a scope: a disc in the eyepiece keeps the gun behind it from being drawn, so all you see in it is the world, zoomed
   const q = G.scope.r, hole = new THREE.Mesh(new THREE.CircleGeometry(q, 40), new THREE.MeshBasicMaterial({ colorWrite: false })); hole.renderOrder = -10; hole.position.z = -0.001;
   const dim = flat(new THREE.CircleGeometry(q, 40), 0x05080c), edge = flat(new THREE.CircleGeometry(q, 40), 0xffffff); edge.material.map = shadeTex(); dim.renderOrder = 4; dim.position.z = edge.position.z = -0.001;
-  root.add(hole, edge, dim); return { root, aim: k => { const on = k > 0.5; for (const m of root.children) m.visible = on; dim.material.opacity = 1 - span(k, 0.5, 0.92); } };
+  root.add(hole, edge, dim); return { root, aim: k => { const on = k > sightLock; for (const m of root.children) m.visible = on; dim.material.opacity = 1 - span(k, sightLock, 0.99); } };
 }
 
 export function prepareFlash(renderer, camera, scene) {
@@ -193,6 +195,18 @@ function healParts() { // the models are in heals.js; made the first time they'r
   const m = medkitParts(); healVM.kit = V3(); healVM.lid = V3(); healVM.lid.position.set(0, MED.BASE, -MED.D / 2); healVM.lid.add(m.lid); healVM.take = m.take; healVM.kit.add(m.base, healVM.lid); healVM.root.add(healVM.wound, healVM.kit, ...m.take);
   healVM.root.traverse(o => { o.frustumCulled = false; }); return healVM;
 }
+export function resetViewPose() {
+  vm.ads = vm.spr = vm.switchT = vm.swayX = vm.swayY = vm.bob = 0;
+}
+
+// The full-screen scope skips the gun and hand transforms. Keep the same
+// raise animation running underneath so releasing it starts at the eye.
+export function advanceAim(dt, aiming, adsK, sprint) {
+  vm.ads += ((aiming ? 1 : 0) - vm.ads) * Math.min(1, dt * 14 * (aiming ? adsK || 1 : 1));
+  vm.spr += ((sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
+  vm.swayX *= Math.pow(0.002, dt); vm.swayY *= Math.pow(0.002, dt);
+}
+
 export function advanceVM(dt) {
   vm.kick = Math.max(0, vm.kick - dt * 7); vm.switchT = Math.max(0, vm.switchT - dt);
 }
@@ -216,8 +230,7 @@ const shift = (h, x, y, z, fingers = h.fingers) => ({ ...h, p: h.p.clone().add(V
 export function poseVM(s) {
   const g = vmGun(s.id), u = g.userData, G = u.G, dt = s.dt, knife = s.id === KNIFE; if (vm.id !== s.id) showGun(s.id);
   healVM.root.visible = false; vm.root.visible = true;
-  vm.swayX *= Math.pow(0.002, dt); vm.swayY *= Math.pow(0.002, dt);
-  vm.ads += ((s.aiming && !knife ? 1 : 0) - vm.ads) * Math.min(1, dt * 14 * (s.aiming ? s.adsK || 1 : 1)); vm.spr += ((s.sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
+  advanceAim(dt, s.aiming && !knife, s.adsK, s.sprint);
   const sp = s.speed, a = smooth(clamp(vm.ads, 0, 1)), hip = 1 - a, k = s.reload, rl = k > 0 ? Math.min(span(k, 0, 0.12), 1 - span(k, 0.86, 1)) : 0, spr = vm.spr * (1 - rl), kick = vm.kick * (1 - 0.6 * a);
   const breath = Math.sin(s.now * 1.6) * 0.0016 * (1 - (G.relief ? 1 : 0.8) * a), sw = vm.switchT * 0.8;
   // the gun
@@ -231,9 +244,9 @@ export function poseVM(s) {
   else { r.multiply(quat(-0.24 * spr, 0.72 * spr, 0.32 * spr)); if (rl) { r.multiply(quat(...RELOAD_TILT[s.id].map(v => v * rl))); p.add((s.id === RPG ? V(0.02, -0.01, 0.2) : V(-0.035, 0.035, -0.02)).multiplyScalar(rl)); } }
   // Recoil already turns the aim ray in game.js. Rotate the weapon
   // around the sight so the animation doesn't apply a second aim offset.
-  if (!knife && aligned > 0.78) {
+  if (!knife && aligned > 0.55) {
     sightPivot.copy(G.sight).applyQuaternion(r).add(p);
-    const center = span(aligned, 0.78, 1);
+    const center = span(aligned, 0.55, sightLock);
     p.x -= sightPivot.x * center;
     p.y -= sightPivot.y * center;
   }

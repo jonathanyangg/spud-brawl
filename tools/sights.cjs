@@ -60,6 +60,11 @@ async function main() {
     const capture = async name => {
       if (process.env.CAPTURE_DIR) await page.screenshot({path:process.env.CAPTURE_DIR + '/' + tier + (touch ? '-touch-' : '-') + name + '.png',timeout:60000});
     };
+    if (process.argv.includes('--motion')) {
+      await require('./sightmotion.cjs')(page, capture, touch);
+      assert.deepEqual(errors, []);
+      return;
+    }
     for (const [id,optic] of [[0,''],[1,''],[3,''],[0,'holo'],[3,'x3'],[2,''],[2,'x10'],[3,'iron']]) {
       const name = id + '-' + (optic || 'base');
       await page.evaluate(([id,optic]) => setupSight(id,optic), [id,optic]);

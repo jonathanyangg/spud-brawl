@@ -58,7 +58,7 @@ import { listen } from './space.js';
 import { clearPendingInput, freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
 import { TOUCH, touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
-import { advanceVM, dressGuns, initVM, prepareFlash, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
+import { advanceAim, advanceVM, resetViewPose, dressGuns, initVM, prepareFlash, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { ic } from './icons.js';
 import { gunPicture } from './gun3d.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
@@ -613,6 +613,7 @@ export function respawn(e) {
   e.res = { light: 0, shells: 0, heavy: 0, rockets: 0 }; e.heals = { bandage: 0, medkit: 0 }; e.frags = 0; e.useT = null; e.drop = null; e.landedAt = -99; e.hurtBy = null;
   e.knock = null; e.rev = null;
   if (e.isPlayer) {
+    resetViewPose();
     endSpec(); fx.dmg = 0; fx.armorUntil = 0;
     $('killcamTag').hidden = true;
   }
@@ -2252,8 +2253,10 @@ export function tick(t, draw = true) {
 
   // view model
   const healing = state !== 'menu' && player.alive && !player.drop && !!player.useT;
-  const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !(zoomed && curW().scope && camera.fov < 40)); // a 3x scope on another gun stays in view: only the sniper has the full-screen one
+  const scoped = zoomed && curW().scope && camera.fov < 40;
+  const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !scoped); // a 3x scope on another gun stays in view: only the sniper has the full-screen one
   advanceVM(dt); // keep equip and recoil moving behind the scope
+  if (!showVM && scoped && player.alive) advanceAim(dt, true, curW().adsK, false);
   if (showVM && healing) poseHeal(player.useT, now, dt);
   else if (showVM) poseVM({ dt, now, height: viewHeight, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - vm.shotAt, reloadRounds: player.reloadRounds, ammo: player.ammo[player.weapon],
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
