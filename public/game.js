@@ -458,7 +458,8 @@ function doing(e, u, dt) {
   // off the ground: our own soldiers know; for other players, falling or rising with nothing just under their feet
   const vy = dt > 0 && u.lastY !== undefined ? (e.pos.y - u.lastY) / dt : 0; u.lastY = e.pos.y; u.vy = (u.vy || 0) + (vy - (u.vy || 0)) * Math.min(1, dt * 14);
   const stairs = !e.zombie && !e.seated && !e.knock && !e.slideK && !e.drop &&
-    (e.remote ? u.vy < 5 : e.vel.y <= 0) && stairUnder(e.pos, solids);
+    (e.remote ? stairUnder(e.pos, solids, e.vel, u.vy, dt ? u.lastStairs : null) : e.vel.y <= 0 && stairUnder(e.pos, solids));
+  u.lastStairs = stairs;
   const air = e.seated || stairs ? false : e.remote ? Math.abs(u.vy) > 1.4 && rayWorld(_hb.set(e.pos.x, e.pos.y + 0.3, e.pos.z), DOWN, 1) > 0.65 && e.pos.y > 0.35 : !e.onGround;
   u.airT = air ? (u.airT || 0) + dt : 0;
   const rl = e.remote ? remoteReloadPose(e, now) : e.reloading ? clamp((now - e.reloadStart) / Math.max(0.01, e.reloadEnd - e.reloadStart), 0, 1) : 0;

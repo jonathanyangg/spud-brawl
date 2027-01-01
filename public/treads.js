@@ -2,16 +2,33 @@ import { R, STEP } from './config.js';
 
 // The movement grid already contains the individual risers. Only consider
 // flights under the player's footprint, including the lip at either end.
-export function stairUnder(pos, grid) {
+export function stairUnder(pos, grid, velocity, vy = 0, previous = null) {
+  // Just past the last riser the rendered position still trails the
+  // network target. Keep lifting only over a matching solid landing.
+  let landing = false;
+  const height = previous && previous.y0 + previous.n * previous.rise;
+  const past = previous && (pos.x - previous.x) * previous.dx + (pos.z - previous.z) * previous.dz
+    - previous.run * previous.n;
+  const exiting = previous && past >= 0 && past <= 2 * previous.run &&
+    vy >= 0 && vy < 5 && height - pos.y > .005 && height - pos.y < .15;
   let top = -Infinity, flight = null;
   for (const b of grid.at(pos)) {
+    if (exiting && Math.abs(b.max.y - height) < .001 && pos.x >= b.min.x && pos.x <= b.max.x &&
+        pos.z >= b.min.z && pos.z <= b.max.z) landing = true;
     if (!b.flight || b.max.y <= top || b.max.y > pos.y + STEP + .12) continue;
     if (pos.x + R <= b.min.x || pos.x - R >= b.max.x ||
         pos.z + R <= b.min.z || pos.z - R >= b.max.z) continue;
     top = b.max.y;
     flight = b.flight;
   }
-  return pos.y - top < .82 ? flight : null;
+  if (!flight || pos.y - top >= .82) return landing ? previous : null;
+  // A sprint up Depot's steps gains over 6 m/s vertically. Allow only
+  // the component travelling uphill, plus headroom for snapshot timing.
+  if (vy >= 5) {
+    const uphill = velocity.x * flight.dx + velocity.z * flight.dz;
+    if (vy > Math.min(8, uphill * flight.rise / flight.run + 2)) return null;
+  }
+  return flight;
 }
 
 // Project an ankle onto the flight direction. Lift ahead of the riser

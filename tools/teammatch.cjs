@@ -10,6 +10,7 @@ const { once } = require('node:events');
 const { chromium } = require('playwright');
 
 async function main() {
+  const map = process.argv.includes('--dunes') ? 'dunes' : 'depot';
   const clearance = process.argv.includes('--clearance');
   const combat = clearance || process.argv.includes('--combat');
   const mode = clearance && process.argv.includes('--ffa') ? 'ffa' : combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
@@ -33,8 +34,8 @@ async function main() {
       page.on('console', msg => {
         if (msg.type() === 'error' && msg.text().includes('Shader Error')) errors.push('Shader Error');
       });
-      await page.addInitScript(({ jitter, retry, quality }) => {
-        localStorage.spudbrawl = JSON.stringify({ quality, map: 'depot', game: 'tdm' });
+      await page.addInitScript(({ jitter, retry, quality, map }) => {
+        localStorage.spudbrawl = JSON.stringify({ quality, map, game: 'tdm' });
         window.requestAnimationFrame = () => 0;
         window.WebSocket = class extends WebSocket {
           constructor(url) { super(url); window.dropRelay = () => this.close(); }
@@ -89,9 +90,9 @@ async function main() {
             };
           }
         };
-      }, { quality: process.argv.includes('--high') ? 'high' : 'low', jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
+      }, { map, quality: process.argv.includes('--high') ? 'high' : 'low', jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
-      await page.evaluate(async ({ id, mode, combat }) => {
+      await page.evaluate(async ({ id, mode, combat, map }) => {
         const { net, settings, player } = __spud;
         const game = await import('/game.js'), sync = await import('/netsync.js'), cod = await import('/modes/cod.js');
         let clock = performance.now() + 500;
@@ -100,9 +101,9 @@ async function main() {
           draw: () => game.tick(clock += 50, true),
           send: () => sync.netSend(true), advance: n => { for (let i = 0; i < n; i++) game.tick(clock += 50, false); } };
         document.querySelector('#nameIn').value = combat && id === 'driver01' ? 'WWWWWWWWWWWWWW01' : id;
-        Object.assign(settings, { mode: 'online', room: 'teamqa', game: mode, map: 'depot', bots: 0, ts: 1, lim: 20, side: 'split', pub: false });
+        Object.assign(settings, { mode: 'online', room: 'teamqa', game: mode, map, bots: 0, ts: 1, lim: 20, side: 'split', pub: false });
         __spud.startGame();
-      }, { id: peer, mode, combat });
+      }, { id: peer, mode, combat, map });
       await wait(page, () => qa.net.status === 'ready');
       clients.push(page);
       return page;
@@ -110,7 +111,7 @@ async function main() {
     await connect('driver01');
     await connect('driver02');
     const both = fn => Promise.all(clients.map(fn)), [host, guest] = clients;
-    await both(pg => wait(pg, () => qa.net.remotes.size === 1 && qa.net.map === 'depot'));
+    await both(pg => wait(pg, id => qa.net.remotes.size === 1 && qa.net.map === id, map));
     await both(pg => pg.evaluate(() => { qa.net.ready = true; qa.send(); __spud.renderLobbyUI(); }));
     await both(pg => wait(pg, () => {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();

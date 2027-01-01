@@ -32,3 +32,32 @@ test('same rise and forward reach on all four orientations', () => {
     assert.ok(f.z <= -.349 && f.x === 0);
   }
 });
+
+test('remote sprint allowance follows uphill velocity, not horizontal speed alone', () => {
+  const pos = {x:1, y:1, z:0};
+  const run = {x:9.4, z:0};
+  assert.equal(stairUnder(pos, grid, run, 6.3), flight);
+  assert.equal(stairUnder(pos, grid, {x:9.1, z:1.8}, 6.3), flight);
+  assert.equal(stairUnder(pos, grid, {x:-9.4, z:0}, 6.3), null);
+  assert.equal(stairUnder(pos, grid, {x:0, z:9.4}, 6.3), null);
+  assert.equal(stairUnder(pos, grid, run, 8.8), null);
+  assert.equal(stairUnder(pos, grid, {x:30, z:0}, 8.8), null);
+  assert.equal(stairUnder({...pos,y:3}, grid, run, 6.3), null);
+});
+
+test('the last step only carries onto a solid landing at the flight height', () => {
+  const pos = {x:5.3, y:3.12, z:0};
+  const landing = { min:{x:4.8, y:2.9, z:-1}, max:{x:7, y:3.2, z:1} };
+  const platform = movementGrid([...treads, landing]);
+  const run = {x:9, z:0};
+  assert.equal(stairUnder(pos, platform, run, 1, flight), flight);
+  assert.equal(stairUnder(pos, grid, run, 1, flight), null);
+  assert.equal(stairUnder(pos, platform, run, 1), null);
+  assert.equal(stairUnder({...pos,y:3.2}, platform, run, 0, flight), null);
+  assert.equal(stairUnder(pos, platform, run, -2, flight), null);
+  assert.equal(stairUnder(pos, platform, run, 7, flight), null);
+  assert.equal(stairUnder({...pos,z:1.2}, platform, run, 1, flight), null);
+  assert.equal(stairUnder({...pos,x:6.9}, platform, run, 1, flight), null);
+  landing.max.y = 3.4;
+  assert.equal(stairUnder(pos, platform, run, 1, flight), null);
+});
