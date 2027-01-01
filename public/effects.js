@@ -97,6 +97,23 @@ export function initEffects(scene) {
   scene.add(puffs.mesh, streaks.mesh, ...scorches.map(s => s.m));
 }
 
+// One representative per shared shader. Leave instance counts, scorch
+// visibility and all simulation state alone during menu preparation.
+export function impactPreparations(renderer, camera, scene) {
+  const scorch = scorches[0].m;
+  return [
+    () => renderer.compile(streaks.mesh, camera, scene),
+    () => {
+      renderer.initTexture(puffs.mesh.material.uniforms.map.value);
+      renderer.compile(puffs.mesh, camera, scene);
+    },
+    () => {
+      renderer.initTexture(scorch.material.map);
+      renderer.compile(scorch, camera, scene);
+    }
+  ];
+}
+
 // ---------- what the game asks for ----------
 const NONE = {};
 // one soft puff. color; size: metres across when it has spread; life: seconds; rise: m/s up; opacity; add: glows

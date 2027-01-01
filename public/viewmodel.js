@@ -140,11 +140,17 @@ function sightFor(G, id) {
   root.add(hole, edge, dim); return { root, aim: k => { const on = k > 0.5; for (const m of root.children) m.visible = on; dim.material.opacity = 1 - span(k, 0.5, 0.92); } };
 }
 
+export function prepareFlash(renderer, camera, scene) {
+  const plane = flash.root.children[0];
+  renderer.initTexture(plane.material.map);
+  renderer.compile(plane, camera, scene);
+}
+
 // ---------- the arms ----------
 const sleeveM = new THREE.MeshLambertMaterial({ color: 0x55593f }); // never drawn: holds the uniform's colour and pattern
 let arms = null, waiting = null;
 export function initVM(scene) {
-  scene.add(vm.root, healVM.root, flash.root); waiting = scene;
+  scene.add(vm.root, healVM.root, flash.root, flash.light); waiting = scene;
   const idle = window.requestIdleCallback || (f => setTimeout(f, 300)); let i = 0;
   const next = () => { if (i < 6) { vmGun(i++); idle(next); } else healParts(); }; idle(next); // the rest of the guns, then the heals, one at a time, when there's nothing better to do
 }
@@ -171,7 +177,11 @@ const flash = { root: new THREE.Group(), light: new THREE.PointLight(0xffb060, 0
   const M = new THREE.MeshBasicMaterial({ map: t, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), geo = new THREE.PlaneGeometry(1, 1);
   const front = new THREE.Mesh(geo, M), a = new THREE.Mesh(geo, M), b = new THREE.Mesh(geo, M); // a burst facing you and two tongues along the barrel
   a.rotation.y = b.rotation.y = Math.PI / 2; b.rotation.x = 0; b.rotation.order = 'ZYX'; b.rotation.z = Math.PI / 2; for (const m of [a, b]) { m.scale.set(1.7, 0.7, 1); m.position.z = -0.35; }
-  flash.root.add(front, a, b, flash.light); flash.root.visible = false;
+  // Keep the point light in the view scene at zero intensity between
+  // shots. Changing the light count recompiles the arms and weapon.
+  // Flat additive planes have no back layer to sort.
+  M.forceSinglePass = true;
+  flash.root.add(front, a, b); flash.root.visible = false;
 }
 
 // ---------- healing props ----------
@@ -268,7 +278,7 @@ export function poseVM(s) {
   }
   // the flash
   const on = s.now < vm.flashUntil; flash.root.visible = on; flash.light.intensity = on ? 2.2 : 0;
-  if (on) { flash.root.position.copy(u.muzzle).applyMatrix4(vm.root.matrix); flash.root.quaternion.copy(r); const z = s.id === SMG ? 0.22 : s.id === AR ? 0.28 : 0.42, w = Math.random(); flash.root.scale.setScalar(z * (0.8 + w * 0.5)); flash.root.children[0].rotation.z = w * 6.28; }
+  if (on) { flash.root.position.copy(u.muzzle).applyMatrix4(vm.root.matrix); flash.light.position.copy(flash.root.position); flash.root.quaternion.copy(r); const z = s.id === SMG ? 0.22 : s.id === AR ? 0.28 : 0.42, w = Math.random(); flash.root.scale.setScalar(z * (0.8 + w * 0.5)); flash.root.children[0].rotation.z = w * 6.28; }
 }
 // healing: u { type, start, end }
 const UP = V(0, 1, 0), LIP = V(0, MED.BASE, MED.D / 2);

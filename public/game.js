@@ -12,7 +12,7 @@ import {
 } from './config.js';
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
-import { boom, chipGeo, clearEffects, initEffects, puff, spark, streak, updateEffects } from './effects.js';
+import { boom, chipGeo, clearEffects, initEffects, impactPreparations, puff, spark, streak, updateEffects } from './effects.js';
 import { underfoot } from './footing.js';
 import { blimpSound, initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
@@ -56,7 +56,7 @@ import { listen } from './space.js';
 import { clearPendingInput, freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
 import { TOUCH, touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
-import { dressGuns, initVM, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
+import { dressGuns, initVM, prepareFlash, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { ic } from './icons.js';
 import { gunPicture } from './gun3d.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
@@ -2128,9 +2128,38 @@ function frame(t) {
 // the menu keeps the map you'd play loaded and drawn once out of sight, so a match starts without a hitch
 const menuMap = () => (settings.game === EVENT.game ? EVENT.map : mapFor(settings.game, settings.map));
 let warm = 3, mapSince = 0;
+// One program per idle slot, after the existing map warm-up. Starting a
+// match never waits for this queue. A fast join uses normal lazy loading.
+let impactsQueued = false, preparedTone = null;
+function queueImpacts() {
+  if (impactsQueued || document.hidden || preparedTone === renderer.toneMapping) return;
+  impactsQueued = true;
+  const tone = renderer.toneMapping;
+  const jobs = [
+    () => prepareFlash(renderer, vmCam, vmScene),
+    () => renderer.compile(chips, camera, scene),
+    ...impactPreparations(renderer, camera, scene)
+  ];
+  function schedule() {
+    if (window.requestIdleCallback) window.requestIdleCallback(prepare, { timeout: 500 });
+    else setTimeout(prepare, 200);
+  }
+  function prepare() {
+    if (state !== 'menu' || warm || document.hidden || renderer.toneMapping !== tone) {
+      impactsQueued = false;
+      return;
+    }
+    jobs.shift()();
+    if (jobs.length) return schedule();
+    preparedTone = tone;
+    impactsQueued = false;
+  }
+  schedule();
+}
 function menuWarm(t) {
   const m = menuMap(); if (m === currentMap) mapSince = 0; else if (!mapSince) mapSince = t; else if (t - mapSince > 600) { setMap(m); setupBots(5, 'normal'); warm = 3; mapSince = 0; }
   if (warm > 0) { warm--; menuCamera(0); renderer.render(scene, camera); renderer.clear(); }
+  else queueImpacts();
 }
 // All victims of one offline storm pulse count before deciding the result.
 let resolvingStorm = false, stormElimination = false;
