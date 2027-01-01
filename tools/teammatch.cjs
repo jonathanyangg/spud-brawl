@@ -10,8 +10,9 @@ const { once } = require('node:events');
 const { chromium } = require('playwright');
 
 async function main() {
-  const combat = process.argv.includes('--combat');
-  const mode = combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
+  const clearance = process.argv.includes('--clearance');
+  const combat = clearance || process.argv.includes('--combat');
+  const mode = clearance && process.argv.includes('--ffa') ? 'ffa' : combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
   const port = 28798;
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
   let browser;
@@ -113,7 +114,7 @@ async function main() {
       return __spud.state === 'playing' && qa.other().alive;
     }));
     if (combat) {
-      await require('./combatcheck.cjs')(host, guest, wait);
+      await require(clearance ? './clearance.cjs' : './combatcheck.cjs')(host, guest, wait);
       assert.deepEqual(errors, []);
       return;
     }

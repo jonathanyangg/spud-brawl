@@ -729,6 +729,35 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
   html.touch #ammo b{font-size:22px}
 }
 
+/* Group reload timing with the weapon on short touch displays. Leave the
+   centre clear for the target and the lower arc of the damage indicator. */
+@media(min-width:568px) and (max-height:480px) and (orientation:landscape){
+  html.touch #wname{white-space:normal;font:600 13px/1.1 SairaC,sans-serif;letter-spacing:.02em;text-align:right}
+  html.touch #hud{--pad-edge:calc(170px + max(12px,var(--sr)));--reload-bottom:76px}
+  html.touch #reloadTxt{
+    top:auto;bottom:calc(var(--reload-bottom) + var(--sb));transform:none;
+    left:min(50% + var(--clearance,1rem),100% - var(--pad-edge) - 114px);
+    width:108px;padding:2px 6px 2px;font:600 13px/1.1 SairaC,sans-serif
+  }
+  html.touch #reloadTxt b{margin-bottom:2px}
+  html.touch #reloadLeft{font-weight:600}
+  html.touch #hud:has(#reloadTxt:not([hidden])) #toast{bottom:calc(var(--reload-bottom) + 28px + var(--sb))}
+}
+@media(min-width:568px) and (max-height:390px) and (orientation:landscape){
+  html.touch #hud{--pad-edge:calc(142px + max(8px,var(--sr)));--reload-bottom:63px}
+}
+
+/* The 52px controls take more width on taller, narrow screens. Stack
+   counts below the name when a throwable shares the ammo row. */
+@media(min-width:568px) and (max-width:670px) and (max-height:480px) and (orientation:landscape){
+  html.touch #wbox{left:min(50% + 1rem,100% - var(--pad-edge) - 104px)}
+  html.touch #held:has(#nade:not([hidden])){display:grid;grid-template-columns:1fr auto;width:98px;gap:2px 6px}
+  html.touch #held:has(#nade:not([hidden])) #gunPic{grid-column:1/-1;width:100%}
+  html.touch #held:has(#nade:not([hidden])) #wpic{display:none}
+  html.touch #held:has(#nade:not([hidden])) #ammo:not(:empty){display:flex;align-items:baseline;justify-content:flex-end;gap:4px}
+  html.touch #held:has(#nade:not([hidden])) #ammo i::before{content:"/";margin-right:3px;color:#9fb9cd}
+}
+
 /* Free weapon goals use the existing camo tiles and focus ring. */
 .sq .trackMark{position:absolute;bottom:34%;left:0;padding:2px 4px;background:#0b151ee8;color:#deeffa;font:600 11px/1.1 SairaC,sans-serif;letter-spacing:.05em;text-transform:uppercase}
 .sq[aria-pressed=true] .trackMark{background:#a7daf7;color:#0c1b29}

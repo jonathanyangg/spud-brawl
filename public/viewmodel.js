@@ -339,7 +339,12 @@ function useKit(h, t, T, y, now) {
   return { R, L, Rpole: V(0.75, -0.8, 0.3), Lpole: V(-0.7, -0.9, 0.2) };
 }
 // how the gun leans over while you reload it: [nose up, turned in, rolled], so you see what your hand is doing
-const RELOAD_TILT = [[0.2, 0.28, -0.42], [0.18, 0.3, -0.75], [0.16, 0.24, -0.4], [0.2, 0.28, -0.42], [-0.05, 0.2, -0.1], [0, 0, 0]];
+// Keep the barrel below the sightline. Roll the receiver toward the eye
+// so the magazine and shell handoffs remain visible.
+const RELOAD_TILT = [
+  [0.02, 0.06, -0.42], [-0.04, 0.08, -0.75], [-0.04, 0.04, -0.4],
+  [-0.04, 0.05, -0.42], [-0.05, 0.2, -0.1], [0, 0, 0]
+];
 // the muzzle in the camera's space. The gun is drawn with a narrower view than the world, so it's spread to match: a
 // tracer then starts where you see the muzzle
 export function muzzleLocal(fov, vmFov) {
