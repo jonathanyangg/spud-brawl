@@ -154,10 +154,15 @@ export function gunView(el, opts = {}) {
 
 // a flat picture of a gun as you've built it, cut to its edges, for the inventory: done(dataURL). Each build is drawn once
 let studio = null, queue = Promise.resolve(); const shots = new Map();
-export function gunPicture(o, done) {
+export function gunPicture(o, done, wanted = () => true) {
   const key = JSON.stringify(o); if (shots.has(key)) return done(shots.get(key));
   queue = queue.then(() => new Promise(r => setTimeout(r, 30))).then(() => {
-    if (!shots.has(key)) shots.set(key, snap(o)); done(shots.get(key));
+    if (!wanted()) return; // the player may already have started a rematch
+    if (!shots.has(key)) {
+      if (shots.size >= 48) shots.delete(shots.keys().next().value);
+      shots.set(key, snap(o));
+    }
+    done(shots.get(key));
   }).catch(e => console.warn('gun picture', e.message)); // the plain picture stays
 }
 function snap(o) {

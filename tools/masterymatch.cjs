@@ -11,6 +11,7 @@ const { chromium } = require('playwright');
 
 async function main() {
   const stage = ['first', 'final', 'all'].find(k => process.argv.includes('--' + k));
+  const kit = process.argv.includes('--kit');
   const touch = process.argv.includes('--touch');
   const quota = process.argv.includes('--quota');
   const prolonged = process.argv.includes('--prolonged');
@@ -160,6 +161,11 @@ async function main() {
     }
     const equip = page.locator('#overUnlocks .equipCamo');
     const click = async locator => {
+      if (kit && !touch) {
+        await locator.evaluate(el => el.scrollIntoView({ block:'center' }));
+        const { x,y,width,height } = await locator.boundingBox();
+        return page.mouse.click(x+width/2,y+height/2);
+      }
       if (!touch) return locator.evaluate(button => button.click());
       await locator.evaluate(el => el.scrollIntoView({ block: 'center' }));
       const { x, y, width, height } = await locator.boundingBox();
@@ -251,6 +257,8 @@ async function main() {
       (await page.locator('#overLv').innerText()).split(' ').at(-1));
     assert.match(await page.locator('#mastery').innerText(), /20\s*\/\s*25/);
     assert.equal(await page.evaluate(() => __spud.prog.camo[0]), 'factory');
+    const preview = '#overUnlocks .featured img';
+    if (kit) await page.waitForFunction(sel => document.querySelector(sel)?.naturalWidth > 40, preview, {polling:100,timeout:60000});
     for (const [width, height] of [[1024, 640], [375, 720], [320, 568], [844, 390]]) {
       await page.setViewportSize({ width, height });
       const fits = await page.evaluate(() => {
@@ -273,7 +281,7 @@ async function main() {
       }
       if (process.env.CAPTURE_DIR) await page.locator('#over .card').screenshot({ path: `${process.env.CAPTURE_DIR}/reward-${width}.png` });
     }
-    if (touch) await page.setViewportSize({ width: 360, height: 740 });
+    if (kit || touch) await page.setViewportSize(touch ? {width:360,height:740} : {width:1024,height:640});
     if (quota) {
       const retry = page.locator('#over .guestSave button');
       await click(retry);
@@ -289,8 +297,11 @@ async function main() {
     await click(equip);
     assert.ok(await equip.isDisabled());
     assert.match(await equip.textContent(), /Equipped/);
+    if (kit) assert.equal(await equip.evaluate(el => getComputedStyle(el).opacity), '1');
+    if (kit && process.env.CAPTURE_DIR) await page.screenshot({path:process.env.CAPTURE_DIR+'/equipped.png'});
     await click(page.locator('#againBtn'));
     assert.deepEqual(await page.evaluate(() => [__spud.state, __spud.player.kills, __spud.prog.camo[0]]), ['playing', 0, 'woodland']);
+    if (kit) await require('./kitcheck.cjs')(page,preview,'rematch');
     if (quota) assert.equal(await page.locator('.guestSave:visible').count(), 0, 'no combat overlay');
     assert.deepEqual(await page.evaluate(() => finishRound()), ['over', 20, 40]);
     assert.match(await equip.textContent(), /Desert/);
@@ -361,6 +372,13 @@ async function main() {
     await page.reload({ timeout: 120000 });
     assert.deepEqual(await page.evaluate(() => [__spud.prog.camo[0], __spud.prog.wk[0], __spud.prog.matches]), ['woodland', 40, 2]);
     if (!interrupt) assert.match(await page.locator('#ui .playGoal').textContent(), /SMG\s*Urban\s*40\/50 kills/);
+    if (kit) {
+      await page.evaluate(() => __spud.startGame());
+      await require('./kitcheck.cjs')(page,null,'reload');
+      assert.deepEqual(errors,[]);
+      console.log('Guest camo preview, equip, inventory, first-person material, next goal, replay and reload passed');
+      return;
+    }
     await loadout(false);
     if (interrupt) {
       // A direct invite starts in the lobby, bypassing the main menu.

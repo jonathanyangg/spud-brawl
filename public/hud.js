@@ -13,6 +13,7 @@ import * as P from './progress.js';
 import { trackOwner } from './account.js';
 import { readTrack, saveTrack } from './tracking.js';
 import { matchProgress, rewardLabels, trackedTarget } from './mastery.js';
+import { gunPicture } from './gun3d.js';
 import { lookSwatch } from './skins.js';
 import { $, V3, clamp } from './util.js';
 import {
@@ -259,7 +260,7 @@ export function showRewards() {
   const list = $('overUnlocks');
   list.replaceChildren();
   const buttons = [];
-  let shared;
+  let shared, feature;
   for (const { key, label } of run.unlocks) {
     const match = /^c(\d+)([a-z]+)$/.exec(key);
     if (!match || !P.camoUnlocked(prog, +match[1], match[2])) {
@@ -292,10 +293,12 @@ export function showRewards() {
       button.append(swatch, label, action);
       item.append(button);
       list.append(item);
+      feature ??= { wi, camo, item, button };
     }
     const refresh = () => {
       const equipped = prog.camo[wi] === camo;
       button.disabled = equipped || !P.camoUnlocked(prog, wi, camo);
+      button.classList.toggle('equipped', equipped);
       const status = equipped ? 'Equipped' : button.disabled ? 'Locked' : 'Equip';
       action.textContent = globalCamo ? (equipped ? '✓' : '') : status;
       button.setAttribute('aria-label', `${status} ${P.LOOKS[camo].name} on ${WEAPONS[wi].name}`);
@@ -309,6 +312,24 @@ export function showRewards() {
       loadoutChanged();
       for (const update of buttons) update();
     };
+  }
+  // A single reward gets a preview with the player's own attachments.
+  // Keep multiple choices compact and leave the swatch usable during loading.
+  if (feature && buttons.length === 1) {
+    const { wi, camo, item, button } = feature;
+    const image = document.createElement('img');
+    image.alt = '';
+    image.draggable = false;
+    item.classList.add('featured');
+    const title = document.createElement('span');
+    const gun = document.createElement('small'), name = document.createElement('strong');
+    gun.textContent = 'New camo · ' + WEAPONS[wi].name;
+    name.textContent = P.LOOKS[camo].name;
+    title.append(gun, name);
+    button.replaceChildren(button.firstElementChild, title, image, button.lastElementChild);
+    const att = P.armedWeapon(prog, wi).att || [];
+    gunPicture({ gun: wi, att, camo }, url => { image.src = url; },
+      () => state === 'over' && button.isConnected);
   }
   list.hidden = !run.unlocks.length;
   showMastery();

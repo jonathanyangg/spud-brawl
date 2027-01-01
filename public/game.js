@@ -1424,7 +1424,11 @@ function renderInv() {
     el.innerHTML = `<span class="n">${styleName(g)}</span>${key}<img src="${invPic(g)}" alt="" draggable="false">${am ? `<span class="a">${p.ammo[i]} <s>/ ${br ? p.res[am] | 0 : g.mag}</s></span>` : ''}<span class="p">${(g.att || []).map(a => `<i>${ic(a)}</i>`).join('')}</span>`;
     wire(el, 'g' + s, () => { if (p.guns[i] === g) switchWeapon(p, i); renderInv(); },
       br ? () => { if (p.guns[i] === g) dropGun(p, i); renderInv(); } : null);
-    if (!br && !invMelee(g) && g.att?.length) gunPicture({ gun: g.id, att: g.att, camo: prog.camo[g.id] }, u => { const m = el.querySelector('img'); if (m) m.src = u; }); // your own build, drawn once
+    const camo = prog.camo[g.id];
+    if (!br && (g.att?.length || (camo && camo !== 'factory'))) {
+      gunPicture({ gun: g.id, att: g.att || [], camo }, url => { el.querySelector('img').src = url; },
+        () => invOpen && el.isConnected);
+    }
     slots.append(el);
   }
   for (const it of invSupplies()) {
