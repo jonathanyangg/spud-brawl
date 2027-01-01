@@ -64,7 +64,7 @@ import { gunPicture } from './gun3d.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
-import { detailFor, dressSoldier, dropModel, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
+import { blendLegs, detailFor, dressSoldier, dropModel, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
 export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zombieState } from './modes/zombies.js';
@@ -426,10 +426,26 @@ export function poseSoldier(e, dt) {
   e.flash = Math.max(0, e.flash - dt);
   u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0, THREE.SRGBColorSpace);
   if (!u.model) return;
+  // Sample every frame so a distant rig cannot lock onto just the peaks
+  // or troughs of the velocity between network snapshots.
+  if (e.remote && !e.zombie) {
+    const speed = Math.min(sp, MOVE.slide), previous = u.runSpeed || 0;
+    u.runSpeed = !dt || sp > 2 * MOVE.slide ? 0
+      : previous + (speed - previous) * (1 - Math.exp(-16 * dt));
+  }
   // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
   const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * (e.zombie ? 1 : 2) ? 3 : d > Q.slow * (e.zombie ? 0.4 : 1) ? 2 : 1;
   detailFor(m, camera); u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
-  if (u.poseN >= every) { poseModel(m, e, u.poseDt, doing(e, u, u.poseDt)); u.poseDt = u.poseN = 0; }
+  const solve = u.poseN >= every;
+  if (solve) {
+    poseModel(m, e, u.poseDt, doing(e, u, u.poseDt));
+    u.poseDt = u.poseN = 0;
+  }
+  if (!e.zombie) {
+    const blend = (every === 2 || every === 3) && sp >= 1 && sp <= 2 * MOVE.slide &&
+      !e.seated && !e.knock && !e.drop && !e.slideK && !u.airT;
+    blendLegs(u.model, blend ? every : 0, solve);
+  }
 }
 const _fr = new THREE.Frustum(), _pv = new THREE.Matrix4(), _sph = new THREE.Sphere(new V3(), 1.6);
 function updateView() { camera.updateMatrixWorld(); _fr.setFromProjectionMatrix(_pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)); }

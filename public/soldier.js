@@ -299,6 +299,37 @@ function stride(k, duty) {
 }
 const ease = (s, key, to, rate, dt) => { s[key] += (to - s[key]) * (dt ? 1 - Math.exp(-rate * dt) : 1); return s[key]; };
 
+// Between distant pose solves only the legs trail by up to two frames.
+// Keep aim, muzzle, head and the entity transform on the current frame.
+const legBones = ['LeftUpLeg', 'LeftLeg', 'LeftFoot', 'LeftToeBase',
+                  'RightUpLeg', 'RightLeg', 'RightFoot', 'RightToeBase'];
+export function blendLegs(model, interval, solve) {
+  if (!interval) {
+    model.legInterval = model.legFrames = 0;
+    return;
+  }
+  if (solve) {
+    const legs = model.legs ||= legBones.map(name => {
+      const q = model.bones[name].quaternion;
+      return { q, target: q.clone(), from: q.clone() };
+    });
+    // Discard stale targets after leaving the view, stopping or switching tiers.
+    model.legFrames = model.legInterval === interval ? interval : 0;
+    model.legInterval = interval;
+    for (const { q, from, target } of legs) {
+      from.copy(target);
+      target.copy(q);
+    }
+  }
+  if (model.legFrames) {
+    const t = 1 / model.legFrames--;
+    for (const { q, from, target } of model.legs) {
+      if (solve) q.copy(from);
+      q.slerp(target, t);
+    }
+  }
+}
+
 // g: the soldier's group; e: who it is; ctx: what game.js knows about what they're doing (see poseSoldier there)
 export function poseModel(g, e, dt, ctx) {
   const u = g.userData, m = u.model, s = m.s, rig = new Rig(m.bones); s.t += dt;
@@ -314,7 +345,7 @@ export function poseModel(g, e, dt, ctx) {
   if (sp > 0.4) { ease(s, 'mx', (e.vel.x * cy - e.vel.z * sy) / sp, 12, dt); ease(s, 'mz', (e.vel.x * sy + e.vel.z * cy) / sp, 12, dt); } // travel in soldier space: -z forward
   const mv = V(s.mx, 0, s.mz); if (mv.lengthSq() > 0.01) mv.normalize(); else mv.set(0, 0, -1);
   const amp = ease(s, 'amp', e.seated || dead ? 0 : clamp(sp / 5.5, 0, 1.15) * (1 - sl) * (1 - air), 12, dt), fwd = -mv.z, moving = clamp(amp * 3, 0, 1);
-  const sprint = ease(s, 'spr', sp > 8.1 && fwd > 0.6 && ctx.shot > 0.35 && !rel && !ctx.heal ? 1 : 0, 9, dt) * (1 - sl) * (1 - c);
+  const sprint = ease(s, 'spr', (u.runSpeed ?? sp) > 8.1 && fwd > 0.6 && ctx.shot > 0.35 && !rel && !ctx.heal ? 1 : 0, 9, dt) * (1 - sl) * (1 - c);
   const pitch = ease(s, 'pitch', clamp(e.pitch || 0, -1.2, 1.2), 25, dt), breath = Math.sin(s.t * 1.7), ph = u.bob / (Math.PI * 2);
   const blade = ease(s, 'blade', ctx.gunId === 5 ? 0.3 : 1 - 0.75 * Math.min(1, amp), 8, dt) * (1 - seat); // standing side-on behind the gun, squarer on the move
 
@@ -357,9 +388,12 @@ export function poseModel(g, e, dt, ctx) {
   rig.put('LeftArm', chest); rig.put('RightArm', chest); // where the arms start, before the guns are placed
 
   // ----- legs -----
+  // A sideways step has only 65% of the forward reach. Release the foot
+  // sooner so the planted boot does not travel sideways with the body.
+  const lateral = zt ? 0 : Math.abs(mv.x);
   const kneeF = V(0, 0, -1).applyQuaternion(quat(prone || dead ? hipPitch : 0, hipYaw * 0.7, 0));
   for (const [side, x, i] of [['Left', -1, 0], ['Right', 1, 1]]) {
-    const [al, hi, tip] = stride(ph + i * 0.5, 0.3), A = 0.44 * amp * (1 - 0.35 * Math.abs(mv.x)) * (1 - 0.25 * c), lift = (0.1 + 0.2 * amp) * moving * (1 - 0.35 * c);
+    const [al, hi, tip] = stride(ph + i * 0.5, 0.3 - 0.1 * lateral), A = 0.44 * amp * (1 - 0.35 * Math.abs(mv.x)) * (1 - 0.25 * c), lift = (0.1 + 0.2 * amp) * moving * (1 - 0.35 * c) * (1 - 0.25 * lateral);
     const f = V(x * mix(0.125, 0.09, moving) , 0, 0); // under the hip, plus the stance: left foot forward, right foot back
     const st = (1 - moving) * (1 - 0) ; f.z += x * (0.1 * blade + 0.17 * c) * st; f.x += x * 0.035 * st + 0.05 * c * x;
     f.addScaledVector(mv, al * A); f.y = R.ankle + hi * lift; let toe = tip * moving * (0.6 + 0.4 * fwd) + (x > 0 ? -0.55 : 0) * c * st, yaw = -0.3 * blade * (x > 0 ? 1.3 : 0.2) - x * 0.12;
