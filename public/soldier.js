@@ -112,6 +112,16 @@ function skinMaterial(src, u) {
     cloth = mix(vec3(dot(cloth, vec3(.3, .59, .11))), cloth, 0.62) * 0.8; // field-worn, not freshly painted
     vec3 kit = mix(b * 1.5, mix(vec3(dot(uTeam, vec3(.3, .59, .11))), uTeam, 0.8) * (0.1 + l * 2.0), 0.6);
     b = mix(b, cloth, vMask.g); b = mix(b, kit, vMask.r); diffuseColor.rgb = min(vec3(0.9), mix(b, b * uSkin, vMask.b) * 1.45); }${ROT}` /* a little brighter than life, so nobody vanishes into a shadow */);
+    // Low has diffuse sky fill but no environment reflections. Approximate
+    // the sky on upward-facing gear before ambient occlusion and fog.
+    // The stage and first-person arms already have their own environment.
+    s.fragmentShader = s.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+#ifndef USE_ENVMAP
+    if (uRot == 0.0) {
+      float sky = 0.55 + 0.45 * dot(normal, viewMatrix[1].xyz);
+      reflectedLight.indirectSpecular += material.specularColor * vec3(0.19, 0.215, 0.245) * sky;
+    }
+#endif`);
   };
   m.customProgramCacheKey = () => 'soldier'; // every soldier shares the compiled shader
   return m;

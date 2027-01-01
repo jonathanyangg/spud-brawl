@@ -43,7 +43,17 @@ export default function depot() {
     for (const x of [-1.6, 1.6]) wall('z', z - 5, z + 5, x, 0, 3, m, [[z, 2.2, 0, 2.4]], 0.3);
     addBox(0, z - 4.9, 2.9, 0.2, 3, 0, m); addBox(0, z + 4.9, 2.9, 0.2, 3, 0, m);
     addBox(0, z, 3.5, 10.2, 0.3, 3, m);
-    for (const s of [-1, 1]) { for (const k of [-3.3, 3.3]) bogie(s * 1.76, z + k, s); deco(s * 1.79, z, 0.05, 10, 0.14, 0.95, M.frame); deco(s * 1.8, z, 0.06, 7.4, 0.07, 2.52, M.frame); deco(s * 1.81, z + s * 1.75, 0.045, 1.2, 2.2, 0.2, m); for (const k of [-4.9, 4.9]) deco(s * 1.78, z + k, 0.05, 0.1, 2.9, 0.1, M.frame); wagonSide(color, z - 5, z + 5, s * 1.762, s, 0, 3, [[z, 2.2, 2.4]], n); }
+    for (const s of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        bogie(s * 1.76, z + end * 3.3, s);
+        // Stop the waist rail just outside the 2.2 m opening on each side.
+        deco(s * 1.79, z + end * 3.06, 0.05, 3.86, 0.14, 0.95, M.frame);
+        deco(s * 1.78, z + end * 4.9, 0.05, 0.1, 2.9, 0.1, M.frame);
+      }
+      deco(s * 1.8, z, 0.06, 7.4, 0.07, 2.52, M.frame);
+      deco(s * 1.81, z + s * 1.75, 0.045, 1.2, 2.2, 0.2, m);
+      wagonSide(color, z - 5, z + 5, s * 1.762, s, 0, 3, [[z, 2.2, 2.4]], n);
+    }
     for (let k = -4.5; k <= 4.6; k += 1.5) deco(0, z + k, 3.44, 0.07, 0.03, 3.3, M.frame);
   });
   pad(4.5, -8.5, 0, -8.5, 3.3); pad(4.5, 21, 0, 21, 3.3);

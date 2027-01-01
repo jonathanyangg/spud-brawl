@@ -30,8 +30,11 @@ async function main() {
         ? { isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 } }
         : { viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
-      await page.addInitScript(({ jitter, retry }) => {
-        localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'depot', game: 'tdm' });
+      page.on('console', msg => {
+        if (msg.type() === 'error' && msg.text().includes('Shader Error')) errors.push('Shader Error');
+      });
+      await page.addInitScript(({ jitter, retry, quality }) => {
+        localStorage.spudbrawl = JSON.stringify({ quality, map: 'depot', game: 'tdm' });
         window.requestAnimationFrame = () => 0;
         window.WebSocket = class extends WebSocket {
           constructor(url) { super(url); window.dropRelay = () => this.close(); }
@@ -86,7 +89,7 @@ async function main() {
             };
           }
         };
-      }, { jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
+      }, { quality: process.argv.includes('--high') ? 'high' : 'low', jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
       await page.evaluate(async ({ id, mode, combat }) => {
         const { net, settings, player } = __spud;
@@ -113,6 +116,11 @@ async function main() {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();
       return __spud.state === 'playing' && qa.other().alive;
     }));
+    if (process.argv.includes('--visibility')) {
+      await require('./visibility.cjs')(host, guest, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (combat) {
       await require(clearance ? './clearance.cjs' : './combatcheck.cjs')(host, guest, wait);
       assert.deepEqual(errors, []);
