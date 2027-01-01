@@ -3,10 +3,11 @@ const assert = require('node:assert/strict');
 
 module.exports = async function checkPlayGoal(page, touch) {
   const goal = page.locator('#ui .playGoal');
+  const timeout = process.env.SPUD_SOFTWARE_GL === "1" ? 90000 : 5000;
   const press = async selector => {
     const button = page.locator(selector);
-    if (touch) await button.tap({ timeout: 5000 });
-    else await button.click({ timeout: 5000 });
+    if (touch) await button.tap({ timeout });
+    else await button.click({ timeout });
   };
   const render = async (game, mode = 'bots') => page.evaluate(async ({ game, mode }) => {
     Object.assign(__spud.settings, { game, mode });

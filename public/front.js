@@ -5,7 +5,7 @@
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, TEAM_COLORS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
 import { canTrack, readTrack, saveTrack } from './tracking.js';
-import { trackedTarget, ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
+import { goalRestriction, trackedTarget, ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
 import { trackOwner, shop, showGuestSave } from './account.js';
@@ -142,11 +142,14 @@ function handleReward(id) {
 }
 
 function nextCamo(mode, held) {
-  const tracked = trackedTarget(prog, mode, held, readTrack(trackOwner(), prog));
+  const pin = readTrack(trackOwner(), prog);
+  const tracked = trackedTarget(prog, mode, held, pin);
+  const reason = pin && !tracked && goalRestriction(prog, mode, held, pin.wi);
+  const notice = reason ? `<div class="pausedGoal"><b>${WEAPONS[pin.wi].name} · ${P.LOOKS[pin.camo].name} paused</b> ${reason}</div>` : '';
   if (!tracked && mode === 'br' && held == null) return `<div class="lootGoal"><small>Weapon camos</small>
     Find a gun in a chest. Kills count toward that gun’s camo.</div>`;
   const report = tracked ? weaponReport(prog, tracked) : playGoal(prog, mode, held);
-  if (!report) return '';
+  if (!report) return notice;
   const { title, heading, summary, target: { camo, goals } } = report;
   const stage = mode === 'gungame' ? ladderHint(report.target.wi, held == null ? null : player.kills) : '';
   const label = tracked ? 'Tracking · ' + summary + (mode === 'gungame' ? ' · ' + ladderHint(tracked.wi) : mode === 'br' && held == null ? ' · Loot' : '')
@@ -156,7 +159,7 @@ function nextCamo(mode, held) {
   const counts = pending.map(([label, count, total]) =>
     `<span>${count}/${total} ${label.toLowerCase()}</span>`).join('');
   const fraction = Math.min(...pending.map(([, count, total]) => count / total));
-  return `<div class="playGoal">${chip(camo)}<div><small>${label}</small>
+  return notice + `<div class="playGoal">${chip(camo)}<div><small>${label}</small>
     <strong>${title}</strong></div><div class="goalCounts">${counts}</div>
     <i aria-hidden="true" style="width:${100 * fraction}%"></i></div>`;
 }

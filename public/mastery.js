@@ -44,13 +44,22 @@ export function weaponGoal(p, wi) {
 // A pin follows a weapon, not a slot. Keep the automatic suggestion in
 // modes where the weapon cannot be used. Practice never earns progress.
 export function trackedTarget(p, mode, held, pin) {
-  if (!pin || mode === 'aim' || !canTrack(pin.camo)) return null;
+  if (!pin || !canTrack(pin.camo)) return null;
   const { wi, camo } = pin;
   if (!Number.isInteger(wi) || !WEAPONS[wi] || !weaponUnlocked(p, wi) || camoUnlocked(p, wi, camo)) return null;
-  if (mode === 'snipe' ? wi !== SNIPER : mode === 'moon' ? wi !== KNIFE :
-      mode === 'gungame' ? !GUNGAME.includes(wi) :
-      mode !== 'br' && wi !== held && !p.loadout.includes(wi)) return null;
+  if (goalRestriction(p, mode, held, wi)) return null;
   return camoGoal(p, wi, CAMOS.find(([id]) => id === camo));
+}
+
+// Shared by the recommendation and the explanation for a saved goal.
+// Only pass a validated weapon from the current owner's tracking preference.
+export function goalRestriction(p, mode, held, wi) {
+  if (mode === 'aim') return 'Practice gives no camo progress';
+  if (mode === 'snipe') return wi === SNIPER ? '' : 'Sniper only';
+  if (mode === 'moon') return wi === KNIFE ? '' : 'Knife only';
+  if (mode === 'gungame') return GUNGAME.includes(wi) ? '' : 'Outside the weapon rotation';
+  if (mode === 'br' || wi === held || p.loadout.includes(wi)) return '';
+  return 'Add ' + WEAPONS[wi].name + ' to your loadout';
 }
 
 // A paused match knows the weapon in hand, even if the saved loadout

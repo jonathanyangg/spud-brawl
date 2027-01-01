@@ -360,6 +360,8 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
 }
 
 /* One passive weapon objective below the match action. */
+.pausedGoal{flex:none;background:#101b24ef;border-left:2px solid #e3be79;color:#e2eff7;padding:5px 8px;font:500 max(13px,1.4rem)/1.25 SairaC,sans-serif}
+.pausedGoal b{color:#ffda90;font-weight:600;margin-right:6px}
 .playGoal{position:relative;display:flex;align-items:center;gap:9px;flex:none;padding:7px 10px 9px;background:linear-gradient(105deg,#1b2c38ed,#101b24ef);color:#f1f6fa;line-height:1.2;border-bottom:2px solid #344956}
 .playGoal .chip{width:34px;height:34px}
 .playGoal small,.playGoal strong{display:block}

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newProgress } from '../public/progress.js';
-import { trackedTarget, matchProgress } from '../public/mastery.js';
+import { goalRestriction, trackedTarget, matchProgress } from '../public/mastery.js';
 import { readTrack, saveTrack } from '../public/tracking.js';
 
 const gold = { wi:0, camo:'gold' };
@@ -69,4 +69,19 @@ test('only a finish earned this round keeps a completed pin in focus after mixed
   assert.deepEqual(next.rows,[{count:10,total:25,previous:9,text:'15 kills left'}]);
   assert.equal(report('c1woodland').target.wi,1);
   assert.equal(report('c0desert').target.wi,1);
+});
+
+test('the paused goal explanation agrees with mode, loadout and held weapon eligibility', () => {
+  const p = newProgress();
+  p.loadout = [1,2,3];
+  for (const [mode, held, reason] of [
+    ['aim',0,'Practice gives no camo progress'], ['snipe',2,'Sniper only'],
+    ['moon',5,'Knife only'], ['ffa',1,'Add SMG to your loadout'],
+    ['ffa',0,''], ['br',2,''], ['gungame',3,'']
+  ]) {
+    assert.equal(goalRestriction(p,mode,held,0),reason);
+    assert.equal(!!trackedTarget(p,mode,held,gold),!reason);
+  }
+  assert.equal(goalRestriction(p,'snipe',undefined,2),'');
+  assert.equal(goalRestriction(p,'moon',undefined,5),'');
 });
