@@ -439,7 +439,11 @@ export function poseSoldier(e, dt) {
   // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
   const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * (e.zombie ? 1 : 2) ? 3 : d > Q.slow * (e.zombie ? 0.4 : 1) ? 2 : 1;
   detailFor(m, camera); u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
-  const solve = firing || u.poseN >= every || (e.shotAt != null && u.poseShot !== e.shotAt);
+  // A remote weapon is already a gun ID. Update the grip, muzzle and
+  // finish together on the first frame of a swap, even at a distance.
+  const changedGun = e.remote && !e.zombie &&
+    (u.model.gunId !== e.weapon || u.model.camo.material.map !== u.gunM.map);
+  const solve = firing || changedGun || u.poseN >= every || (e.shotAt != null && u.poseShot !== e.shotAt);
   if (solve) {
     u.poseShot = e.shotAt;
     poseModel(m, e, u.poseDt, doing(e, u, u.poseDt));
