@@ -170,12 +170,21 @@ const made = {
     tone(85 + Math.random() * 20, 0.05, 0.07 * v, 'sine', 55, 0, out);
   },
   crash: (v = 1) => made.land(v),
-  land: (v = 1) => { noise(0.12, 500, 0.25 * v, 'bandpass', 1); tone(70, 0.09, 0.12 * v, 'sine', 45); },
+  land: (v = 1, from) => {
+    if (!ac || muted) return;
+    const out = from ? channel(from, 0.18) : master;
+    noise(0.12, 500, 0.25 * v, 'bandpass', 1, 0, out);
+    tone(70, 0.09, 0.12 * v, 'sine', 45, 0, out);
+  },
   heal: () => { tone(520, 0.12, 0.12, 'sine', 780); setTimeout(() => tone(780, 0.2, 0.12, 'sine'), 120); },
   glider: () => noise(0.5, 500, 0.2, 'bandpass', 0.8),
   pad: () => { tone(260, 0.3, 0.16, 'sine', 900); noise(0.25, 900, 0.1, 'bandpass', 1.5); },
   toss: () => noise(0.15, 600, 0.15, 'bandpass', 2),
-  slide: () => noise(0.45, 700, 0.22, 'bandpass', 0.6),
+  slide: (v, from) => {
+    if (!ac || muted) return null;
+    const src = noise(0.45, 700, 0.22 * v, 'bandpass', 0.6, 0, from ? channel(from, 0.5) : master);
+    return src && { stop: () => src.stop() };
+  },
   stun: v => { noise(0.5, 1200, 0.5 * v, 'bandpass', 3); tone(220, 0.5, 0.25 * v, 'sine', 110); },
   flash: v => { noise(0.3, 5000, 0.6 * v, 'highpass'); tone(3200, 1.2, 0.12 * v, 'sine', 3000); },
 };
@@ -203,7 +212,10 @@ export const sfx = {
   pick: () => rec('pick', 0.3) || made.pick(),
   // run: a sprint comes down harder and lower, with your kit shifting on you
   step: (v = 1, ground = 'grass', run = false, from) => { if (!rec('step-' + ground, 0.24 * v, { from, rate: run ? 0.93 : 1 })) return made.step(v, from); if (run) rec('gear', 0.15 * v, { from }); },
-  land: (v = 1, ground = 'grass') => { if (!rec('land', 0.32 * v)) return made.land(v); rec('step-' + ground, 0.2 * v, { rate: 0.9 }); },
+  land: (v = 1, ground = 'grass', from) => {
+    if (!rec('land', 0.32 * v, { from })) return made.land(v, from);
+    rec('step-' + ground, 0.2 * v, { rate: 0.9, from });
+  },
   crash: (v = 1, from) => rec('crash', 0.38 * v, { from }) || made.crash(v), // something heavy and metal: a tractor into a wall, a crate landing
   heal: () => rec('heal', 0.45) || made.heal(),
   // the work of a heal, spread over the time it takes; healing(null) breaks it off
@@ -216,5 +228,5 @@ export const sfx = {
   pad: () => rec('pad', 0.5) || made.pad(),
   toss: (pin = true) => { if (!rec('toss', 0.26, { at: pin ? 0.07 : 0 })) return made.toss(); if (pin) rec('pin', 0.22); },
   // a slide by what's underfoot. Lasts as long as the slide does (MOVE.slideTime); returns what's playing, to stop(fade) if it's cut short
-  slide: (ground = 'grass') => rec(SLIDE[ground] || 'slide-hard', 0.36) || made.slide(),
+  slide: (ground = 'grass', from, v = 1) => rec(SLIDE[ground] || 'slide-hard', 0.36 * v, { from }) || made.slide(v, from),
 };

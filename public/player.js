@@ -1,7 +1,7 @@
 // The player: input (mouse, keys, pointer lock, the one-shot actions) and each frame's movement and camera.
 // Shooting itself, damage and kills are shared with bots and other players, so they're in game.js.
 import { initAudio, sfx, toggleMute } from './audio.js';
-import { resetStride, stride } from './strides.js';
+import { endScrape, resetMovement, stride } from './strides.js';
 import { underfoot } from './footing.js';
 import { EYE, JUMP, KNOCK, MOVE } from './config.js';
 import { showScores, MM, toast, toggleBigMap } from './hud.js';
@@ -104,15 +104,14 @@ function pressCode(code) {
 
 // ---------- player update ----------
 let airT = 0, wasGround = true; // footsteps
-let skid = null; // the sound of the slide I'm in
 export function updatePlayer(dt) {
   const p = player;
   if (!p.alive || p.drop || p.vehicle || p.knock) {
-    resetStride(p);
+    resetMovement(p);
     airT = 0; wasGround = true;
   }
   // cut short (a jump, standing up, death, a jump pad) or gone off an edge: the ground stops scraping
-  if (skid && (!p.alive || p.slide <= 0 || airT > 0.12)) { skid.stop(0.08); skid = null; }
+  if (p.scrape && (p.slide <= 0 || airT > 0.12)) endScrape(p);
   if (!p.alive) {
     const left = Math.ceil(p.respawnAt - now);
     $('deathCount').textContent = game === 'zombies' ? 'Back next wave' : oneLife() ? `Out \u00b7 ${brAlive().length} left` : 'Back in ' + Math.max(1, left);
@@ -165,7 +164,7 @@ export function updatePlayer(dt) {
       p.slideDir.copy(hv.lengthSq() > 0.01 ? hv.normalize() : wish);
       const v0 = Math.max(MOVE.slide, Math.hypot(p.vel.x, p.vel.z));
       p.vel.x = p.slideDir.x * v0; p.vel.z = p.slideDir.z * v0;
-      skid = sfx.slide(underfoot(p.pos));
+      p.scrape = sfx.slide(underfoot(p.pos));
     } else p.crouchOn = !p.crouchOn;
     crouchTap = false;
   }
@@ -176,7 +175,7 @@ export function updatePlayer(dt) {
   if (p.slide > 0) {
     p.slide -= dt;
     if (bound('jump') && p.onGround) { endSlide(p, false); p.vel.y = JUMP; p.onGround = false; }
-    else if (p.slide <= 0) { endSlide(p, true); skid = null; } // ran its course: let the sound finish
+    else if (p.slide <= 0) { endSlide(p, true); p.scrape = null; } // ran its course: let the sound finish
   }
   let target = p.slide > 0 || p.crouchOn ? 1 : 0;
   if (!target && p.crouch > 0.01 && !canStand(p)) target = 1; // no room to stand up

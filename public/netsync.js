@@ -1,4 +1,5 @@
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
+import { resetMovement } from './strides.js';
 import { silenceRemoteReload, stopRemoteReload, updateRemoteReload } from './remote-reload.js';
 import { dropModel } from './soldier.js';
 import * as THREE from 'three';
@@ -192,6 +193,7 @@ export function leaveRoom() {
   resetZombies();
 }
 function removeRemote(r) {
+  resetMovement(r);
   stopRemoteReload(r);
   if (game === 'tdm' && r.m === net.m) teams.humans.remember(r.peer);
   releaseDriver(r); dropModel(r.mesh); net.remotes.delete(r.peer);
@@ -261,7 +263,7 @@ export function applyRemote(id, s, seat) {
   }
   const alive = s.a === 1;
   if (alive && !r.alive) { r.alive = true; r.pos.copy(r.target); r.yaw = r.tyaw; r.mesh.visible = true; poseSoldier(r, 0); }
-  else if (!alive && r.alive) { r.alive = false; r.mesh.visible = false; }
+  else if (!alive && r.alive) { resetMovement(r); r.alive = false; r.mesh.visible = false; }
   remoteDrop(r, s.dr);
   remoteReload(r, r.m === net.m && !r.dead && !r.over && !r.lobby ? s.rl : 0);
   // A paused driver is hidden (a = 0), but still occupies the seat until
@@ -411,6 +413,7 @@ function creditRemoteKill(r, wname, head) {
   awardKill(wname, head, r.alive ? undefined : r); netSend(true);
 }
 function remoteDied(r, k, wname, head) {
+  resetMovement(r);
   stopRemoteReload(r);
   r.alive = false; r.mesh.visible = false;
   bodyC(r, _b); r.drop = null; setCanopy(r, false); bleed(_b, true, 1);
@@ -425,7 +428,8 @@ export function updateRemotes(dt) {
   for (const r of [...net.remotes.values(), ...net.bots.values()]) {
     if (!r.alive) continue;
     const px = r.pos.x, pz = r.pos.z;
-    if (r.pos.distanceTo(r.target) > 6) r.pos.copy(r.target); else r.pos.lerp(r.target, 1 - Math.pow(0.0001, dt));
+    if (r.pos.distanceTo(r.target) > 6) { resetMovement(r); r.pos.copy(r.target); }
+    else r.pos.lerp(r.target, 1 - Math.pow(0.0001, dt));
     r.yaw += angDiff(r.yaw, r.tyaw) * Math.min(1, dt * 16);
     r.vel.set((r.pos.x - px) / Math.max(dt, 1e-3), 0, (r.pos.z - pz) / Math.max(dt, 1e-3));
     poseSoldier(r, dt);
@@ -459,8 +463,10 @@ export function checkWinOnline() {
 export function setMatch(m) {
   cancelFinish();
   if (net.m !== m) {
-    for (const r of net.remotes.values()) stopRemoteReload(r);
-    for (const b of net.bots.values()) stopRemoteReload(b);
+    for (const r of [...net.remotes.values(), ...net.bots.values()]) {
+      resetMovement(r);
+      stopRemoteReload(r);
+    }
     interrupted.clear();
     if (oneLife()) for (const b of [...net.bots.values()]) removeNetBot(b);
   }

@@ -13,7 +13,7 @@ import {
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, impactPreparations, puff, spark, streak, updateEffects } from './effects.js';
-import { resetStride, stride } from './strides.js';
+import { LAND, SLIDE, movementCue, resetMovement } from './strides.js';
 import { underfoot } from './footing.js';
 import { blimpSound, initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
 import { setMusic, setMusicOn } from './music.js';
@@ -386,8 +386,15 @@ export function poseSoldier(e, dt) {
   const run = e.seated ? 0 : Math.min(1, sp / 6) * (1 - e.slideK), c = e.seated || revTarget(e) ? 1 : e.crouch * (1 - e.slideK), s = e.slideK; // reviving: kneel
   u.bob += dt * sp * 1.9;
   if (e !== player && !e.zombie && state === 'playing') {
-    const step = stride(e, sp, dt, solids);
-    if (step && c < 0.5) {
+    const step = movementCue(e, sp, dt, solids);
+    if (step === LAND || step === SLIDE) {
+      const volume = distVol(e.pos);
+      if (volume > 0.08) {
+        const ground = underfoot(e.remote ? e.target : e.pos);
+        if (step === LAND) sfx.land(volume * e.impact, ground, e);
+        else e.scrape = sfx.slide(ground, e, volume);
+      }
+    } else if (step && c < 0.5) {
       const v = distVol(e.pos) * (step === 2 ? 1 : 0.7);
       if (v > 0.08) sfx.step(v * 0.9, underfoot(e.pos), step === 2, e);
     }
@@ -594,7 +601,7 @@ function pickSpawn(e) {
   return best;
 }
 export function respawn(e) {
-  resetStride(e);
+  resetMovement(e);
   const s = pickSpawn(e);
   e.pos.set(s[0] + rand(-0.5, 0.5), 0, s[1] + rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
   e.guns = gunsFor(e); e.weapon = e.isPlayer ? 0 : (Math.random() * e.guns.length) | 0; e.prevWeapon = e.guns.length > 1 ? 1 : 0;
@@ -1900,7 +1907,10 @@ export function setState(s) {
       else if (e.rlStop) { e.rlStop(); e.rlStop = null; }
     }
   }
-  if (s !== 'playing') { wind(0); blimpSound(null); }
+  if (s !== 'playing') {
+    for (const e of ents) resetMovement(e);
+    wind(0); blimpSound(null);
+  }
   state = s;
   if (s === 'menu' || s === 'lobby') clearBodies();
   if ((s === 'menu' || s === 'lobby') && menuWait) {

@@ -23,6 +23,9 @@ async function main() {
     for (const peer of peers) {
       const page = await browser.newPage({ hasTouch: inventory && peer === 'driver02', viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
+      if (process.argv.includes('--steps') && process.argv.includes('--fallback')) {
+        await page.route(/\/snd\/(?:land|slide-\w+)-.*\.mp3$/, route => route.abort());
+      }
       await page.addInitScript(() => {
         localStorage.spudbrawl = JSON.stringify({ quality: 'low', map: 'island', game: 'br' });
         window.requestAnimationFrame = () => 0;

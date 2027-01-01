@@ -44,3 +44,59 @@ export function stride(e, speed, dt, solids) {
   e.stepDistance -= length;
   return run ? 2 : 1;
 }
+
+// Nearby players and bots. Use the reported position for transitions:
+// interpolating down a staircase can leave feet between two floors.
+export const LAND = 3, SLIDE = 4;
+
+export function endScrape(e) {
+  e.scrape?.stop(0.08);
+  e.scrape = null;
+}
+
+export function resetMovement(e) {
+  resetStride(e);
+  endScrape(e);
+  e.contactY = undefined;
+  e.slideArmed = false;
+  e.flightTime = 0;
+}
+
+export function movementCue(e, speed, dt, solids) {
+  const step = stride(e, speed, dt, solids);
+  if (dt <= 0 || !e.alive || e.drop || e.knock || e.vehicle || e.seated || e.stepWait > 0) {
+    resetMovement(e);
+    return 0;
+  }
+  const p = e.remote ? e.target : e.pos;
+  const ground = e.remote ? supported(p, solids) : e.onGround;
+  // No impact on first sight, a vertical correction or a stale airborne snapshot.
+  if (e.contactY !== undefined && Math.abs(p.y - e.contactY) > 2.5) resetMovement(e);
+  if (!ground) {
+    endScrape(e);
+    e.slideArmed = false;
+    if (e.contactY !== undefined) {
+      e.flightTime += dt;
+      e.peakY = Math.max(e.peakY, p.y);
+      if (e.peakY - p.y > 0.12) e.descending = true;
+      e.stillTime = p.y === e.contactY ? e.stillTime + dt : 0;
+      e.contactY = p.y;
+      if (e.stillTime > 0.35) resetMovement(e);
+    }
+    return 0;
+  }
+  // A single elevated snapshot followed by a correction is not a fall.
+  const landed = e.flightTime > 0.35 && e.descending && e.peakY - p.y > 0.7;
+  if (landed) e.impact = Math.min(1, e.flightTime);
+  e.descending = false;
+  e.contactY = e.peakY = p.y;
+  e.flightTime = e.stillTime = 0;
+  if (e.slideK < 0.15) {
+    endScrape(e);
+    e.slideArmed = true;
+  } else if (e.slideK > 0.5 && e.slideArmed && speed > 2) {
+    e.slideArmed = false;
+    return SLIDE;
+  }
+  return landed ? LAND : step;
+}
