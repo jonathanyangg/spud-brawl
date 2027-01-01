@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene, Object3D, Vector3, PerspectiveCamera } from 'three';
-import { initEffects, clearEffects, updateEffects, streak } from '../public/effects.js';
+import { initEffects, clearEffects, updateEffects, streak, puff } from '../public/effects.js';
 
 const scene = new Scene(), camera = new PerspectiveCamera();
 initEffects(scene);
@@ -58,4 +58,29 @@ test('no double flash in first person or ghost flashes after swap, death, hide o
   draw(.01);
   assert.equal(puffs.instanceCount,0);
   assert.equal(rays.instanceCount,0);
+});
+test('expired flashes leave room for smoke even after the ring wraps', () => {
+  clearEffects();
+  puff(a,{life:2});
+  const e = actor();
+  for (let i=0;i<12;i++) {
+    for (let j=0;j<11;j++) streak(a,b,false,e);
+    draw(.01);
+    assert.equal(puffs.instanceCount,23);
+    draw(.08);
+    assert.equal(puffs.instanceCount,1);
+  }
+});
+test('full pool rotates replacements and can be reused after clearing', () => {
+  clearEffects();
+  for (let i=0;i<440;i++) puff(new Vector3(i,0,-4));
+  draw(0);
+  assert.equal(puffs.instanceCount,220);
+  const positions = Array.from({length:220},(_,i)=>puffs.attributes.aPos.getX(i));
+  assert.equal(Math.min(...positions),220);
+  assert.equal(Math.max(...positions),439);
+  clearEffects();
+  streak(a,b,false,actor());
+  draw(.01);
+  assert.equal(puffs.instanceCount,2);
 });

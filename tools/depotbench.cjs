@@ -12,7 +12,8 @@ const assert = require('node:assert/strict');
 async function main() {
   // --pace --pings draws a 6v6 match with five active teammate markers.
   // --fire samples a fixed five-second firefight and paired world draws.
-  const fire = process.argv.includes('--fire');
+  const salvo = process.argv.includes('--salvo');
+  const fire = salvo || process.argv.includes('--fire');
   const pings = process.argv.includes('--pings');
   // --cpu --compare path/to/previous/public replays a moving, turning player.
   const compare = process.argv.includes('--compare') && process.argv[process.argv.indexOf('--compare') + 1];
@@ -103,7 +104,7 @@ async function main() {
     await page.waitForFunction(() => __spud.MODELS.pending === 0 &&
       bench.world.children.every(o => !o.material?.userData.tile || o.material.map), null, { polling: 200, timeout: 90000 });
     if (fire) {
-      await require('./firebench.cjs')(page);
+      await require(salvo ? './salvo.cjs' : './firebench.cjs')(page);
       assert.deepEqual(errors, []);
       await page.close();
       return;

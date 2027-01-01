@@ -30,7 +30,16 @@ function puffSheet() {
 const NP = 220, P = Array.from({ length: NP }, () => ({ on: false, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, drag: 0, s0: 1, s1: 1, t: 0, life: 1, rot: 0, spin: 0, tile: 0, r: 1, g: 1, b: 1, a: 1, heat: 0, cool: 1, add: 0, d: 0 }));
 let pI = 0, puffs = null, streaks = null, scorches = [], sI = 0; const order = P.slice(), col = new THREE.Color();
 function emit(x, y, z, o) {
-  const p = P[pI++ % NP]; p.on = true; p.x = x; p.y = y; p.z = z; p.t = o.t ?? 0;
+  // Short muzzle flashes expire well before smoke. Skip occupied slots
+  // when wrapping, falling back to round-robin only if every slot is live.
+  const start = pI;
+  while (P[pI].on) {
+    pI = (pI + 1) % NP;
+    if (pI === start) break;
+  }
+  const p = P[pI];
+  pI = (pI + 1) % NP;
+  p.on = true; p.x = x; p.y = y; p.z = z; p.t = o.t ?? 0;
   p.vx = o.vx || 0; p.vy = o.vy || 0; p.vz = o.vz || 0; p.drag = o.drag || 0; p.s0 = o.s0; p.s1 = o.s1; p.life = o.life; p.rot = o.rot ?? rnd(-0.6, 0.6); p.spin = o.spin ?? rnd(-0.5, 0.5); p.tile = o.tile || 0;
   col.set(o.color ?? 0xffffff); p.r = col.r; p.g = col.g; p.b = col.b; p.a = o.a ?? 1; p.heat = o.heat || 0; p.cool = o.cool || 1; p.add = o.add ? 1 : 0;
 }
@@ -76,7 +85,10 @@ const STREAK_V = `attribute vec3 aA, aB; attribute vec4 aCol; attribute vec2 aW;
 void main() {
   vec3 p = mix(aA, aB, position.y + 0.5), d = normalize(aB - aA + vec3(1e-5)), e = cameraPosition - p; float D = length(e);
   vec3 side = cross(d, e); side /= max(length(side), 1e-4); // turned to face you, and never thinner than a pixel or so
-  p += side * position.x * max(aW.x, D * 0.0022); vQ = vec2(position.x * 2.0, position.y + 0.5); vCol = aCol; vT = aW.y; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+  // Limit angular width near the eye. Leave sparks at their physical size.
+  float width = max(aW.x, D * 0.0022);
+  if (aW.y >= 0.0) width = min(width, max(0.0, -(viewMatrix * vec4(p, 1.0)).z) * 0.007);
+  p += side * position.x * width; vQ = vec2(position.x * 2.0, position.y + 0.5); vCol = aCol; vT = aW.y; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
   #include <logdepthbuf_vertex>
 }`;
 const STREAK_F = `varying vec2 vQ; varying vec4 vCol; varying float vT;
