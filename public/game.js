@@ -56,7 +56,7 @@ import { listen } from './space.js';
 import { clearPendingInput, freeMouse, initInput, keys, letGo, plWorks, releaseAim, requestLock, softLock, takeMouse, updatePlayer, zoomed } from './player.js';
 import { TOUCH, touchUI, updateTouch } from './touch.js';
 import { initModels, loadModel, MODELS } from './models.js';
-import { dressGuns, initVM, prepareFlash, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
+import { advanceVM, dressGuns, initVM, prepareFlash, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { ic } from './icons.js';
 import { gunPicture } from './gun3d.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
@@ -695,7 +695,7 @@ export function gunGameStep(e) {
   if (game !== 'gungame' || e.remote || !e.alive) return;
   const g = gunsFor(e)[0]; if (g.id === e.guns[0].id) return;
   e.guns = [g]; e.weapon = 0; e.ammo = [g.mag]; e.reloading = false; e.nextShot = now + 0.3;
-  if (e.isPlayer) { refreshVM(); dressVM(); vm.switchT = 0.3; toast('Next weapon: <em></em>', g.name, false); }
+  if (e.isPlayer) { refreshVM(); vm.switchT = 0.3; toast('Next weapon: <em></em>', g.name, false); }
 }
 
 // ---------- combat ----------
@@ -708,7 +708,8 @@ export function startReload(e) {
   e.reloading = true; e.reloadStart = now; e.reloadEnd = now + rt; e.reloadWeapon = e.weapon;
   if (e.rlStop) e.rlStop();
   e.cycStop?.(); // reloading works the pump or bolt itself
-  e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), w.mag - e.ammo[e.weapon], e.isPlayer ? null : e);
+  e.reloadRounds = Math.min(w.mag - e.ammo[e.weapon], carries(e) && at ? e.res[at] : Infinity);
+  e.rlStop = sfxReload(w.id, rt, e.isPlayer ? 1 : distVol(e.pos), e.reloadRounds, e.isPlayer ? null : e);
 }
 export function switchWeapon(e, i) {
   if (i === e.weapon || i < 0 || i >= e.guns.length) return;
@@ -763,9 +764,15 @@ export function tryFire(e) {
     }
   }
   if (e.isPlayer) {
-    e.cycStop = sfxShot(w.id, 1, { sup: w.sup, by: e, mine: true, cycle: e.ammo[e.weapon] > 0 });
+    // A Gun Game kill may already have equipped the next weapon.
+    const retained = curW() === w;
+    e.cycStop = sfxShot(w.id, 1, { sup: w.sup, by: e, mine: true, cycle: retained && e.ammo[e.weapon] > 0 });
     e.pitch = clamp(e.pitch + w.kick * rand(0.7, 1.1), -1.45, 1.45); e.yaw += w.kick * rand(-0.35, 0.35);
-    vm.kick = Math.min(1, vm.kick + (w.id === 0 || w.id === 3 ? 0.35 : 1)); if (!w.sup && !melee) vm.flashUntil = now + 0.045;
+    if (retained) {
+      vm.shotAt = now;
+      vm.kick = Math.min(1, vm.kick + (w.id === 0 || w.id === 3 ? 0.35 : 1));
+      if (!w.sup && !melee) vm.flashUntil = now + 0.045;
+    }
   } else sfxShot(w.id, distVol(e.pos), { sup: w.sup, by: e });
   if (!melee && e.ammo[e.weapon] <= 0) startReload(e);
   return true;
@@ -1097,7 +1104,16 @@ let dressed = null; // the gun last dressed in your hands
 export function refreshVM() { if (curW() !== dressed) dressVM(); showGun(curW().id); }
 // dress the first-person guns and sleeves: camo, uniform, and the parts on the guns you actually carry (two of a kind
 // can differ in battle royale: the one in your hands counts)
-export function dressVM() { const h = dressed = curW(), on = i => (h.id === i ? h : player.guns.find(g => g.id === i))?.att || []; dressGuns(prog.camo, prog.uniform, (i, k) => on(i).includes(k)); }
+export function dressVM() {
+  const h = curW();
+  if (dressed !== h) {
+    dressed = h;
+    vm.shotAt = -99;
+    vm.kick = vm.flashUntil = 0;
+  }
+  const on = i => (h.id === i ? h : player.guns.find(g => g.id === i))?.att || [];
+  dressGuns(prog.camo, prog.uniform, (i, k) => on(i).includes(k));
+}
 function muzzlePos(e) {
   if (e.isPlayer) { camera.updateMatrixWorld(); return muzzleLocal(camera.fov, vmCam.fov).applyMatrix4(camera.matrixWorld); }
   return muzzleOf(e);
@@ -2205,8 +2221,9 @@ export function tick(t, draw = true) {
   // view model
   const healing = state !== 'menu' && player.alive && !player.drop && !!player.useT;
   const showVM = state !== 'menu' && state !== 'lobby' && player.alive && !player.drop && !player.vehicle && !player.knock && (healing || !(zoomed && curW().scope && camera.fov < 40)); // a 3x scope on another gun stays in view: only the sniper has the full-screen one
+  advanceVM(dt); // keep equip and recoil moving behind the scope
   if (showVM && healing) poseHeal(player.useT, now, dt);
-  else if (showVM) poseVM({ dt, now, height: viewHeight, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - (player.shotAt ?? -99), ammo: player.ammo[player.weapon],
+  else if (showVM) poseVM({ dt, now, height: viewHeight, id: curW().id, speed: Math.hypot(player.vel.x, player.vel.z) / 7.4, aiming: zoomed, adsK: curW().adsK, sprint: player.sprint, shot: now - vm.shotAt, reloadRounds: player.reloadRounds, ammo: player.ammo[player.weapon],
     reload: player.reloading ? clamp((now - player.reloadStart) / Math.max(0.01, player.reloadEnd - player.reloadStart), 0.001, 1) : 0 });
   if (state !== 'menu' && state !== 'lobby') { updateHUD(dt, viewHeight); updateCodHud(); }
   updateSnow(dt);

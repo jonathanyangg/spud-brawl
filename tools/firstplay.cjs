@@ -1,4 +1,4 @@
-// node tools/firstplay.cjs [--high] [--cold|--late|--late-preview|--no-preview|--no-detail|--offline]
+// node tools/firstplay.cjs [--high] [--swaps] [--cold|--late|--late-preview|--no-preview|--no-detail|--offline]
 // Real frames and the actual loading screen. Only the model responses are controlled.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -96,6 +96,85 @@ async function main() {
       await run();
       assert.ok(await page.evaluate(() => !!qa.arms && !qa.missing));
     }
+    // Run last because fixed steps advance simulation beyond the browser clock.
+    if (process.argv.includes('--swaps')) await page.evaluate(async () => {
+      const {g} = qa, p = g.player, {keys} = await import('/player.js');
+      const {WEAPONS} = await import('/config.js');
+      const check = (ok, label) => { if (!ok) throw Error(label); };
+      let clock = performance.now() + 100;
+      function step(n = 1) {
+        while (n--) g.tick(clock += 16, false);
+      }
+      p.guns = [{...WEAPONS[0], att:['holo']}, WEAPONS[1], WEAPONS[2], WEAPONS[5], WEAPONS[0]];
+      p.ammo = p.guns.map(w => w.mag);
+      const models = [0,1,2,5].map(id => g.vmGun(id));
+      function equip(slot) {
+        g.switchWeapon(p,slot);
+        step();
+        check(models.every(m => m.visible === (m === g.vmGun(p.guns[slot].id))), 'wrong visible weapon');
+      }
+      equip(0);
+      step(25);
+      check(g.vmGun(0).userData.key === 'holo', 'missing holographic sight');
+      check(g.tryFire(p) && g.vm.kick > 0, 'SMG did not fire');
+      equip(1);
+      const light = g.vm.root.parent.children.find(o => o.isPointLight);
+      check(!light.intensity && !g.vm.kick, 'SMG flash or kick on shotgun');
+      step(20);
+      check(!g.vmGun(1).userData.pump.position.z, 'shotgun cycled on equip');
+      p.ammo[1]--;
+      g.startReload(p);
+      step(30);
+      equip(3);
+      check(!p.reloading && !p.rlStop, 'reload continued on knife');
+      keys[g.binds.scope] = true;
+      equip(2);
+      step(40);
+      check(g.camera.fov < 40 && !g.vm.switchT, 'equip froze under scope');
+      check(g.tryFire(p), 'sniper did not fire');
+      step(20);
+      keys[g.binds.scope] = false;
+      step();
+      check(!g.vm.kick, 'stale scoped recoil');
+      equip(0);
+      equip(4);
+      check(!g.vmGun(0).userData.key, 'sight leaked to bare SMG');
+      equip(1);
+      const shell = g.vm.root.getObjectByName('reloadShell');
+      function reload(count, missing = count) {
+        const i = p.weapon;
+        p.ammo[i] = p.guns[i].mag - missing;
+        const expected = p.ammo[i] + count;
+        g.startReload(p);
+        let seen = 0, visible = false;
+        for (let i = 0; i < 160 && p.reloading; i++) {
+          step();
+          if (shell.visible && !visible) seen++;
+          visible = shell.visible;
+        }
+        check(seen === count && p.ammo[i] === expected, 'shell count ' + seen + '/' + count);
+      }
+      for (const count of [1,3,6]) reload(count);
+
+      // An empty ground pickup can have less than a magazine in reserve.
+      g.settings.game = 'br';
+      g.settings.bots = 3;
+      __spud.newBrSeed('test');
+      g.startGame();
+      p.drop = null;
+      p.onGround = true;
+      p.vel.set(0,0,0);
+      p.res.shells = 2;
+      __spud.addItem('partial', {kind:'gun', w:1, r:0, b:0, qty:1}, p.pos.x, p.pos.y, p.pos.z);
+      g.useKey(p);
+      check(g.vm.id === 1 && p.ammo[p.weapon] === 1, 'pickup failed');
+      reload(2,5);
+      check(p.res.shells === 0, 'reserve mismatch');
+      check(g.tryFire(p), 'pickup did not fire');
+      g.dropGun(p,p.weapon);
+      step();
+      check(g.vm.id === 5 && !light.intensity && !g.vm.kick, 'shot persisted on knife');
+    });
     assert.deepEqual(errors,[]);
   } finally { release(); await browser?.close(); server.kill(); }
 }

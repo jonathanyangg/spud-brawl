@@ -16,7 +16,7 @@ const sightPivot = V();
 const eul = new THREE.Euler(), quat = (x, y, z) => new THREE.Quaternion().setFromEuler(eul.set(x, y, z, 'YXZ'));
 export const SMG = 0, SHOTGUN = 1, SNIPER = 2, AR = 3, RPG = 4, KNIFE = 5;
 
-export const vm = { root: new THREE.Group(), kick: 0, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, bob: 0, ads: 0, spr: 0, id: -1 };
+export const vm = { root: new THREE.Group(), kick: 0, shotAt: -99, switchT: 0, flashUntil: 0, swayX: 0, swayY: 0, bob: 0, ads: 0, spr: 0, id: -1 };
 // where the firing hand is when not aiming, and how far the eye is behind the sight when aiming (another optic may say otherwise)
 const HIP = [[0.105, -0.165, -0.3], [0.11, -0.15, -0.3], [0.115, -0.165, -0.31], [0.11, -0.17, -0.31], [0.17, -0.17, -0.3], [0.15, -0.16, -0.36]], RELIEF = [0.17, 0.13, 0.1, 0.17, 0.15, 0];
 
@@ -193,8 +193,12 @@ function healParts() { // the models are in heals.js; made the first time they'r
   const m = medkitParts(); healVM.kit = V3(); healVM.lid = V3(); healVM.lid.position.set(0, MED.BASE, -MED.D / 2); healVM.lid.add(m.lid); healVM.take = m.take; healVM.kit.add(m.base, healVM.lid); healVM.root.add(healVM.wound, healVM.kit, ...m.take);
   healVM.root.traverse(o => { o.frustumCulled = false; }); return healVM;
 }
+export function advanceVM(dt) {
+  vm.kick = Math.max(0, vm.kick - dt * 7); vm.switchT = Math.max(0, vm.switchT - dt);
+}
+
 const shellM = new THREE.MeshStandardMaterial({ color: 0x8a1c14, roughness: 0.55 }), shell = new THREE.Group(); // the shotgun shell in your fingers
-{ const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.045, 14), shellM), b = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.014, 14), new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 })); b.position.y = -0.028; shell.add(c, b); shell.rotation.x = -Math.PI / 2; shell.visible = false; vm.root.add(shell); }
+{ const c = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.045, 14), shellM), b = new THREE.Mesh(new THREE.CylinderGeometry(0.0105, 0.0105, 0.014, 14), new THREE.MeshStandardMaterial({ color: 0xb08a3a, metalness: 0.8, roughness: 0.35 })); b.position.y = -0.028; shell.add(c, b); shell.rotation.x = -Math.PI / 2; shell.visible = false; shell.name = 'reloadShell'; vm.root.add(shell); }
 
 // ---------- each frame ----------
 // a hand: p the middle of the palm, f where the fingers point, n which way the palm faces, all in the gun's space
@@ -212,7 +216,6 @@ const shift = (h, x, y, z, fingers = h.fingers) => ({ ...h, p: h.p.clone().add(V
 export function poseVM(s) {
   const g = vmGun(s.id), u = g.userData, G = u.G, dt = s.dt, knife = s.id === KNIFE; if (vm.id !== s.id) showGun(s.id);
   healVM.root.visible = false; vm.root.visible = true;
-  vm.kick = Math.max(0, vm.kick - dt * 7); vm.switchT = Math.max(0, vm.switchT - dt);
   vm.swayX *= Math.pow(0.002, dt); vm.swayY *= Math.pow(0.002, dt);
   vm.ads += ((s.aiming && !knife ? 1 : 0) - vm.ads) * Math.min(1, dt * 14 * (s.aiming ? s.adsK || 1 : 1)); vm.spr += ((s.sprint ? 1 : 0) - vm.spr) * Math.min(1, dt * 10);
   const sp = s.speed, a = smooth(clamp(vm.ads, 0, 1)), hip = 1 - a, k = s.reload, rl = k > 0 ? Math.min(span(k, 0, 0.12), 1 - span(k, 0.86, 1)) : 0, spr = vm.spr * (1 - rl), kick = vm.kick * (1 - 0.6 * a);
@@ -245,7 +248,7 @@ export function poseVM(s) {
   if (k > 0 && L) {
     const rest = L;
     if (s.id === SHOTGUN && !G.magHold) { // one shell at a time, up from the belt and in through the bottom
-      const port = hand(V(-0.012, -0.022, -0.095), V(0.35, 0.45, -0.85), V(0.45, 0.85, 0.1), 'pinch'), n = 4, q = clamp((k - 0.1) / 0.72, 0, 1) * n, i = Math.min(n - 1, Math.floor(q)), f = q - i;
+      const port = hand(V(-0.012, -0.022, -0.095), V(0.35, 0.45, -0.85), V(0.45, 0.85, 0.1), 'pinch'), n = clamp(s.reloadRounds ?? 4, 1, 8), q = clamp((k - 0.1) / 0.72, 0, 1) * n, i = Math.min(n - 1, Math.floor(q)), f = q - i;
       const belt = shift(port, -0.1, -0.2, 0.1), push = shift(port, 0, 0.012, -0.03);
       L = k < 0.1 ? along([[0, rest], [0.1, belt]], k) : k < 0.82 ? along([[0, belt], [0.42, port], [0.62, push], [1, i === n - 1 ? shift(rest, 0, -0.03, 0.05) : belt]], f) : along([[0.82, shift(rest, 0, -0.03, 0.05)], [0.87, rest]], k);
       if (k > 0.84) L.p.z += u.pump.position.z;
