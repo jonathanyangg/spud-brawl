@@ -39,3 +39,38 @@ export function rayWorld(o, d, maxT) {
   }
   return best;
 }
+
+// One short list per explosion shared by smoke, dust, sparks and debris.
+// Distances cover the longest chip flight (10 m/s for up to .99 s).
+export function blastCover(pos, floor) {
+  const walls = [];
+  let radius = Infinity;
+  // Bound the facing quads at walls aligned with the blast. A doorway
+  // directly across from the origin must stay open.
+  let left = -1e5, right = 1e5, back = -1e5, front = 1e5;
+  for (const box of boxes) {
+    const { min, max } = box;
+    if (max.y <= floor + .01 || min.y > pos.y + 10 || max.y < pos.y - 10) continue;
+    const dx = Math.max(0, min.x-pos.x, pos.x-max.x);
+    const dz = Math.max(0, min.z-pos.z, pos.z-max.z);
+    if (dx > 10 || dz > 10) continue;
+    walls.push(box);
+    if (min.y <= pos.y && max.y >= pos.y) {
+      if (!dz && pos.x > max.x) left = Math.max(left,max.x);
+      if (!dz && pos.x < min.x) right = Math.min(right,min.x);
+      if (!dx && pos.z > max.z) back = Math.max(back,max.z);
+      if (!dx && pos.z < min.z) front = Math.min(front,min.z);
+    }
+    if (min.y <= floor + .1) radius = Math.min(radius, Math.hypot(dx,dz));
+  }
+  return { walls, radius, origin:pos, left, right, back, front };
+}
+
+// The displacement is unnormalised. A limit of one tests the whole step,
+// including particles which would jump over a thin panel on slow frames.
+const step = { x:0, y:0, z:0 };
+export function blockedStep(walls, origin, dx, dy, dz) {
+  step.x = dx; step.y = dy; step.z = dz;
+  for (const b of walls) if (rayBox(origin, step, b, 1) !== null) return true;
+  return false;
+}

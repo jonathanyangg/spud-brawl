@@ -3,7 +3,7 @@ import { poseFacing } from './shot-facing.js';
 import { chestLight, chestParts, chestSpent } from './chest.js';
 import * as THREE from 'three';
 import { movementGrid } from './nearby.js';
-import { rayWorld } from './cover.js';
+import { rayWorld, blastCover, blockedStep } from './cover.js';
 export { rayWorld };
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { R128_TONE, r128Lights, lerpSRGB } from './look.js';
@@ -509,15 +509,16 @@ function packParts() {
 }
 function resetEffects() {
   clearEffects();
-  for (const { m } of parts) m.visible = false;
+  for (const p of parts) { p.m.visible = false; p.walls = null; }
   chips.visible = false;
   chips.count = 0;
 }
 let partIdx = 0;
 initEffects(scene);
-export function burst(pos, colors, n, speed, size = 0.12, life = 0.9) {
+export function burst(pos, colors, n, speed, size = 0.12, life = 0.9, walls = null) {
   for (let i = 0; i < n; i++) {
     const p = parts[partIdx++ % parts.length];
+    p.walls = walls;
     p.m.material = partMat(colors[i % colors.length]); p.m.position.copy(pos); p.m.visible = true;
     p.vel.set(rand(-1, 1), rand(0.2, 1.4), rand(-1, 1)).normalize().multiplyScalar(speed * rand(0.4, 1));
     p.life = p.max = life * rand(0.6, 1.1); p.size = size * rand(0.6, 1.3);
@@ -528,7 +529,12 @@ function updateParts(dt) {
   for (const p of parts) {
     if (!p.m.visible) continue;
     p.life -= dt; if (p.life <= 0) { p.m.visible = false; continue; }
-    p.vel.y -= 16 * dt; p.m.position.addScaledVector(p.vel, dt);
+    p.vel.y -= 16 * dt;
+    if (p.walls && blockedStep(p.walls, p.m.position, p.vel.x*dt, p.vel.y*dt, p.vel.z*dt)) {
+      p.m.visible = false;
+      continue;
+    }
+    p.m.position.addScaledVector(p.vel, dt);
     if (p.m.position.y < 0.04) { p.m.position.y = 0.04; p.vel.multiplyScalar(0.4); p.vel.y = Math.abs(p.vel.y) * 0.3; }
     p.m.scale.setScalar(p.size * Math.min(1, p.life / p.max * 2));
   }
@@ -1092,7 +1098,9 @@ function appliesHere(t, owner) {
 }
 const blastVol = pos => (state === 'playing' ? clamp(1 - pos.distanceTo(camera.position) / 70, 0.15, 1) : 0);
 function explode(pos, owner, wname, maxDmg, RAD) {
-  boom(pos, RAD, floorBelow(pos.x, pos.y + 0.3, pos.z)); burst(pos, [0x3a3a3a, 0x6b6660, 0x2a2724], 14, 10, 0.09, 0.9);
+  const floor = floorBelow(pos.x, pos.y + 0.3, pos.z), cover = blastCover(pos, floor);
+  boom(pos, RAD, floor, cover);
+  burst(pos, [0x3a3a3a, 0x6b6660, 0x2a2724], 14, 10, 0.09, 0.9, cover.walls);
   sfx.boom(blastVol(pos), pos.clone());
   for (const t of ents) {
     if (!appliesHere(t, owner)) continue;

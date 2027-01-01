@@ -91,6 +91,11 @@ async function main() {
           }
         };
       }, { map, quality: process.argv.includes('--high') ? 'high' : 'low', jitter: process.argv.includes('--jitter'), retry: process.argv.includes('--retry') });
+      if (process.argv.includes('--blast')) await page.route('**/game.js', async route => {
+        const response = await route.fetch();
+        const body = await response.text() + '\nexport { renderer, detonate, updateParts, packParts };';
+        await route.fulfill({ response, body });
+      });
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
       await page.evaluate(async ({ id, mode, combat, map }) => {
         const { net, settings, player } = __spud;
@@ -118,6 +123,11 @@ async function main() {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();
       return __spud.state === 'playing' && qa.other().alive;
     }));
+    if (process.argv.includes('--blast')) {
+      await require('./blast.cjs')(host, guest);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--turn')) {
       await require('./turn.cjs')(host, guest, wait);
       assert.deepEqual(errors, []);
