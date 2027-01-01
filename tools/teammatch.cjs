@@ -116,6 +116,11 @@ async function main() {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();
       return __spud.state === 'playing' && qa.other().alive;
     }));
+    if (process.argv.includes('--stairs')) {
+      await require('./staircheck.cjs')(host, guest, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--stride')) {
       await require('./distantstride.cjs')(host, guest, wait);
       assert.deepEqual(errors, []);

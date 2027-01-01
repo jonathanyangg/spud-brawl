@@ -112,7 +112,12 @@ export function trees(leaf) {
 // straight stairs: n steps of `rise`, each `run` deep and `w` wide, climbing from (x, z) along (dx, dz)
 // (one of them is ±1) off a floor at y0. The caller puts a floor at the top.
 export function stairs(x, z, dx, dz, n, y0, mat, rise = 0.4, run = 0.75, w = 2, via = null) {
-  for (let i = 1; i <= n; i++) { const o = (i - 0.5) * run; addBox(x + dx * o, z + dz * o, dx ? run : w, dz ? run : w, i * rise, y0, mat); }
+  const flight = { x, z, dx, dz, run, rise, n, y0 };
+  for (let i = 1; i <= n; i++) {
+    const o = (i - 0.5) * run;
+    addBox(x + dx * o, z + dz * o, dx ? run : w, dz ? run : w, i * rise, y0, mat);
+    boxes[boxes.length - 1].flight = flight;
+  }
   const L = n * run;
   STAIRS.push({ foot: [x - dx * 0.6, z - dz * 0.6], top: [x + dx * (L + 0.6), z + dz * (L + 0.6)], y0, y1: y0 + n * rise, via });
 }

@@ -13,6 +13,7 @@ import {
 import { CHESTS, HALF, ICE, LIMIT, MAPS, PADS, PAD_R, SPAWNS, STAIRS, boxGeo, boxes, currentMap, loadMap, mapFor, mapLook } from './world.js';
 import { ammoProp, bandageProp, gunProp, heldProps, kitProp, lootBeam, lootGlow, medkitProp, nadeProp } from './loot.js';
 import { boom, chipGeo, clearEffects, initEffects, impactPreparations, puff, spark, streak, updateEffects } from './effects.js';
+import { stairUnder } from './treads.js';
 import { LAND, SLIDE, movementCue, resetMovement } from './strides.js';
 import { underfoot } from './footing.js';
 import { blimpSound, initAudio, setVolume, sfx, sfxDry, sfxReload, sfxShot, toggleMute, wind } from './audio.js';
@@ -456,10 +457,12 @@ function doing(e, u, dt) {
   const w = e.guns?.[e.weapon] || WEAPONS[e.weapon] || WEAPONS[0];
   // off the ground: our own soldiers know; for other players, falling or rising with nothing just under their feet
   const vy = dt > 0 && u.lastY !== undefined ? (e.pos.y - u.lastY) / dt : 0; u.lastY = e.pos.y; u.vy = (u.vy || 0) + (vy - (u.vy || 0)) * Math.min(1, dt * 14);
-  const air = e.seated ? false : e.remote ? Math.abs(u.vy) > 1.4 && rayWorld(_hb.set(e.pos.x, e.pos.y + 0.3, e.pos.z), DOWN, 1) > 0.65 && e.pos.y > 0.35 : !e.onGround;
+  const stairs = !e.zombie && !e.seated && !e.knock && !e.slideK && !e.drop &&
+    (e.remote ? u.vy < 5 : e.vel.y <= 0) && stairUnder(e.pos, solids);
+  const air = e.seated || stairs ? false : e.remote ? Math.abs(u.vy) > 1.4 && rayWorld(_hb.set(e.pos.x, e.pos.y + 0.3, e.pos.z), DOWN, 1) > 0.65 && e.pos.y > 0.35 : !e.onGround;
   u.airT = air ? (u.airT || 0) + dt : 0;
   const rl = e.remote ? remoteReloadPose(e, now) : e.reloading ? clamp((now - e.reloadStart) / Math.max(0.01, e.reloadEnd - e.reloadStart), 0, 1) : 0;
-  return Object.assign(_ctx, { now, gunId: w.id, reload: rl, heal: healOf(e), knock: !!e.knock && !e.drop, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
+  return Object.assign(_ctx, { now, stairs, gunId: w.id, reload: rl, heal: healOf(e), knock: !!e.knock && !e.drop, revive: !!revTarget(e), shot: now - (e.shotAt ?? -99), air: u.airT > 0.07, drop: e.drop ? e.drop.stage : null, dead: null });
 }
 const DOWN = new V3(0, -1, 0);
 export const muzzleOf = e => e.mesh.userData.muzzle.getWorldPosition(new V3());

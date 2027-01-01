@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { stepFoot } from './treads.js';
 import { diveOf } from './config.js';
 import { gunModel } from './guns.js';
 import { loadRigVariant } from './models.js';
@@ -397,6 +398,10 @@ export function poseModel(g, e, dt, ctx) {
     const f = V(x * mix(0.125, 0.09, moving) , 0, 0); // under the hip, plus the stance: left foot forward, right foot back
     const st = (1 - moving) * (1 - 0) ; f.z += x * (0.1 * blade + 0.17 * c) * st; f.x += x * 0.035 * st + 0.05 * c * x;
     f.addScaledVector(mv, al * A); f.y = R.ankle + hi * lift; let toe = tip * moving * (0.6 + 0.4 * fwd) + (x > 0 ? -0.55 : 0) * c * st, yaw = -0.3 * blade * (x > 0 ? 1.3 : 0.2) - x * 0.12;
+    if (ctx.stairs) {
+      stepFoot(f, e.pos, sy, cy, ctx.stairs, R.ankle);
+      toe *= .35; // keep the boot flatter while the knee clears a high step
+    }
     if (zt && x === zt.side) { f.y = R.ankle + hi * lift * (1 - zt.limp * 0.8); f.x += x * 0.05; yaw -= x * 0.55 * zt.limp; toe = mix(toe, -0.25 * moving, zt.limp); } // the bad leg drags, turned out
     if (x > 0) f.y += 0.075 * c * st; // crouching: up on the back foot's toes
     const pole = kneeF.clone().add(V(x * (0.12 + 0.25 * c * st), 0, 0));
