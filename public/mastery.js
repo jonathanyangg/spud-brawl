@@ -62,6 +62,15 @@ export function goalRestriction(p, mode, held, wi) {
   return 'Add ' + WEAPONS[wi].name + ' to your loadout';
 }
 
+// Island starts with a knife. Recheck the live bag when Pause opens, since
+// replacing a weapon can leave the same inventory slot selected.
+export function islandGoalHint(wi, held, guns) {
+  if (held == null) return wi === KNIFE ? 'Starting weapon' : 'Loot on Island';
+  if (held === wi) return 'In hand';
+  const action = guns.some(gun => gun.id === wi) ? 'Switch to' : 'Loot';
+  return `Holding ${WEAPONS[held].name} · ${action} ${WEAPONS[wi].name}`;
+}
+
 // A paused match knows the weapon in hand, even if the saved loadout
 // changed after spawning. Before landing, Island has no guaranteed gun.
 export function playGoal(p, mode, held) {
@@ -81,6 +90,16 @@ export function playGoal(p, mode, held) {
     if (focus.goals.every(([, n, total]) => total - n <= budget)) return weaponReport(p, focus);
   }
   return first ? weaponReport(p, first) : null;
+}
+
+// A tracked stage can be ahead of the player or already over this round.
+export function ladderGoalHint(wi, held, kills) {
+  if (wi === held) return ladderHint(held, kills);
+  const distance = GUNGAME.indexOf(wi) - GUNGAME.indexOf(held);
+  const remaining = distance * 2 - kills % 2;
+  const action = distance < 0 ? 'Tracked stage passed' :
+    remaining + (remaining === 1 ? ' kill to ' : ' kills to ') + WEAPONS[wi].name;
+  return 'Holding ' + WEAPONS[held].name + ' · ' + action;
 }
 
 export function ladderHint(wi, kills) {

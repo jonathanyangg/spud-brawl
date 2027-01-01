@@ -88,6 +88,11 @@ async function main() {
       assert.deepEqual(errors, []);
       return;
     }
+    if (process.argv.includes('--islandgoals')) {
+      await require('./islandgoals.cjs')(page, touch);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--context')) {
       await require('./goalcontext.cjs')(page);
       assert.deepEqual(errors, []);

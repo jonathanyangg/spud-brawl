@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { newProgress } from '../public/progress.js';
-import { goalRestriction, trackedTarget, matchProgress } from '../public/mastery.js';
+import { islandGoalHint, ladderGoalHint, goalRestriction, trackedTarget, matchProgress } from '../public/mastery.js';
 import { readTrack, saveTrack } from '../public/tracking.js';
 
 const gold = { wi:0, camo:'gold' };
@@ -84,4 +84,23 @@ test('the paused goal explanation agrees with mode, loadout and held weapon elig
   }
   assert.equal(goalRestriction(p,'snipe',undefined,2),'');
   assert.equal(goalRestriction(p,'moon',undefined,5),'');
+});
+
+test('Island hints use the live weapon identity across reorders and same-slot trades', () => {
+  assert.equal(islandGoalHint(5,undefined), 'Starting weapon');
+  assert.equal(islandGoalHint(0,undefined), 'Loot on Island');
+  const guns = [{id:5},{id:2},{id:0}];
+  assert.equal(islandGoalHint(0,0,guns), 'In hand');
+  assert.equal(islandGoalHint(5,2,guns), 'Holding Sniper · Switch to Knife');
+  guns.reverse();
+  assert.equal(islandGoalHint(0,2,guns), 'Holding Sniper · Switch to SMG');
+  guns[0] = {id:1};
+  assert.equal(islandGoalHint(0,2,guns), 'Holding Sniper · Loot SMG');
+});
+
+test('Gun Game distinguishes future, active, passed and final tracked stages', () => {
+  assert.equal(ladderGoalHint(2,3,1),'Holding AR · 5 kills to Sniper');
+  assert.equal(ladderGoalHint(0,0,3),'1 kill to Shotgun');
+  assert.equal(ladderGoalHint(0,2,6),'Holding Sniper · Tracked stage passed');
+  assert.equal(ladderGoalHint(5,5,10),'1 kill to win');
 });

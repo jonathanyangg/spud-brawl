@@ -5,7 +5,7 @@
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, TEAM_COLORS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
 import { canTrack, readTrack, saveTrack } from './tracking.js';
-import { goalRestriction, trackedTarget, ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
+import { islandGoalHint, ladderGoalHint, goalRestriction, trackedTarget, ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
 import { trackOwner, shop, showGuestSave } from './account.js';
@@ -151,17 +151,30 @@ function nextCamo(mode, held) {
   const report = tracked ? weaponReport(prog, tracked) : playGoal(prog, mode, held);
   if (!report) return notice;
   const { title, heading, summary, target: { camo, goals } } = report;
-  const stage = mode === 'gungame' ? ladderHint(report.target.wi, held == null ? null : player.kills) : '';
-  const label = tracked ? 'Tracking · ' + summary + (mode === 'gungame' ? ' · ' + ladderHint(tracked.wi) : mode === 'br' && held == null ? ' · Loot' : '')
-    : !stage ? heading + ' · ' + summary : held == null
-    ? stage + ' · ' + summary + ' · Career camo' : summary + ' · ' + stage;
+  let label = heading + ' · ' + summary, caption = '';
+  if (tracked) label = 'Tracking · ' + summary;
+  if (mode === 'gungame') {
+    const stage = ladderHint(report.target.wi);
+    if (tracked) {
+      label += ' · ' + stage;
+      if (held != null) caption = ladderGoalHint(tracked.wi, held, player.kills);
+    } else {
+      label = held == null ? stage + ' · ' + summary + ' · Career camo'
+        : summary + ' · ' + ladderHint(held, player.kills);
+    }
+  } else if (tracked && mode === 'br') {
+    const hint = islandGoalHint(tracked.wi, held, player.guns);
+    if (held == null || held === tracked.wi) label += ' · ' + hint;
+    else caption = hint;
+  }
   const pending = goals.filter(([, count, total]) => count < total);
   const counts = pending.map(([label, count, total]) =>
     `<span>${count}/${total} ${label.toLowerCase()}</span>`).join('');
   const fraction = Math.min(...pending.map(([, count, total]) => count / total));
   return notice + `<div class="playGoal">${chip(camo)}<div><small>${label}</small>
     <strong>${title}</strong></div><div class="goalCounts">${counts}</div>
-    <i aria-hidden="true" style="width:${100 * fraction}%"></i></div>`;
+    <i aria-hidden="true" style="width:${100 * fraction}%"></i></div>
+    ${caption ? `<div class="goalHint">${caption}</div>` : ''}`;
 }
 function playTip(s) {
   if (s.online) return 'Your room sets the game mode.';

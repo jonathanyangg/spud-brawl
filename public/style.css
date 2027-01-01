@@ -681,11 +681,13 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
 .lootGoal{flex:none;padding:7px 10px;border-left:2px solid #79ccff;background:#11212dda;color:#e2eff7;font-size:max(13px,1.4rem);line-height:1.25}
 .lootGoal small{display:block;color:#a7daf7;font:600 max(11px,1.2rem)/1.2 SairaC,sans-serif;letter-spacing:.07em;text-transform:uppercase}
 #pauseGoal{flex:none}
+#pauseGoal .goalHint{background:#101b24ef;color:#d6e6ef;font:500 14px/1.25 SairaC,sans-serif;padding:4px 8px}
 #pauseGoal .playGoal{gap:7px;padding-inline:8px}
 #pauseGoal .chip{width:28px;height:28px}
 #pauseGoal .goalCounts{font:500 13px/1.25 SairaC,sans-serif}
 @media(max-height:520px) and (orientation:landscape){
-  #pauseGoal{position:absolute;right:var(--x);top:18px;width:min(46vw,300px)}
+  #pause .side{max-width:calc(50vw - 5px)}
+  #pauseGoal{position:absolute;right:var(--x);top:18px;width:min(calc(50vw - var(--x) - 5px),300px)}
   .lootGoal{padding:4px 6px;font-size:12px}
 }
 
