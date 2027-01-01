@@ -184,7 +184,7 @@ export function updateHUD(dt, viewportHeight) {
   setText('wname', styleName(w)); $('wname').style.color = oneLife() && w.kind !== 'melee' ? rarCss(w.rar) : '';
   if (txtCache.get('wpic') !== w.id) { txtCache.set('wpic', w.id); $('wpic').innerHTML = sil(w.id); }
   const spare = carries(v) && AMMO_OF[w.id] ? v.res[AMMO_OF[w.id]] | 0 : w.mag; // battle royale shows what you carry
-  const mag = v.ammo[v.weapon], ammo = $('ammo'), s = w.kind === 'melee' || mag === undefined ? 'melee' : `${mag}|${spare}`;
+  const mag = v.ammo[v.weapon], ammo = $('ammo'), s = w.kind === 'melee' || mag === undefined ? 'melee' : `${mag}|${spare}|${w.mag}`;
   if (txtCache.get('ammo') !== s) { txtCache.set('ammo', s); ammo.innerHTML = s === 'melee' ? '' : `<b>${mag}</b><i>${spare}</i>`; ammo.classList.toggle('lo', s !== 'melee' && mag <= w.mag * 0.25); }
   // the other guns you carry, above it
   const br = oneLife() && v.isPlayer; if (br) fixSlots(v);

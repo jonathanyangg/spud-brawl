@@ -59,7 +59,7 @@ module.exports = async function loot(clients, wait) {
     };
     qa.chest = CH.list[i];
     qa.gun = 'c' + i + ':0'; qa.pack = 'c' + i + ':1';
-    qa.ground = () => CH.items.map(it => [it.id, it.qty]).sort();
+    qa.ground = () => CH.items.map(it => [it.id, it.kind, it.qty, it.type, it.w, it.r | 0, it.b | 0]).sort();
     qa.land = () => {
       const s = game.SUPPLY;
       s.at = game.now - s.dur * .6;
@@ -210,5 +210,116 @@ module.exports = async function loot(clients, wait) {
   await host.evaluate(() => { qa.oldDrop = window.dropRelay; dropRelay(); });
   await wait(host, () => window.dropRelay !== qa.oldDrop);
   await restored();
-  console.log('Contested and interrupted pickups, partial ammo, host handoff, repeat reconnect, reload, late supply and full slots passed');
+  // Trade two SMGs with equal ammo but different optics and magazine sizes.
+  // Delay the reply during a reload and check the resulting inventory after reconnect.
+  await mate.evaluate(async () => {
+    const { player: p, game } = qa, { brGun } = await import('/brguns.js');
+    qa.go(qa.chest);
+    p.guns.push(brGun(0, 2, 3));
+    p.ammo.push(8);
+    game.dropGun(p, p.guns.length - 1);
+    qa.send();
+  });
+  const drum = () => __spud.CH.items.find(it => it.w === 0 && it.b === 3 && it.qty === 8)?.id;
+  await all(page => wait(page, drum));
+  const idDrum = await observer.evaluate(drum);
+  const beforeTrade = await observer.evaluate(async key => {
+    const { player: p, game } = qa, { brGun } = await import('/brguns.js');
+    p.guns = [p.guns[0], brGun(0), brGun(0, 1, 1), brGun(3)];
+    p.ammo = [0, 8, 8, 7];
+    p.res.light = 11;
+    game.fixSlots(p);
+    game.refreshVM();
+    qa.go(__spud.CH.byId.get(key));
+    qa.readGun = () => {
+      qa.advance(1);
+      const ammo = document.querySelector('#ammo'), gun = game.vmGun(0);
+      return [p.weapon, p.guns[p.weapon].slot, gun.visible, gun.userData.key.includes('holo'),
+        document.querySelector('#wname').textContent, ammo.querySelector('b').textContent,
+        ammo.querySelector('i').textContent, ammo.classList.contains('lo'), p.reloading];
+    };
+    game.switchWeapon(p, 1);
+    qa.advance(8);
+    game.switchWeapon(p, 2);
+    qa.advance(8);
+    const view = qa.readGun();
+    qa.hold();
+    game.startReload(p);
+    game.useKey(p);
+    qa.advance(5);
+    const pending = p.reloading && p.guns[2].build === 1;
+    qa.flush();
+    return [view, pending];
+  }, idDrum);
+  assert.deepEqual(beforeTrade, [[2, 2, true, true, 'Marksman SMG', '8', '11', false, false], true]);
+  await all(page => wait(page, key => !__spud.CH.byId.has(key), idDrum));
+  const afterTrade = await observer.evaluate(() => {
+    const { player: p, game } = qa;
+    const view = qa.readGun();
+    const ready = game.tryFire(p);
+    qa.send();
+    return [view, ready];
+  });
+  const heavy = [2, 2, true, false, 'Heavy SMG', '8', '11', true, false];
+  assert.deepEqual(afterTrade, [heavy, false], 'drum warning, reload cancellation and equip delay');
+  await all(page => wait(page, () => __spud.CH.items.some(it => it.w === 0 && it.b === 1 && it.r === 1 && it.qty === 8)));
+  await compare();
+  await observer.evaluate(() => { qa.oldDrop = dropRelay; dropRelay(); });
+  await wait(observer, () => dropRelay !== qa.oldDrop && qa.net.status === 'ready' && qa.net.remotes.size === 2);
+  await all(page => wait(page, () => qa.net.remotes.size === 2));
+  await compare();
+  assert.deepEqual(await observer.evaluate(() => {
+    qa.advance(45);
+    return qa.readGun();
+  }), heavy, 'reconnect cannot finish the discarded gun reload');
+  // A different gun leaves the bag before the trade is awarded. Use that
+  // free slot, even though dropping it moved the active gun's array index.
+  const returned = await observer.evaluate(() => {
+    const { game, player: p } = qa;
+    const gun = __spud.CH.items.find(it => it.w === 0 && it.b === 1 && it.r === 1 && it.qty === 8);
+    qa.go(gun);
+    qa.hold();
+    game.useKey(p);
+    game.dropGun(p, 1);
+    qa.flush();
+    return gun.id;
+  });
+  await all(page => wait(page, key => !__spud.CH.byId.has(key), returned));
+  assert.deepEqual(await observer.evaluate(() => {
+    const { game, player: p } = qa;
+    const held = qa.readGun();
+    game.switchWeapon(p, game.slotIdx(p, 1));
+    qa.send();
+    return [held, qa.readGun(), p.guns.length];
+  }), [[1, ...heavy.slice(1)], [3, 1, true, true, 'Marksman SMG', '8', '11', false, false], 4]);
+  await all(page => wait(page, () => __spud.CH.items.some(it => it.w === 0 && it.b === 0 && it.qty === 8)));
+  await compare();
+  // A kit follows the selected instance when the packed gun list shifts.
+  const kit = await observer.evaluate(() => {
+    const chest = __spud.CH.list.find(c => !c.open && !c.falling &&
+      __spud.chestLoot(c.i).some(it => it.kind === 'kit') &&
+      __spud.CH.list.every(b => b === c || Math.hypot(b.x - c.x, b.z - c.z) > 4));
+    qa.go(chest);
+    qa.game.useKey(qa.player);
+    qa.send();
+    return 'c' + chest.i + ':' + __spud.chestLoot(chest.i).findIndex(it => it.kind === 'kit');
+  });
+  await all(page => wait(page, key => __spud.CH.byId.has(key), kit));
+  await observer.evaluate(key => {
+    const { game, player: p } = qa;
+    qa.go(__spud.CH.byId.get(key));
+    qa.hold();
+    game.useKey(p);
+    game.dropGun(p, 1);
+    qa.flush();
+  }, kit);
+  await all(page => wait(page, key => !__spud.CH.byId.has(key), kit));
+  assert.deepEqual(await observer.evaluate(() => {
+    const { game, player: p } = qa;
+    qa.send();
+    return [qa.readGun(), p.guns[p.weapon].rar, game.vmGun(0).userData.key.includes('comp')];
+  }), [[2, 1, true, true, 'Marksman SMG', '8', '11', false, false], 2, true]);
+  await all(page => wait(page, () => __spud.CH.items.some(it => it.w === 0 && it.b === 3 && it.qty === 8)));
+  await compare();
+  console.log('Contested and interrupted pickups, partial ammo, host handoff, repeat reconnect, reload, late supply, delayed trades, freed slots, parts kits and duplicate optics passed');
 };

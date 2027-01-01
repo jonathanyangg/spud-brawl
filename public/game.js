@@ -713,10 +713,15 @@ export function startReload(e) {
 }
 export function switchWeapon(e, i) {
   if (i === e.weapon || i < 0 || i >= e.guns.length) return;
-  e.prevWeapon = e.weapon; e.weapon = i; e.reloading = false; e.useT = null; e.cycStop?.();
+  e.prevWeapon = e.weapon; e.weapon = i;
+  equipWeapon(e);
+}
+// A full-bag trade changes the gun without changing its index.
+function equipWeapon(e) {
+  e.reloading = false; e.useT = null; e.cycStop?.();
   e.nextShot = Math.max(e.nextShot, now + 0.3);
   if (e.isPlayer) { vm.switchT = 0.3; refreshVM(); }
-  if (e.ammo[i] <= 0) startReload(e);
+  if (e.ammo[e.weapon] <= 0) startReload(e);
 }
 export function currentSpread(e) {
   const w = e.guns[e.weapon];
@@ -1651,16 +1656,21 @@ function dropAll(e) {
 // battle royale only: a gun off the ground, with the parts it was found with. The same for you, everyone else and bots
 function giveGun(e, it, slot = e.guns.length) {
   const g = brGun(it.w, it.r | 0, it.b | 0);
+  // Already a private copy. Keep its identity stable when the HUD assigns slots.
+  g.mine = true;
+  g.slot = e.guns[slot]?.slot;
   e.guns[slot] = g; e.ammo[slot] = Math.min(g.mag, it.qty);
-  if (e.isPlayer) dressVM();
-  if (slot === e.weapon) { e.reloading = false; if (e.isPlayer) { vm.switchT = 0.3; refreshVM(); } }
+  if (slot === e.weapon) equipWeapon(e);
   else if (e.guns[e.weapon].kind === 'melee') switchWeapon(e, slot);
+  else if (e.isPlayer) dressVM();
 }
 // a parts kit on gun i: up one rarity, with the next part of its build. Ammo, slot and all else stay
 export function fitKit(e, i, it) {
   const old = e.guns[i], part = old && nextPart(old); if (!part) return false;
   claim(e, it, -1, () => {
-    if (e.guns[i] !== old || (e.isPlayer && e.weapon !== i)) return -1;
+    // Dropping a different gun can shift the packed list during the claim.
+    i = e.guns.indexOf(old);
+    if (i < 0 || (e.isPlayer && e.weapon !== i)) return -1;
     e.guns[i] = Object.assign(brGun(old.id, old.rar + 1, old.build), { slot: old.slot, mine: old.mine });
     if (e.reloading && e.reloadWeapon === i) e.reloading = false; // you were working on it
     if (e.isPlayer) { dressVM(); refreshVM(); sfx.pick(); toast(part === 'tune' ? 'Now <em></em>' : `${ATTACH[part].name} fitted: <em></em>`, gunTitle(e.guns[i]), false); }
@@ -1728,15 +1738,16 @@ export function useKey(p) {
   if (it.kind === 'kit') { if (!fitKit(p, p.weapon, it)) toast(kitNo(p)); return; }
   if (knifeFull(p)) { toast('Slots full: hold the gun you want to swap'); return; }
   // any three guns, doubles included: a free slot takes it, otherwise it swaps for the gun in your hands
-  const slot = p.weapon, old = p.guns[slot], swap = p.guns.length >= MAX_SLOTS;
+  const old = p.guns[p.weapon], swap = p.guns.length >= MAX_SLOTS;
   claim(p, it, -1, () => {
-    if (!swap) {
-      if (p.guns.length >= MAX_SLOTS) return -1;
-      giveGun(p, it); sfx.pick(); return;
-    }
-    if (p.weapon !== slot || p.guns[slot] !== old) return -1;
+    const slot = p.weapon;
+    if (swap && p.guns[slot] !== old) return -1;
+    // Capacity may have changed in transit. Never discard a gun unnecessarily
+    // or turn a free-slot pickup into an unrequested trade.
+    if (p.guns.length < MAX_SLOTS) { giveGun(p, it); sfx.pick(); return; }
+    if (!swap) return -1;
     dropItems(p, [gunItem(old, p.ammo[slot])]);
-    giveGun(p, it, slot); p.guns[slot].slot = old.slot; switchWeapon(p, slot); sfx.pick();
+    giveGun(p, it, slot); sfx.pick();
     toast('Swapped for <em></em>', lootName(it), false);
   });
 }
