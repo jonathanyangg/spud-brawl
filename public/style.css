@@ -858,3 +858,20 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
   #front[data-s=op]{--preview-left:0px;--preview-end:calc(30% + 5.6rem)}
   [data-s=op] .uni{top:calc(100% - var(--preview-end));width:calc(100% - 2 * var(--x));max-height:30%}
 }
+
+/* Portrait Play keeps a separate stage above the match controls. */
+@media(orientation:portrait){
+  #front[data-s=play]{--play-top:clamp(12rem,49%,calc(100% - 304px))}
+  #front[data-s=play]:has([data-f=find]){--play-top:clamp(12rem,64%,calc(100% - 304px))}
+  #front[data-s=play] .col{top:var(--play-top);bottom:5.6rem;max-height:none}
+  #front[data-s=play] .col:not(.fly){
+    width:calc(100% - 2 * var(--x));gap:5px;padding-bottom:16px;
+    background:linear-gradient(#0d1924f2,#0a121af7);scroll-padding-block:4px 16px
+  }
+  #front[data-s=play] .row{min-height:44px}
+  #front[data-s=play] .hint{position:static}
+  #front[data-s=play].sub .col:not(.fly){visibility:hidden}
+  #front[data-s=play] .fly{background:#101b24fa}
+  #front[data-s=play] #roomList{flex:none;max-height:none;overflow:visible}
+  #front[data-s=play] .find .inp :is(input,button){min-height:44px}
+}

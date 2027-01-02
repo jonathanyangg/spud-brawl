@@ -668,8 +668,17 @@ function shots(snap) {
     const angle = line.length <= 2 ? 0.94 : 0.32;
     setMen(line.map(({ e, x, z }) => (e === player ? { ...own, own: false, color: e.color, x, z, turn: angle - x * 0.12 } : { id: e.peer, uniform: P.LOOKS[e.sk] ? e.sk : 'olive', camo: P.LOOKS[e.cm] ? e.cm : 'factory', gun: WEAPONS[e.weapon] ? e.weapon : 3, suppressed: !!e.su, color: e.color, x, z, turn: angle - x * 0.12 }))); shot(lobShot, snap); return;
   }
-  setMen([{ ...own, turn: scr === 'op' ? 0.98 : 0.5 }]); const wide = innerWidth / innerHeight;
-  if (scr === 'op' && getComputedStyle(root).getPropertyValue('--preview-top')) {
+  const portraitPlay = scr === 'play' && innerWidth <= innerHeight;
+  setMen([{ ...own, turn: scr === 'op' || portraitPlay ? 0.98 : 0.5 }]); const wide = innerWidth / innerHeight;
+  if (portraitPlay) {
+    // Keep the helmet and weapon between the tabs and the scrollable actions.
+    const top = $('hd').getBoundingClientRect().bottom;
+    const bottom = qs('.col').getBoundingClientRect().top;
+    const height = Math.max(80, Math.min(bottom - top, innerWidth * 0.78));
+    const center = Math.min((top + bottom) / 2, top + height * 0.64);
+    shot({ fov: 25.5, pos: [0, 1.48, 2.45 * innerHeight / height], at: [0, 1.42, 0],
+      ox: -0.08 * height / innerHeight, oy: center / innerHeight - 0.5 }, snap);
+  } else if (scr === 'op' && getComputedStyle(root).getPropertyValue('--preview-top')) {
     // Fit head to boots inside the draggable space, leaving room to rotate a rifle.
     const box = $('turner').getBoundingClientRect();
     const d = 4.1 * innerHeight / Math.max(100, Math.min(box.height, box.width * 1.12));
@@ -719,5 +728,5 @@ export function initFront() {
   let drag = null; const T = $('turner'); T.addEventListener('pointerdown', e => { drag = [e.clientX, e.timeStamp]; ST.spin = 0; T.setPointerCapture(e.pointerId); });
   T.addEventListener('pointermove', e => { if (!drag) return; const d = (e.clientX - drag[0]) * 0.0095, dt = Math.max(1, e.timeStamp - drag[1]) / 1000; ST.yaw += d; ST.spin = calm ? 0 : clamp(d / dt, -7, 7); drag = [e.clientX, e.timeStamp]; });
   const end = e => { if (drag && e.timeStamp - drag[1] > 90) ST.spin = 0; drag = null; }; T.addEventListener('pointerup', end); T.addEventListener('pointercancel', end);
-  addEventListener('resize', () => { if (!up) return; lineUp(); if (scr !== 'guns' && scr !== 'smith') shots(); if (scr === 'smith') place(); });
+  addEventListener('resize', () => { if (!up) return; lineUp(); if (scr !== 'guns' && scr !== 'smith') shots(scr === 'play'); if (scr === 'smith') place(); });
 }

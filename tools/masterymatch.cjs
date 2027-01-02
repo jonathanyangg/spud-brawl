@@ -84,6 +84,11 @@ async function main() {
       }));
     }, tier);
     await page.goto('http://localhost:28776/', { timeout: 120000 });
+    if (process.argv.includes('--portrait')) {
+      await require('./portraitplay.cjs')(page);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--smith')) {
       await require('./phonesmith.cjs')(page);
       assert.deepEqual(errors, []);
