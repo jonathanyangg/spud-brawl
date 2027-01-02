@@ -28,6 +28,10 @@ module.exports = async ({connect,wait,both})=>{
     await host.evaluate(()=>{__spud.Z.breakUntil=qa.game.now+.01;qa.advance(3);qa.sync.netSend(true);});
     await wait(guest,()=>__spud.Z.wave===13);
   }
+  assert.equal(await guest.locator('#toast .waveCue').count(),0);
+  await guest.evaluate(()=>qa.game.setState('paused'));
+  assert.equal(await guest.textContent('#pauseWave span'),'Partial run');
+  await guest.evaluate(()=>qa.game.setState('playing'));
   await guest.evaluate(()=>__spud.kill(qa.player,qa.player));
   await wait(host,()=>qa.peer().dead);
   await host.evaluate(()=>{__spud.kill(qa.player,qa.player);qa.advance(45);qa.sync.netSend(true);});
@@ -104,14 +108,17 @@ module.exports = async ({connect,wait,both})=>{
       __spud.startGame();
       let clock=Math.max(window.soloClock || 0,performance.now()+500);
       const advance=n=>{for (let i=0;i<n;i++) g.tick(clock+=50,false);};
+      const cues=[];
       for(let i=1;i<=count;i++){
         z.Z.breakUntil=g.now+.01;
         advance(2);
         if(z.Z.wave!==i) throw Error('Expected wave '+i);
+        if(document.querySelector('#toast .waveCue')) cues.push(i);
         if(i===count) break;
         for(const enemy of [...z.Z.list]) z.zombieDied(enemy,null);
         z.Z.toSpawn=0;
       }
+      if(cues.join()!==(count===4?'2':'')) throw Error('Unexpected solo cues '+cues);
       __spud.kill(g.player,g.player);
       advance(46); window.soloClock=clock;
     },waves);

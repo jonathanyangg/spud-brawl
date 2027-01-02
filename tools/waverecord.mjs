@@ -44,3 +44,22 @@ test('invalid data is ignored and blocked writes preserve the session best',t=>{
   data.set('spudbrawl-wave-user-offline','12');
   assert.equal(waveBest('offline'),12);
 });
+
+test('first objective, previous best, skipped waves and terminal frames',async()=>{
+  const {waveTargetNumber,waveStatus}=await import('../public/modes/wave-record.js');
+  const {waveRun}=await import('../public/modes/wave-rewards.js');
+  const run=waveRun();
+  const status=(best,wave)=>waveStatus(best,wave,run.result(wave).ranked);
+  assert.equal(waveTargetNumber(0),2);
+  assert.equal(waveTargetNumber(4),5);
+  assert.equal(status(1,0)[1],'Reach wave 2');
+  run.observe(1,6,false);
+  assert.equal(status(1,1)[1],'Reach wave 2');
+  run.observe(2,4,true);
+  assert.equal(status(1,2)[0],'Partial run');
+  run.observe(2,4,false);
+  assert.deepEqual(status(0,2),['Goal reached','Wave 2']);
+  assert.deepEqual(status(1,2),['Best beaten','Wave 2']);
+  run.observe(4,7,false);
+  assert.equal(status(1,4)[0],'Partial run');
+});

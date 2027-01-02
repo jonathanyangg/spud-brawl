@@ -9,7 +9,7 @@ import { $, clamp, rand, V3 } from '../util.js';
 import { LIMIT, SPAWNS } from '../world.js';
 import { dropModel, hasModel } from '../soldier.js';
 import { trackOwner } from '../account.js';
-import { finishRecord, waveGoal } from './wave-record.js';
+import { finishRecord, waveBest, waveGoal, waveStatus, waveTargetNumber } from './wave-record.js';
 import { waveRun } from './wave-rewards.js';
 import { boardRow } from './runs.js';
 import {
@@ -88,10 +88,11 @@ function inheritedKills() {
   }
   return recent.length ? recent : undefined;
 }
-let participation = waveRun(), recordOwner;
+let participation = waveRun(), recordOwner, bestAtStart = 0;
 export function resetZombies() {
   participation = waveRun();
   recordOwner = trackOwner();
+  bestAtStart = game === 'zombies' ? waveBest(recordOwner) : 0;
   witnessed.clear();
   credited.clear();
   Z.missing.clear();
@@ -104,10 +105,23 @@ export function zombieDied(z, src, wname, head) {
   else if (src && src.remote && !src.zombie) netEvent('zx', src.peer, WNAMES.indexOf(wname), head ? 1 : 0, z.zid);
   updateScoreTop();
 }
+export function updateWaveGoal(row) {
+  row.hidden = recordOwner !== trackOwner();
+  if (row.hidden) return;
+  const [label, value] = waveStatus(bestAtStart, Z.wave, participation.result(Z.wave).ranked);
+  row.firstElementChild.textContent = label;
+  row.lastElementChild.textContent = value;
+}
+
 // every client, when a new wave starts: the downed get back up
 function onWave(w) {
   if (state !== 'playing' && state !== 'paused') return;
-  toast('Wave <em></em>', String(w), false); sfx.kill();
+  const reached = w === waveTargetNumber(bestAtStart) && recordOwner === trackOwner() &&
+    participation.result(w).ranked;
+  const label = bestAtStart ? 'New best' : 'Goal reached';
+  toast(reached ? '<span class="waveCue">' + label + ' · Wave <em></em></span>' : 'Wave <em></em>', String(w), false);
+  sfx.kill();
+  if (state === 'paused' && $('pauseWave')) updateWaveGoal($('pauseWave'));
   if (!player.alive) { respawn(player); $('death').hidden = true; refreshVM(); relockAfterDeath(); }
 }
 // a free spot at least 12 m from every living player
@@ -201,9 +215,10 @@ export function syncZombies(zs) {
   if (!zs || typeof zs !== 'object' || !Array.isArray(zs.l)) return;
   const w = clamp(zs.w | 0, 0, 9999);
   if (w < Z.wave || Z.over) return;
-  if (w > Z.wave) { Z.wave = w; onWave(w); }
   Z.left = clamp(zs.n | 0, 0, 9999);
   if (state === 'playing' || state === 'paused') participation.observe(w, Z.left, zs.o === 1);
+  // Decide the announcement after counting this frame, once per new wave.
+  if (w > Z.wave) { Z.wave = w; onWave(w); }
   const seen = new Set();
   for (const a of zs.l.slice(0, 40)) {
     if (!Array.isArray(a)) continue;

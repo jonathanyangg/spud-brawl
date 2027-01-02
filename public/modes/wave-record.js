@@ -22,7 +22,16 @@ export function finishRecord(startOwner, owner, wave, ranked) {
   return { best: wave, improved: true };
 }
 
+export const waveTargetNumber = best => Math.max(2, best + 1);
+
+// A run can lose eligibility after a disconnect. Only the debrief saves it.
+export function waveStatus(best, wave, ranked) {
+  if (wave && !ranked) return ['Partial run', 'Play every wave'];
+  if (wave >= waveTargetNumber(best)) return [best ? 'Best beaten' : 'Goal reached', 'Wave ' + wave];
+  return waveGoal(best);
+}
+
 export function waveGoal(best, improved = false) {
   return [best ? (improved ? 'New best' : 'Device best') + ' · Wave ' + best : 'Start on wave 1',
-    'Reach wave ' + (best ? best + 1 : 2)];
+    'Reach wave ' + waveTargetNumber(best)];
 }

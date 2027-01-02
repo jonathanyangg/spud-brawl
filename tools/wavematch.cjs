@@ -20,7 +20,8 @@ async function main() {
   const legacy = process.argv.includes('--legacy');
   const mixed = process.argv.includes('--mixed');
   const compact = mixed || process.argv.includes('--compact');
-  const port = legacy ? 28794 : process.argv.includes('--rewards') ? 28795 : 28793;
+  const cue = process.argv.includes('--cue');
+  const port = cue ? 28796 : legacy ? 28794 : process.argv.includes('--rewards') ? 28795 : 28793;
   let server, browser;
   async function startRelay() {
     server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
@@ -38,6 +39,10 @@ async function main() {
     const invite = rewards || process.argv.includes('--invite');
     async function connect(id) {
       const page = await browser.newPage(invite && id ? {hasTouch:true,viewport:{width:320,height:568}} : {viewport:{width:640,height:360}});
+      if (cue && id===0) {
+        await page.setViewportSize({width:960,height:540});
+        await page.addInitScript(()=>localStorage.setItem('spudbrawl-wave-guest','1'));
+      }
       // Exercise the real leaderboard UI without an account or external requests.
       if (rewards) await page.route('**/modes/runs.js',async route=>{
         const response=await route.fetch();
@@ -144,6 +149,12 @@ async function main() {
       qa.sync.netSend(true);
     });
     await wait(partner, () => __spud.Z.list.length > 0);
+    if (cue) {
+      assert.equal(host,0);
+      await require('./wavecue.cjs')({leader,partner,wait,both});
+      assert.deepEqual(errors,[]);
+      return;
+    }
     const counts = pg => pg.evaluate(() => {
       const z = __spud.Z;
       return [z.wave, z.list.length, z.toSpawn, z.nextId];

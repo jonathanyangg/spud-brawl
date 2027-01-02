@@ -9,6 +9,7 @@ import { canTrack, readTrack, saveTrack } from './tracking.js';
 import { islandGoalHint, ladderGoalHint, goalRestriction, trackedTarget, ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
+import { updateWaveGoal } from './modes/zombies.js';
 import { waveBest, waveGoal } from './modes/wave-record.js';
 import { trackOwner, shop, showGuestSave } from './account.js';
 import { setVolume } from './audio.js';
@@ -204,6 +205,10 @@ function pauseGoal() {
   const panel = $('pauseGoal');
   const held = player.guns[player.weapon]?.id;
   panel.innerHTML = player.alive && held != null ? nextCamo(game, held) : '';
+  if (game === 'zombies') {
+    panel.insertAdjacentHTML('afterbegin', '<div class="matchScore waveTarget" id="pauseWave"><span></span><b></b></div>');
+    updateWaveGoal($('pauseWave'));
+  }
   panel.hidden = !panel.childElementCount;
 }
 
