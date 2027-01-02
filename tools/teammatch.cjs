@@ -10,7 +10,7 @@ const { once } = require('node:events');
 const { chromium } = require('playwright');
 
 async function main() {
-  const map = process.argv.includes('--dunes') ? 'dunes' : 'depot';
+  const map = process.argv.includes('--stack') ? 'stack' : process.argv.includes('--dunes') ? 'dunes' : 'depot';
   const clearance = process.argv.includes('--clearance');
   const combat = clearance || process.argv.includes('--combat');
   const mode = clearance && process.argv.includes('--ffa') ? 'ffa' : combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
@@ -133,6 +133,11 @@ async function main() {
       if (__spud.state === 'lobby') __spud.renderLobbyUI();
       return __spud.state === 'playing' && qa.other().alive;
     }));
+    if (process.argv.includes('--spawnwalk')) {
+      await require('./spawnwalk.cjs')(host, guest, wait, map);
+      assert.deepEqual(errors, []);
+      return;
+    }
     if (process.argv.includes('--blast')) {
       await require('./blast.cjs')(host, guest);
       assert.deepEqual(errors, []);
