@@ -93,7 +93,10 @@ export function lobbyStatus() {
   const round = inviteRound(net, game, scoreLimit());
   if (round && !current.go) {
     if (round.finished) text = net.ready ? 'Ready for the next match.' : 'Match over. Ready up for the next one.';
-    else if (round.totals) {
+    else if (round.wave) {
+      const { number, left } = round.wave;
+      text = left ? `Wave ${number} · ${left} ${left === 1 ? 'zombie' : 'zombies'} left` : `Wave ${number + 1} starting soon`;
+    } else if (round.totals) {
       const [blue, red] = round.totals;
       text = `Blue ${blue} · Red ${red} · First to ${scoreLimit()}`;
     } else text = (net.ready ? 'Joining…' : 'In progress.') + ' Top score ' + round.lead + ' of ' + scoreLimit() + '.';

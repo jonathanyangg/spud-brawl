@@ -61,12 +61,22 @@ export function teamTotals(game, snapshot) {
   return [pair[i], pair[i+1]];
 }
 
+export function validWave(z) {
+  return Array.isArray(z?.l) && Number.isInteger(z.w) && z.w >= 0 && z.w <= 9999 &&
+    Number.isInteger(z.n) && z.n >= 0 && z.n <= 9999 && (z.o === 0 || z.o === 1);
+}
+
 export function inviteRound(net, game, limit) {
   const team = game === 'tdm' || game === 'dom';
-  if ((!team && !directBots.has(game)) || net.status !== 'ready' || net.catchup || net.finals) return null;
-  const delegated = game === 'dom' && net.wave?.match === net.m;
+  const coop = game === 'zombies';
+  if ((!team && !coop && !directBots.has(game)) || net.status !== 'ready' || net.catchup || net.finals) return null;
+  const delegated = (game === 'dom' || coop) && net.wave?.match === net.m;
   const host = net.remotes.get(delegated ? net.wave.id : net.host);
   if (!host || host.lobby || host.m <= net.lobbyFrom || host.m < net.m) return null;
+  if (coop) {
+    if (!host.inviteWave) return null;
+    return { wave: host.inviteWave, finished: host.over || host.inviteWave.over };
+  }
   if (team) {
     const totals = host.inviteTotals;
     if (!totals) return null;
@@ -77,6 +87,12 @@ export function inviteRound(net, game, limit) {
 }
 
 export function canEnterRound(net, game, s, limit) {
+  if (game === 'zombies') {
+    // The wave ends two seconds before the runner opens the results screen.
+    if (s.m < net.m || s.ov === 1 || s.z?.o === 1) return false;
+    // Older mixed rooms may elect a different peer to run waves.
+    return net.wave?.match !== s.m || validWave(s.z);
+  }
   if (game === 'tdm' || game === 'dom') {
     const totals = teamTotals(game, s);
     return (s.m | 0) >= net.m && s.ov !== 1 && (!totals || Math.max(...totals) < limit);

@@ -34,8 +34,9 @@ async function main() {
     browser = await chromium.launch();
     const errors = [];
     const clients = [];
-    for (const id of suspend ? [0, 1, 2] : [0, 1]) {
-      const page = await browser.newPage({ viewport: { width: 640, height: 360 } });
+    const invite = process.argv.includes('--invite');
+    async function connect(id) {
+      const page = await browser.newPage(invite && id ? {hasTouch:true,viewport:{width:320,height:568}} : {viewport:{width:640,height:360}});
       // Exercise an actual pre-handoff sender without rewriting the checkout.
       if (legacy && id === 0) {
         // Keep the old module graph together. Current game.js expects new
@@ -101,9 +102,16 @@ async function main() {
       await page.waitForFunction(() => qa.net.status === 'ready', null, { polling: 100 });
       await page.evaluate(n => { window.expectedPeers = n; }, suspend ? 2 : 1);
       clients.push(page);
+      return page;
     }
     const both = fn => Promise.all(clients.map(fn));
     const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { polling: 100, timeout: 30000 }).catch(e => { throw Error(fn.toString() + " " + e.message); });
+    if (invite) {
+      await require('./waveinvite.cjs')({connect,wait,both});
+      assert.deepEqual(errors,[]);
+      return;
+    }
+    for (const id of suspend ? [0, 1, 2] : [0, 1]) await connect(id);
     await both(pg => wait(pg, () => qa.net.status === 'ready' && qa.net.remotes.size === window.expectedPeers && qa.net.map === 'depot'));
     await both(pg => pg.evaluate(() => {
       qa.net.ready = true;

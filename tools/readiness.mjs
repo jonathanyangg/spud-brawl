@@ -153,3 +153,33 @@ test('team finish blocks entry before results arrive, but not the next round',()
     assert.equal(enter(4,0),true);
   }
 });
+
+test('wave invitations follow the active runner only for its assigned round',()=>{
+  const net={...room(),host:'b',m:2,lobbyFrom:1};
+  const wave={number:2,left:10,over:false};
+  net.remotes.set('b',{m:2,inviteWave:wave});
+  const invite=()=>inviteRound(net,'zombies',0);
+  assert.deepEqual(invite(),{wave,finished:false});
+  net.wave={match:2,id:'c'};
+  assert.equal(invite(),null);
+  net.remotes.set('c',{m:2,inviteWave:{number:3,left:0,over:false}});
+  assert.equal(invite().wave.number,3);
+  net.remotes.get('c').inviteWave.over=true;
+  assert.ok(invite().finished);
+  net.wave.match=1;
+  assert.equal(invite().wave.number,2);
+  net.catchup=1;
+  assert.equal(invite(),null);
+});
+
+test('overrun and incomplete handoff frames cannot start an invite or block the next match',()=>{
+  const net={m:2,wave:{match:2,id:'c'}};
+  const z={w:2,n:10,l:[],o:0};
+  const enter=patch=>canEnterRound(net,'zombies',{m:2,z,...patch},0);
+  assert.ok(enter({}));
+  for(const patch of [{m:1},{ov:1},{z:null},{z:{...z,o:1}},{z:{...z,n:-1}},{z:{...z,l:null}}])
+    assert.equal(enter(patch),false);
+  assert.ok(enter({m:3,z:{w:0,n:0,l:[],o:0}}));
+  net.wave=null;
+  assert.equal(enter({z:{...z,o:1}}),false);
+});

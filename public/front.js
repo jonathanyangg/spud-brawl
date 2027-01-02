@@ -286,7 +286,7 @@ function lobbyCount() {
 }
 function lobbyAction() {
   const st = lobbyStatus();
-  if (!net.ready && st.live) return 'Join match';
+  if (!net.ready && st.live) return game === 'zombies' ? 'Join wave' : 'Join match';
   return !net.ready && st.practice ? 'Practice alone' : readyAction(net.ready);
 }
 const seatStatus = q => ready(q) ? 'Ready' : q !== player && q.over ? 'Finished' : q !== player && !q.lobby ? 'In a match' : 'Not ready';

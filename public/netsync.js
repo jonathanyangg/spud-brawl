@@ -1,4 +1,4 @@
-import { canEnterRound, soloBots, teamTotals } from './readiness.js';
+import { canEnterRound, soloBots, teamTotals, validWave } from './readiness.js';
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
 import { faceRemoteShot } from './shot-facing.js';
 import { resetMovement } from './strides.js';
@@ -215,8 +215,9 @@ export function applyRemote(id, s, seat) {
   if (s.v !== 1 || !Array.isArray(s.p)) { if (r) removeRemote(r); return; }
   // During recovery the owner may be silent. Only the assigned simulator
   // can bring a ready player into that round. The owner starts later rounds.
-  const delegated = game === 'dom' && net.wave?.match === (s.m | 0);
-  const canStart = delegated ? id === net.wave.id && s.ov !== 1 && Array.isArray(s.dom) && s.dom.length >= 8 : id === net.host;
+  const delegated = (game === 'dom' || game === 'zombies') && net.wave?.match === (s.m | 0);
+  const canStart = delegated ? id === net.wave.id &&
+    (game === 'zombies' || (s.ov !== 1 && Array.isArray(s.dom) && s.dom.length >= 8)) : id === net.host;
   const newer = state === 'lobby' ? (s.m | 0) > net.lobbyFrom : outOfMatch() && (s.m | 0) > net.m;
   if (net.ready && canStart && s.lb !== 1 && newer && canEnterRound(net, game, s, scoreLimit())) {
     beginMatch(s.m | 0, false);
@@ -269,7 +270,11 @@ export function applyRemote(id, s, seat) {
   const tm = Number.isInteger(seat) && seat >= 0 ? seat : s.tm; // the server's seat when it sends one
   r.team = teamsOn() ? (tm === 0 || tm === 1 ? tm : undefined) : squadsOn() && Number.isInteger(tm) && tm >= 0 && tm < 12 ? tm : undefined;
   r.waveRecovery = s.zr === 1;
-  if (game === 'zombies') r.waveSeen = performance.now();
+  if (game === 'zombies') {
+    r.waveSeen = performance.now();
+    if (state === 'lobby') r.inviteWave = validWave(s.z)
+      ? { number: s.z.w, left: s.z.n, over: s.z.o === 1 } : null;
+  }
   if (game === 'dom') r.domSeen = performance.now();
   const authoritative = id === simulationPeer() && !botHost() && r.m === net.m;
   if (state === 'lobby' && teamsOn()) r.inviteTotals = authoritative ? teamTotals(game, s) : null;
