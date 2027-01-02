@@ -63,7 +63,7 @@ import { initModels, loadModel, MODELS } from './models.js';
 import { advanceAim, advanceVM, resetViewPose, dressGuns, initVM, prepareFlash, muzzleLocal, poseHeal, poseVM, showGun, vm, vmGun } from './viewmodel.js';
 import { ic } from './icons.js';
 import { gunPicture } from './gun3d.js';
-import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
+import { Q, distanceTier, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
 import { blendLegs, detailFor, dressSoldier, dropModel, fallbackWeapon, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
@@ -441,8 +441,10 @@ export function poseSoldier(e, dt) {
       : previous + (speed - previous) * (1 - Math.exp(-16 * dt));
   }
   // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
-  const d = m.position.distanceTo(camera.position) * (camera.fov / 75), every = !dt ? 1 : !inView(m.position) ? 4 : d > Q.slow * (e.zombie ? 1 : 2) ? 3 : d > Q.slow * (e.zombie ? 0.4 : 1) ? 2 : 1;
-  detailFor(m, camera); u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
+  const d = detailFor(m, camera);
+  u.poseTier = distanceTier(d, Q.slow * (e.zombie ? .4 : 1), Q.slow * (e.zombie ? 1 : 2), u.poseTier);
+  const every = !dt ? 1 : !inView(m.position) ? 4 : u.poseTier + 1;
+  u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
   // A remote weapon is already a gun ID. Update the grip, muzzle and
   // finish together on the first frame of a swap, even at a distance.
   const changedGun = e.remote && !e.zombie &&

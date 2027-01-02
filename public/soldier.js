@@ -15,7 +15,7 @@ import { diveOf } from './config.js';
 import { gunModel } from './guns.js';
 import { loadRigVariant } from './models.js';
 import { finishSurface } from './skins.js';
-import { Q } from './quality.js';
+import { Q, distanceTier } from './quality.js';
 
 export const SOLDIER_URL = '/models/soldier.v1.glb';
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, k) => a + (b - a) * k;
@@ -577,7 +577,9 @@ export function detailFor(g, camera) {
   const m = g.userData.model; if (!m) return;
   const d = camera.position.distanceTo(g.position) * (camera.fov / 75); // a scope brings them closer
   const k = m.z ? 0.55 : 1; m.eyeK = clamp(d / 14, 1, 1.6); // zombies come in crowds: less detail sooner, and eyes that still show from across the map
-  setLod(m, d < Q.near * k ? 0 : d < Q.far * k ? 1 : 2);
+  m.distanceLod = distanceTier(d, Q.near * k, Q.far * k, m.distanceLod);
+  setLod(m, m.distanceLod);
+  return d;
 }
 export const topDetail = g => setLod(g.userData.model, 0); // close up in the menus
 // standing about in the menus. gun: what they hold (null: arms at their sides)

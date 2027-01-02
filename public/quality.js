@@ -23,3 +23,11 @@ export function watchFrames(sec) {
   const next = ORDER[ORDER.indexOf(Q.name) - 1]; Object.assign(Q, TIERS[next], { name: next }); settle = 3; return true;
 }
 export const settleFrames = () => { sum = n = 0; settle = 3; };
+
+// A small overlap keeps camera bob and network corrections from repeatedly
+// swapping tiers. Start at the nominal threshold and allow jumps across both.
+export function distanceTier(d, near, far, last) {
+  const a = Math.min(.6, near * .04), b = Math.min(.6, far * .04);
+  if (d < near + (last == null ? 0 : last === 0 ? a : -a)) return 0;
+  return d < far + (last == null ? 0 : last === 2 ? -b : b) ? 1 : 2;
+}

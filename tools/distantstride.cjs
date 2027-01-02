@@ -92,6 +92,35 @@ module.exports = async (host, viewer, wait) => {
   assert.equal(transitions.far, 3);
   assert.ok(transitions.sprint > .95 && transitions.fired < .05, JSON.stringify(transitions));
   assert.deepEqual(transitions.approach, [3, 2, 0]);
+  // Cross each boundary, then hover on it with small position corrections.
+  const changes = await viewer.evaluate(() => {
+    const e = qa.other(), m = e.mesh.userData.model, g = qa.game;
+    const { near, far, slow } = __spud.quality();
+    const levels = [];
+    const sample = (distance, fov = 75) => {
+      g.camera.fov = fov;
+      e.pos.set(0, 0, -Math.sqrt(distance ** 2 - 1.6 ** 2));
+      g.poseSoldier(e, 1/60);
+      if (!m.lods.every((list, i) => list.length && list.every(o => o.visible === (i === m.lod))))
+        throw Error('incomplete soldier mesh');
+      return [m.lod, e.mesh.userData.poseTier + 1];
+    };
+    e.vel.set(6, 0, 0);
+    for (const [edge, key] of [[near,0], [far,0], [slow,1], [slow*2,1]]) {
+      const sequence = [];
+      for (const side of [-1, 1, -1]) {
+        for (let i = 0; i < 36; i++) {
+          const value = sample(edge + (i < 6 ? side * .85 : i%2 ? .1 : -.1))[key];
+          if (sequence.at(-1) !== value) sequence.push(value);
+        }
+      }
+      levels.push(sequence);
+    }
+    levels.push([75, 10, 75].map(fov => sample(far + 1, fov)[0]));
+    return levels;
+  });
+  console.log('Mesh and stride transitions, scope', changes.map(a => a.length));
+  assert.deepEqual(changes, [[0,1,0], [1,2,1], [1,2,1], [2,3,2], [2,0,2]]);
   const cost = await viewer.evaluate(async () => {
     const { blendLegs } = await import('/soldier.js');
     const model = qa.other().mesh.userData.model;
