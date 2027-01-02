@@ -523,7 +523,10 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
   .tStick:not(.live){top:calc(100% - 120px - var(--sb));left:68px}
 }
 @media(max-height:480px) and (orientation:landscape){
-  html.touch #netStatus.connected{display:none}
+  #netStatus.connected{display:none}
+  /* Reserve the heading strip for connection warnings until play resumes. */
+  #hud:has(#netStatus:not([hidden]):not(.connected)) #compass{visibility:hidden}
+  #netStatus:not(.connected){top:2px;max-width:calc(100% - 300px);min-width:160px;white-space:normal;text-align:center;line-height:14px;background:#07131ee6}
 }
 
 /* Separate combat actions from passive rewards and the killcam. */

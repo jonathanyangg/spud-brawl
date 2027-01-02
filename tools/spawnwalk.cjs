@@ -65,6 +65,13 @@ module.exports = async function spawnWalk(host, guest, wait, map) {
     return [p.alive, p.hp, g.canStand(p), p.protectUntil > g.now, p.pos.x, p.pos.z, p.yaw];
   });
   assert.deepEqual(start.slice(0,4),[true,100,true,true]);
+  // Compact landscape gives the heading strip to connection warnings only.
+  assert.ok(await guest.isVisible('#compass'));
+  assert.ok(await guest.isHidden('#netStatus'));
+  await guest.evaluate(() => document.querySelector('#netStatus').classList.remove('connected'));
+  assert.ok(await guest.isVisible('#netStatus'));
+  assert.ok(await guest.isHidden('#compass'));
+  await guest.evaluate(() => document.querySelector('#netStatus').classList.add('connected'));
   await shot('respawn');
   // Walk out while the shooter backs up in the open lane. Synchronize on
   // actual peer snapshots so a delayed relay cannot masquerade as movement.
