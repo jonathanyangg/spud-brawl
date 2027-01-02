@@ -18,10 +18,11 @@ module.exports = async function checkPlayGoal(page, touch) {
     await page.evaluate(() => __spud.step(1));
     if (process.env.CAPTURE_DIR) await page.screenshot({ path: process.env.CAPTURE_DIR + '/' + name + '.png' });
     assert.ok(await goal.evaluate(el => {
-      const r = el.getBoundingClientRect(), parent = el.parentElement.getBoundingClientRect();
-      const button = el.previousElementSibling.getBoundingClientRect();
+      const r = el.getBoundingClientRect(), parent = el.closest(".col").getBoundingClientRect();
+      const action = el.closest(".col").querySelector("#makeBtn") || el.previousElementSibling;
+      const button = action.getBoundingClientRect();
       return r.top >= button.bottom && r.bottom <= parent.bottom && el.scrollWidth <= el.clientWidth + 1 &&
-        document.elementFromPoint(button.left + 15, button.top + 15)?.closest('button') === el.previousElementSibling;
+        document.elementFromPoint(button.left + 15, button.top + 15)?.closest('button') === action;
     }), 'goal and action fit ' + name);
   };
   await page.evaluate(() => __spud.step(1));
@@ -65,6 +66,9 @@ module.exports = async function checkPlayGoal(page, touch) {
   await render('ffa', 'online');
   await press('[data-f=new]');
   await capture('create');
+  await page.setViewportSize({ width: 320, height: 568 });
+  await capture("create-320");
+  await page.setViewportSize({ width: 1024, height: 640 });
   await press('#makeBtn');
   await page.waitForFunction(() => __spud.net.status === 'ready', null, { polling: 100 });
   await page.evaluate(() => __spud.renderLobbyUI());
