@@ -15,6 +15,9 @@ async function main() {
   const combat = clearance || process.argv.includes('--combat');
   const mode = clearance && process.argv.includes('--ffa') ? 'ffa' : combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
   const mixed = process.argv.includes('--mixed');
+  const views = mixed && process.argv.includes('--views');
+  let releaseRig;
+  const rigReady = new Promise(resolve => { releaseRig = resolve; });
   const double = mixed && process.argv.includes('--double');
   const port = 28798;
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
@@ -103,7 +106,12 @@ async function main() {
           }`;
         await route.fulfill({ response, body });
       });
-      if (process.argv.includes('--blast')) await page.route('**/game.js', async route => {
+      if (views && peer === 'driver02') await page.route('**/models/{soldier,operator}.v1.glb', async route => {
+        if (process.argv.includes('--no-rig')) return route.abort();
+        await rigReady;
+        await route.continue().catch(() => {});
+      });
+      if (views || process.argv.includes('--blast')) await page.route('**/game.js', async route => {
         const response = await route.fetch();
         const body = await response.text() + '\nexport { renderer, detonate, updateParts, packParts };';
         await route.fulfill({ response, body });
@@ -189,7 +197,7 @@ async function main() {
       return during;
     };
     if (mixed) {
-      await require('./mixedcamo.cjs')({host,guest,both,wait,reconnect,double});
+      await require('./mixedcamo.cjs')({host,guest,both,wait,reconnect,double,views,releaseRig});
       assert.deepEqual(errors,[]);
       return;
     }
@@ -660,6 +668,6 @@ async function main() {
     for (const pg of clients) assert.deepEqual(await scores(pg), [0, 0], 'rematch resets team score');
     assert.deepEqual(errors, []);
     console.log(mode, 'continuity ok');
-  } finally { await browser?.close(); server.kill(); }
+  } finally { releaseRig(); await browser?.close(); server.kill(); }
 }
 main().catch(e => { console.error(e.message.split('?')[0]); process.exitCode = 1; });

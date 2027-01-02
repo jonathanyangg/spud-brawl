@@ -740,7 +740,17 @@ export function drawFront(renderer, dt) {
   if (scr === 'guns' || scr === 'smith') return; drawStage(renderer, dt); if (scr !== 'lobby' || line.length >= 3 || innerWidth <= innerHeight) return;
   seats ||= [...qa('.seat').map(e => [e, line[+e.dataset.i]]), ...qa('.lpop').map(e => [e, line.find(p => idOf(p.e) === e.dataset.for)])];
   const floor = innerHeight - (qs('#ft')?.offsetHeight || 0) - 10;
-  for (const [e, p] of seats) if (p) { const [x, y] = p.back ? onScreen(p.x, 2.02, p.z) : onScreen(p.x, 0.12, p.z), w = e.offsetWidth / 2; e.style.left = clamp(x, w + 8, innerWidth - w - 8) + 'px'; e.style.top = Math.min(y, floor) + 'px'; }
+  // Short windows can project two soldiers closer than a nameplate's
+  // width. Keep the plates on opposite sides of the lineup midpoint.
+  const split = line.length === 2 && seats.length >= 2 ? clamp(onScreen(0, .12, line[0].z)[0],
+    seats[0][0].offsetWidth + 12, innerWidth - seats[1][0].offsetWidth - 12) : null;
+  for (const [e, p] of seats) if (p) {
+    const [x, y] = onScreen(p.x, p.back ? 2.02 : .12, p.z), w = e.offsetWidth / 2;
+    const center = split === null || !e.classList.contains('seat') ? x :
+      p.x < 0 ? Math.min(x, split - w - 4) : Math.max(x, split + w + 4);
+    e.style.left = clamp(center, w + 8, innerWidth - w - 8) + 'px';
+    e.style.top = Math.min(y, floor) + 'px';
+  }
 }
 
 // ---------- showing and hiding ----------

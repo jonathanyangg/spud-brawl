@@ -1,6 +1,6 @@
 // node tools/teammatch.cjs --mixed [--double]
 const assert = require('node:assert/strict');
-module.exports = async ({host,guest,both,wait,reconnect,double}) => {
+module.exports = async ({host,guest,both,wait,reconnect,double,views,releaseRig}) => {
   const start = double ? 8 : 0;
   const shot = async name => {
     if (process.env.CAPTURE_DIR) await host.screenshot({path:process.env.CAPTURE_DIR+'/'+name+'.png',timeout:60000});
@@ -71,7 +71,10 @@ module.exports = async ({host,guest,both,wait,reconnect,double}) => {
   assert.deepEqual(await stats(),[0,10,start+2,1]);
   assert.equal(await host.evaluate(()=>__spud.prog.camo[0]),'woodland');
   if (double) assert.equal(await host.evaluate(()=>__spud.prog.camo[1]),'woodland');
-  await host.evaluate(()=>qa.game.endGame(qa.player));
-  assert.equal(await row.count(),0);
+  if (views) await require('./earnedviews.cjs')({host,guest,both,wait,reconnect,double,releaseRig,shot});
+  else {
+    await host.evaluate(()=>qa.game.endGame(qa.player));
+    assert.equal(await row.count(),0);
+  }
   console.log('Reconnect, mixed credit, pause, results, equip and rematch passed');
 };

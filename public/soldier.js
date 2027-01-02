@@ -190,6 +190,12 @@ export function dressSoldier(g, color) {
 }
 function attach(g) {
   const u = g.userData; if (u.model) return;
+  const previous = u.fallbackGun;
+  if (previous) {
+    previous.gun.removeFromParent();
+    u.ownGun.length = 0;
+    u.fallbackGun = null;
+  }
   const keep = new Set(); for (const p of Object.values(u.props)) p.traverse(o => keep.add(o));
   if (u.canopy) u.canopy.traverse(o => keep.add(o));
   g.traverse(o => { if (o.isMesh && !keep.has(o)) o.layers.set(HIDDEN); });
@@ -214,7 +220,9 @@ function attach(g) {
     const h = R.bones.Head, q = h.q.clone().invert(), eyes = new THREE.Mesh(eyeGeo(), eyeM); gun.visible = false; // the eyes, set in the head's own space
     eyes.quaternion.copy(q); eyes.position.set(0, 1.689, -0.092).sub(h.p).applyQuaternion(q); bones.Head.add(eyes); u.model.eyes = eyes; u.model.z = zombieTraits(u.zombie);
   }
-  setLod(u.model, 1); poseModel(g, IDLE, 0, NOCTX);
+  setLod(u.model, 1);
+  poseModel(g, IDLE, 0, previous ? { ...NOCTX, gunId: previous.gunId,
+    suppressed: previous.suppressed, gun: previous.gun.visible } : NOCTX);
 }
 let eyesG = null; // two pale eyes, where the model's are (resting, facing -z)
 const eyeM = new THREE.MeshBasicMaterial({ color: 0xffe9a0, toneMapped: false });
@@ -242,11 +250,43 @@ export function dropModel(g) {
   }
 }
 function setLod(m, l) { if (m.lod === l) return; m.lod = l; m.lods.forEach((list, i) => list.forEach(o => { o.visible = i === l; })); }
-function setGun(u, id, suppressed = false) {
-  const m = u.model;
+// The soldier downloads independently of the procedural weapons. Use the
+// cached third-person parts even if both versions of the rig are unavailable.
+export function fallbackWeapon(u, id, suppressed, visible) {
+  if (!u.fallbackGun) {
+    for (const part of u.ownGun) part.removeFromParent();
+    const gun = new THREE.Group();
+    gun.position.set(.13, -.12, -.38); // right glove
+    u.aim.add(gun);
+    gun.add(u.muzzle);
+    u.ownGun = [gun];
+    const shape = gunModel(id, 0, suppressed).camo;
+    const part = material => {
+      const mesh = new THREE.Mesh(shape, material);
+      gun.add(mesh);
+      return mesh;
+    };
+    u.fallbackGun = { gun, camo: part(u.gunM), dark: part(darkM), glass: part(glassM), extra: part(darkM) };
+  }
+  const m = u.fallbackGun;
+  m.gun.visible = visible;
+  if (m.gunId === id && m.suppressed === suppressed) return;
+  setGun(u, id, suppressed, m);
+  // Reach from the left shoulder to the actual handguard. Keep the
+  // support hand clear of the knife instead of holding its blade.
+  const hand = u.supportHand.position, arm = u.supportArm;
+  if (m.g.left) hand.copy(m.g.left).add(m.gun.position);
+  else hand.set(-.17, -.27, -.24);
+  arm.position.set(-.22, -.02, 0);
+  const direction = V().subVectors(hand, arm.position);
+  arm.scale.z = direction.length();
+  arm.position.lerp(hand, .5);
+  arm.quaternion.setFromUnitVectors(Z, direction.normalize());
+}
+function setGun(u, id, suppressed = false, m = u.model) {
   if (m.gunId === id && m.suppressed === suppressed) return;
   m.gunId = id; m.suppressed = suppressed;
-  const g = gunModel(id, u.hi ? 1 : 0, suppressed); m.g = g;
+  const g = gunModel(id, u.hi && m === u.model ? 1 : 0, suppressed); m.g = g;
   if (g.mag) { g.mag.boundingBox || g.mag.computeBoundingBox(); m.magAt = g.mag.boundingBox.getCenter(V()); m.magAt.y -= 0.03; } // where the left hand goes in a reload
   m.camo.geometry = g.camo; m.dark.geometry = g.dark; m.glass.visible = !!g.glass; if (g.glass) m.glass.geometry = g.glass;
   m.extra.visible = !!g.mag; if (g.mag) m.extra.geometry = g.mag;
@@ -508,7 +548,10 @@ export function detailFor(g, camera) {
 }
 export const topDetail = g => setLod(g.userData.model, 0); // close up in the menus
 // standing about in the menus. gun: what they hold (null: arms at their sides)
-export function idleSoldier(g, dt, gun = 3, suppressed = false) { if (g.userData.model) poseModel(g, IDLE, dt, { ...NOCTX, gunId: gun ?? 3, suppressed, gun: gun !== null }); }
+export function idleSoldier(g, dt, gun = 3, suppressed = false) {
+  if (g.userData.model) poseModel(g, IDLE, dt, { ...NOCTX, gunId: gun ?? 3, suppressed, gun: gun !== null });
+  else fallbackWeapon(g.userData, gun ?? 3, suppressed, gun !== null);
+}
 export const hasModel = g => !!g?.userData.model;
 // a still copy that can fall: a soldier with no name, holding the pose this one had
 export function fallenCopy(g, make) {

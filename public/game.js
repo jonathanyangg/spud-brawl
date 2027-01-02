@@ -66,7 +66,7 @@ import { gunPicture } from './gun3d.js';
 import { Q, setQuality, settleFrames, watchFrames } from './quality.js';
 import { surfaceDetail } from './surfaces.js';
 import { LOOKS } from './looks.js';
-import { blendLegs, detailFor, dressSoldier, dropModel, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
+import { blendLegs, detailFor, dressSoldier, dropModel, fallbackWeapon, fallenCopy, hasModel, poseModel, preloadSoldier } from './soldier.js';
 export { plWorks, relockAfterDeath, requestLock, zoomed } from './player.js';
 export { outOfMatch, readyHere, readyOutFrame } from './menu.js';
 export { hostPeer, nearestZombie, resetZombies, syncZombies, Z, zHost, zLeft, zombieState } from './modes/zombies.js';
@@ -356,9 +356,9 @@ export function soldierMesh(name, color, addToScene = true, look = {}) {
   piece(head, SM.visor, 0.22, 0.06, 0.02, 0, 0.03, -0.13);
   const aim = new THREE.Group(); aim.position.y = 0.56; upper.add(aim);
   piece(aim, uniM, 0.12, 0.12, 0.4, 0.175, -0.06, -0.19).rotation.y = -0.23;  // right arm to the grip
-  piece(aim, uniM, 0.12, 0.12, 0.6, -0.08, -0.04, -0.26).rotation.y = -0.5;   // left arm to the handguard
+  const supportArm = piece(aim, uniM, 0.12, 0.12, 0.6, -0.08, -0.04, -0.26); supportArm.rotation.y = -0.5;   // left arm to the handguard
   piece(aim, SM.glove, 0.1, 0.1, 0.1, 0.13, -0.12, -0.38);
-  piece(aim, SM.glove, 0.1, 0.1, 0.1, 0.06, -0.08, -0.52);
+  const supportHand = piece(aim, SM.glove, 0.1, 0.1, 0.1, 0.06, -0.08, -0.52);
   piece(aim, gunM, 0.08, 0.13, 0.62, 0.1, -0.04, -0.46); // receiver + barrel
   piece(aim, gunM, 0.06, 0.18, 0.08, 0.1, -0.17, -0.42); // magazine
   piece(aim, gunM, 0.07, 0.1, 0.22, 0.1, -0.06, -0.08);  // stock
@@ -366,7 +366,7 @@ export function soldierMesh(name, color, addToScene = true, look = {}) {
   const ownGun = aim.children.filter(m => m.material === gunM);
   // the heals, held out in both hands while they use one (the gun is put away meanwhile)
   const { bandage, medkit } = heldProps(); bandage.position.set(0.09, -0.1, -0.44); medkit.position.set(0.05, -0.12, -0.46); bandage.visible = medkit.visible = false; aim.add(bandage, medkit);
-  g.userData = { ownMaterials: [vestM, helmM, skinM, uniM, gunM], legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, props: { bandage, medkit }, bob: 0, zombie: look.zombie || 0, hi: !!look.hi }; // hi: the detailed gun, for close-ups
+  g.userData = { ownMaterials: [vestM, helmM, skinM, uniM, gunM], legs, upper, aim, muzzle, vestM, uniM, gunM, skinM, ownGun, supportArm, supportHand, props: { bandage, medkit }, bob: 0, zombie: look.zombie || 0, hi: !!look.hi }; // hi: the detailed gun, for close-ups
   if (name) setTag(g, name, color, look.lv);
   if (addToScene) scene.add(g);
   if (!look.box) dressSoldier(g, color);
@@ -428,7 +428,11 @@ export function poseSoldier(e, dt) {
   m.position.copy(e.pos); m.rotation.set(0, u.renderYaw ?? e.yaw, 0);
   e.flash = Math.max(0, e.flash - dt);
   u.vestM.emissive.setRGB(e.flash * 5, e.flash * 1.2, 0, THREE.SRGBColorSpace);
-  if (!u.model) return;
+  if (!u.model) {
+    if (e.remote && !e.zombie) fallbackWeapon(u, e.weapon, e.weapon < 4 && !!e.su,
+      !heal && !down && !revTarget(e) && !e.seated && !e.drop);
+    return;
+  }
   // Sample every frame so a distant rig cannot lock onto just the peaks
   // or troughs of the velocity between network snapshots.
   if (e.remote && !e.zombie) {
