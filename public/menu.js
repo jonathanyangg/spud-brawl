@@ -1,7 +1,7 @@
 // Rooms and getting ready: the list of open rooms, the online lobby and its countdown, invite links, and the buttons on
 // the pause, death and match-over cards. What the menu screens look like is in front.js.
 // The match itself (startGame, beginMatch, endGame, toMenu) is in game.js.
-import { countdown, readyAction, readyMessage, soloBots } from './readiness.js';
+import { countdown, inviteRound, readyAction, readyMessage, soloBots } from './readiness.js';
 import { initAudio } from './audio.js';
 import { EVENT, GAMES } from './config.js';
 import { drawRooms, initFront, lobbyChanged, openFront, wantRooms } from './front.js';
@@ -11,7 +11,7 @@ import { $, clamp } from './util.js';
 import { MAPS } from './world.js';
 import {
   alliesOn, beginMatch, deathToLobby, game, maxTeams, mode, oneLife, playAgain, player, plWorks, requestLock,
-  saveSettings, setState, settings, SQUAD_NAMES, startGame, state, toMenu
+  saveSettings, scoreLimit, setState, settings, SQUAD_NAMES, startGame, state, toMenu
 } from './game.js';
 
 export const GAME_HELP = {
@@ -90,7 +90,12 @@ export function lobbyStatus() {
     if (!bots) text = current.go ? 'Practice with no opponents.' : 'No opponents. Add bots or invite friends.';
     else text = (current.go ? 'Starting against ' : 'Ready up against ') + bots + (bots === 1 ? ' bot.' : ' bots.');
   }
-  return { ...current, text, practice: bots === 0, addBots: bots === 0 && !net.ready };
+  const round = inviteRound(net, game, scoreLimit());
+  if (round && !current.go) {
+    if (round.finished) text = net.ready ? 'Ready for the next match.' : 'Match over. Ready up for the next one.';
+    else text = (net.ready ? 'Joining…' : 'In progress.') + ' Top score ' + round.lead + ' of ' + scoreLimit() + '.';
+  }
+  return { ...current, text, live: !!round && !round.finished, practice: bots === 0, addBots: bots === 0 && !net.ready };
 }
 // ---------- ready for the next match: from the lobby, or right where you are once you're out of this one ----------
 // Out of the match: down for good in battle royale (spectating or not), or on the match-over card. Either way the

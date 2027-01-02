@@ -40,3 +40,30 @@ export function soloBots(net, game) {
       net.finals || net.unlockDue) return null;
   return net.cfg?.bots ?? null;
 }
+
+// A late invite joins an existing round on the next leader snapshot.
+// The previous round's scores must not block a fresh rematch.
+export function roundLead(net, round) {
+  let high = 0;
+  for (const peer of net.remotes.values()) {
+    if (peer.m === round && !peer.lobby) high = Math.max(high, peer.kills);
+  }
+  if (net.m === round) for (const bot of net.bots.values()) high = Math.max(high, bot.kills);
+  return high;
+}
+
+export function inviteRound(net, game, limit) {
+  if (!directBots.has(game) || net.status !== 'ready' || net.catchup || net.finals) return null;
+  const host = net.remotes.get(net.host);
+  if (!host || host.lobby || host.m <= net.lobbyFrom || host.m < net.m) return null;
+  const lead = roundLead(net, host.m);
+  return { lead, finished: host.over || lead >= limit };
+}
+
+export function canEnterRound(net, game, s, limit) {
+  if (!directBots.has(game)) return true;
+  if (s.ov === 1 || (s.k | 0) >= limit) return false;
+  // The winning presence can precede the results screen by one frame.
+  if (Array.isArray(s.bt) && s.bt.slice(0, 12).some(b => Array.isArray(b) && (b[10] | 0) >= limit)) return false;
+  return (s.m | 0) >= net.m && roundLead(net, s.m | 0) < limit;
+}

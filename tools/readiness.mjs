@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countdown, readyAction, readyMessage, soloBots } from '../public/readiness.js';
+import { canEnterRound, inviteRound, countdown, readyAction, readyMessage, soloBots } from '../public/readiness.js';
 
 const room = () => ({ status:'ready', ready:true, host:'a', myPeer:'a', remotes:new Map([['b',{ ready:true }]]) });
 
@@ -99,4 +99,29 @@ test('private practice is limited to settled solo rooms with direct opponent cou
       {status:'connecting'},{catchup:1},{finals:2},{unlockDue:true}]) {
     assert.equal(soloBots({...net,...change},'ffa'),null);
   }
+});
+
+test('live invitations show the best human or bot score only for the current leader round',()=>{
+  const host={m:2,kills:4};
+  const net={...room(),host:'b',m:2,lobbyFrom:1,remotes:new Map([['b',host],['c',{m:1,kills:20}]]),bots:new Map([['b1',{kills:19}]])};
+  assert.deepEqual(inviteRound(net,'ffa',20),{lead:19,finished:false});
+  for (const change of [{catchup:1},{status:'connecting'},{host:'a'},{lobbyFrom:2},{m:3},{finals:2}])
+    assert.equal(inviteRound({...net,...change},'ffa',20),null);
+  for (const mode of ['br','dom','tdm','zombies']) assert.equal(inviteRound(net,mode,20),null);
+  host.lobby=true;
+  assert.equal(inviteRound(net,'ffa',20),null);
+  host.lobby=false;
+  host.over=true;
+  assert.ok(inviteRound(net,'ffa',20).finished);
+});
+
+test('late vote skips the deciding presence and remains valid for a new round',()=>{
+  const net={...room(),m:2,bots:new Map()};
+  const enter = patch=>canEnterRound(net,'ffa',{m:2,k:19,...patch},20);
+  assert.ok(enter({}));
+  for (const patch of [{m:1},{ov:1},{k:20},{bt:[[1,'Bot',-1,0,0,0,0,0,0,1,20]]}]) assert.equal(enter(patch),false);
+  net.remotes.set('c',{m:2,kills:20});
+  assert.equal(enter({}),false);
+  assert.equal(enter({m:3,k:0}),true);
+  assert.ok(canEnterRound(net,'tdm',{m:3,k:20},20));
 });

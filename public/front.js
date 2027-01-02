@@ -278,11 +278,16 @@ const isHost = () => net.host === net.myPeer, idOf = e => (e === player ? 'me' :
 let line = [], seats = null, lobKey = '', readyKey = '';
 const ready = e => (e === player ? net.ready : e.ready), group = t => (teamsOn() ? ['Blue', 'Red'][t] : squadsOn() ? `Squad ${t + 1}` : '');
 function lobbyCount() {
+  if (lobbyStatus().live) return line.length + ' players';
   const n = line.length;
   return `${line.filter(p => ready(p.e)).length} of ${n} ready`;
 }
-const lobbyAction = () => !net.ready && lobbyStatus().practice ? 'Practice alone' : readyAction(net.ready);
-const seatStatus = q => ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready';
+function lobbyAction() {
+  const st = lobbyStatus();
+  if (!net.ready && st.live) return 'Join match';
+  return !net.ready && st.practice ? 'Practice alone' : readyAction(net.ready);
+}
+const seatStatus = q => ready(q) ? 'Ready' : q !== player && q.over ? 'Finished' : q !== player && !q.lobby ? 'In a match' : 'Not ready';
 V.lobby = {
   html() {
     const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, e = pick && net.remotes.get(pick);
@@ -318,7 +323,8 @@ V.lobby = {
 export function lobbyChanged(groups) {
   if (!up || state !== 'lobby') return;
   const next = groups.flatMap(g => g.list.map(e => ({ e, t: g.t })));
-  const k = JSON.stringify([net.host === net.myPeer, net.host, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().practice, lobbyStatus().addBots, lobbyStatus().canSolo, lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.lv, t])]);
+  const st = lobbyStatus();
+  const k = JSON.stringify([net.host === net.myPeer, net.host, settings.room, game, net.map, net.pub, cfg(), st.live, st.practice, st.addBots, st.canSolo, st.still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.over, e.lv, t])]);
   const flags = next.map(({ e }) => ready(e) ? '1' : '0').join('');
   if (k !== lobKey) {
     lobKey = k; line = next; lineUp();

@@ -1,4 +1,4 @@
-import { soloBots } from './readiness.js';
+import { canEnterRound, soloBots } from './readiness.js';
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
 import { faceRemoteShot } from './shot-facing.js';
 import { resetMovement } from './strides.js';
@@ -16,7 +16,7 @@ import { $, V3, clamp } from './util.js';
 import {
   CAMO_IDS, CH, DROP_ST, HEAL_KEYS, NADE_TYPES, UNIFORM_IDS, Z, _b, angDiff, beginMatch, bleed, bodyC, cancelInvDrag, cfg, corpse, damage, decItems, distVol,
   endGame, ents, game, gunGameStep, hostPeer, idOf, mode, muzzleOf, nearestZombie, newEntity, now, oneLife, openChest, outOfMatch, readyHere, player, poseSoldier, prog,
-  receiveLoot, refreshVM, resetBR, resetZombies, respawn, revProg, revived, setCanopy, setGame, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
+  receiveLoot, refreshVM, resetBR, resetZombies, respawn, revProg, revived, scoreLimit, setCanopy, setGame, setTag, settings, soldierMesh, spawnNade, spillItems, squadsOn,
   state, stormState, syncStorm, syncZombies, takeItem, teamScore, teams, teamsOn, toMenu, tracer, winnerNow, zHost, zombieState
 } from './game.js';
 import { applyBotKit, botState, byId, handOffBots, makeBot, myBot, removeNetBot, syncBots } from './bots.js';
@@ -217,7 +217,10 @@ export function applyRemote(id, s, seat) {
   // can bring a ready player into that round. The owner starts later rounds.
   const delegated = game === 'dom' && net.wave?.match === (s.m | 0);
   const canStart = delegated ? id === net.wave.id && s.ov !== 1 && Array.isArray(s.dom) && s.dom.length >= 8 : id === net.host;
-  if (net.ready && canStart && s.lb !== 1 && ((state === 'lobby' && (s.m | 0) > net.lobbyFrom) || (outOfMatch() && (s.m | 0) > net.m))) { beginMatch(s.m | 0, false); }
+  const newer = state === 'lobby' ? (s.m | 0) > net.lobbyFrom : outOfMatch() && (s.m | 0) > net.m;
+  if (net.ready && canStart && s.lb !== 1 && newer && canEnterRound(net, game, s, scoreLimit())) {
+    beginMatch(s.m | 0, false);
+  }
   let beforeDrop;
   if (!r) {
     const previous = interrupted.get(id);

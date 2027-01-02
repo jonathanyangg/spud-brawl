@@ -22,7 +22,8 @@ module.exports = async function checkInvite(browser, port, wait) {
     }, touch);
     return page;
   }
-  const solo = process.argv.includes('--solo-room');
+  const late = process.argv.includes('--late-room');
+  const solo = late || process.argv.includes('--solo-room');
   const host = await client(solo), phone = await client(true);
   const press = selector => solo ? host.tap(selector) : host.click(selector);
   const both = fn => Promise.all([host, phone].map(fn));
@@ -55,7 +56,8 @@ module.exports = async function checkInvite(browser, port, wait) {
   await press('#makeBtn');
   await wait(host, () => __spud.net.status === 'ready');
   if (solo) {
-    await require('./soloroom.cjs')({host,phone,draw,wait});
+    if (late) await require('./lateroom.cjs')({host,phone,draw,wait,shot,both});
+    else await require('./soloroom.cjs')({host,phone,draw,wait});
     assert.deepEqual(errors,[]);
     return;
   }
