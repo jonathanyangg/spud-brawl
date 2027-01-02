@@ -26,6 +26,11 @@ async function main() {
     await page.evaluate(async () => {
       __spud.startGame();
     });
+    if (process.argv.includes("--fair")) {
+      await require("./spawnfair.cjs")(page);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     const scan = map => page.evaluate(async map => {
       const g = await import('/game.js'), {EYE,MOVE} = await import('/config.js');
       g.setMap(map);

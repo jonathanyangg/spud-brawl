@@ -624,12 +624,48 @@ export function newEntity(name, color, isPlayer, guns = WEAPONS) {
     crouch: 0, slideK: 0, slide: 0, slideReady: 0, slideDir: new V3(), sprint: false, sprintBlock: 0, stunUntil: 0, blindUntil: 0, nade: 'frag',
     remote: false, peer: null, m: 1, res: {}, heals: { bandage: 0, medkit: 0 }, useT: null, drop: null };
 }
-function pickSpawn(e) {
-  const others = ents.filter(o => o !== e && o.alive && !sameTeam(o, e)); // as far from enemies as we can
-  let best = null, bestD = -1;
-  for (let i = 0; i < 5; i++) {
-    const s = SPAWNS[(Math.random() * SPAWNS.length) | 0];
-    let md = Infinity; for (const o of others) md = Math.min(md, Math.hypot(o.pos.x - s[0], o.pos.z - s[1]));
+// Consider the actual jittered position. The facing calculation stays independent.
+export function fairSpawn(options, enemies, team, death, dx, dz) {
+  const body = { pos: new V3() }, dir = new V3(), eye = new V3();
+  const distance = p => Math.hypot(body.pos.x - p.x, body.pos.z - p.z);
+  const visible = o => {
+    eyePos(o, eye);
+    for (const height of [EYE, 1.1]) {
+      dir.subVectors(body.pos, eye);
+      dir.y += height;
+      const length = dir.length();
+      if (rayWorld(eye, dir.normalize(), length) >= length - 0.05) return true;
+    }
+    return false;
+  };
+  let best = options[0], bestScore = -Infinity, bestGap = -1;
+  for (const s of options) {
+    placeSpawn(body, s, dx, dz);
+    let gap = Infinity;
+    for (const enemy of enemies) gap = Math.min(gap, distance(enemy.pos));
+    // Under ten metres, always maximize separation. Beyond that threshold
+    // trade some distance for cover, teammate clearance and a fresh route.
+    if (gap < 10) {
+      if (gap > bestGap) { best = s; bestGap = gap; }
+      continue;
+    }
+    let score = Math.min(gap, 60);
+    if (team.some(o => distance(o.pos) < 2)) score -= 22;
+    if (death && distance(death) < 6) score -= 14;
+    if (score <= bestScore) continue;
+    if (enemies.some(visible)) score -= 18;
+    if (score > bestScore) { best = s; bestScore = score; bestGap = gap; }
+  }
+  return best;
+}
+function pickSpawn(e, options, dx, dz) {
+  const enemies = [], team = [];
+  for (const o of ents) if (o !== e && o.alive) (sameTeam(o, e) ? team : enemies).push(o);
+  if (versus() && !oneLife() && e.deaths && !e.alive)
+    return fairSpawn(options, enemies, team, e.pos, dx, dz);
+  let best = options[0], bestD = -1;
+  for (const s of options) {
+    let md = Infinity; for (const o of enemies) md = Math.min(md, Math.hypot(o.pos.x - s[0], o.pos.z - s[1]));
     if (md > bestD) { bestD = md; best = s; }
   }
   return best;
@@ -671,8 +707,9 @@ export function spawnView(pos, yaw) {
 }
 export function respawn(e) {
   resetMovement(e);
-  const s = pickSpawn(e);
-  placeSpawn(e, s, rand(-0.5, 0.5), rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
+  const options = Array.from({ length: 5 }, () => SPAWNS[(Math.random() * SPAWNS.length) | 0]);
+  const dx = rand(-0.5, 0.5), dz = rand(-0.5, 0.5);
+  placeSpawn(e, pickSpawn(e, options, dx, dz), dx, dz); e.vel.set(0, 0, 0);
   e.guns = gunsFor(e); e.weapon = e.isPlayer ? 0 : (Math.random() * e.guns.length) | 0; e.prevWeapon = e.guns.length > 1 ? 1 : 0;
   e.nade = e.isPlayer ? prog.nade : 'frag'; e.stunUntil = e.blindUntil = 0;
   e.hp = 100; e.alive = true; e.reloading = false; e.ammo = e.guns.map(w => w.mag); e.streak = 0; e.armor = 0;

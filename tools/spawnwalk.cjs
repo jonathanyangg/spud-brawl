@@ -76,5 +76,27 @@ module.exports = async function spawnWalk(host, guest, wait, map) {
   await guest.keyboard.up('w');
   assert.ok(distance > 1, 'Walked forward after respawn: ' + distance);
   await wait(host, () => qa.other().deaths === 1 && qa.other().alive);
+  // Probe the damage boundary at 60 Hz, then model a stationary target
+  // taking one 13 HP body hit every 100 ms. No protection extension.
+  const timing = await guest.evaluate(() => {
+    const {game:g,player:p} = qa;
+    const hit = () => __spud.damage(p,13,qa.other());
+    for (let i=0; i<120 && g.now<p.protectUntil; i++) {
+      hit();
+      if (p.hp !== 100) throw Error('Damage before expiry');
+      qa.frame();
+    }
+    hit();
+    const first = g.now-p.protectUntil, hp = p.hp;
+    for (let i=0; i<7; i++) {
+      for (let j=0; j<6; j++) qa.frame();
+      hit();
+    }
+    return {first,hp,dead:!p.alive,lethal:g.now-p.protectUntil};
+  });
+  assert.ok(timing.first >= 0 && timing.first < .017);
+  assert.equal(timing.hp,87);
+  assert.ok(timing.dead && Math.abs(timing.lethal-.7)<.018);
+  console.log(map,timing);
   console.log(map, 'killcam, peer score, protected respawn and forward travel', distance.toFixed(2));
 };
