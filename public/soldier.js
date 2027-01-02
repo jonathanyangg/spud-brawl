@@ -121,7 +121,11 @@ function skinMaterial(src, u) {
 #ifndef USE_ENVMAP
     if (uRot == 0.0) {
       float sky = 0.55 + 0.45 * dot(normal, viewMatrix[1].xyz);
-      reflectedLight.indirectSpecular += material.specularColor * vec3(0.19, 0.215, 0.245) * sky;
+      // Approximate grazing reflections on the helmet and folds. Keep
+      // face-on panels dark so they still separate from sunlit cover.
+      float grazing = 1.0 - saturate(dot(normal, geometryViewDir));
+      float sheen = sky * (0.78 + 9.0 * grazing * grazing * grazing);
+      reflectedLight.indirectSpecular += material.specularColor * vec3(0.19, 0.215, 0.245) * sheen;
     }
 #endif`);
   };

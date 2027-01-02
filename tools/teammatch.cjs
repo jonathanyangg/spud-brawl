@@ -21,7 +21,8 @@ async function main() {
   let releaseRig;
   const rigReady = new Promise(resolve => { releaseRig = resolve; });
   const double = mixed && process.argv.includes('--double');
-  const port = 28798;
+  const touchSight = process.argv.includes('--visibility') && process.argv.includes('--touch');
+  const port = touchSight ? 28797 : 28798;
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
   let browser;
   try {
@@ -34,7 +35,9 @@ async function main() {
       return;
     }
     async function connect(peer) {
-      const page = await browser.newPage((combat && peer === 'driver02') || (double && peer === 'driver01')
+      const page = await browser.newPage(touchSight && peer === 'driver02'
+        ? { isMobile:true, hasTouch:true, viewport:{width:844,height:390} }
+        : (combat && peer === 'driver02') || (double && peer === 'driver01')
         ? { isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 } }
         : { viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
