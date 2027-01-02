@@ -19,6 +19,7 @@ module.exports = async ({connect,wait,both})=>{
   const guest=await connect(1);
   await wait(guest,()=>__spud.Z.wave===12);
   await guest.evaluate(()=>__spud.renderLobbyUI());
+  assert.equal(await guest.textContent('.col .waveTarget b'),'Reach wave 2');
   await guest.tap('#lobbyReady');
   await host.evaluate(()=>qa.sync.netSend(true));
   await wait(guest,()=>__spud.state==='playing' && __spud.Z.wave===12);
@@ -36,6 +37,8 @@ module.exports = async ({connect,wait,both})=>{
   console.log('Guest XP',await guest.evaluate(()=>__spud.prog.xp));
   assert.equal(await guest.evaluate(()=>__spud.prog.xp),260);
   assert.equal(await guest.textContent('#resultLabel'),'Joined on wave '+(rest?13:12));
+  assert.equal(await guest.textContent('#waveRecord span'),'Partial run');
+  assert.equal(await guest.evaluate(()=>localStorage.getItem('spudbrawl-wave-guest')),null);
   assert.equal(await guest.textContent('#waveBonus'),'1 wave +60 XP');
   assert.equal(await guest.textContent('.runRank span'),'Play every wave to rank');
   assert.equal(await guest.locator('.runRank').evaluate(e=>e.parentElement.colSpan),5);
@@ -56,6 +59,12 @@ module.exports = async ({connect,wait,both})=>{
     [520,2,2,[['zombies',1,0,2]]]);
   assert.equal(await guest.textContent('.runRank span'),'New best, #1');
   if (process.env.CAPTURE_DIR) await guest.screenshot({path:process.env.CAPTURE_DIR+'/rematch.png',timeout:60000});
+  assert.equal(await guest.textContent('#waveRecord span'),'New best · Wave 1');
+  assert.equal(await guest.textContent('#waveRecord b'),'Reach wave 2');
+  await guest.click('#lobbyBtn');
+  await guest.evaluate(()=>{__spud.renderLobbyUI();__spud.step(1);});
+  assert.equal(await guest.textContent('.col .waveTarget span'),'Device best · Wave 1');
+  if (process.env.CAPTURE_DIR) await guest.screenshot({path:process.env.CAPTURE_DIR+'/lobby.png',timeout:60000});
   console.log('Partial run excluded, fresh rematch ranked once');
   // Aim shares the leaderboard row and result card with Zombies.
   await guest.evaluate(()=>{
@@ -67,9 +76,49 @@ module.exports = async ({connect,wait,both})=>{
   });
   await wait(guest,()=>__spud.state==='over');
   await wait(guest,()=>getComputedStyle(document.querySelector('#loading')).visibility==='hidden');
+  assert.equal(await guest.locator('#waveRecord').isHidden(),true);
   assert.equal(await guest.locator('#wavePay').isHidden(),true);
   assert.equal(await guest.locator('.runRank').evaluate(e=>e.parentElement.colSpan),2);
   assert.equal(await guest.textContent('#resultLabel'),'Match over');
   if (process.env.CAPTURE_DIR) await guest.screenshot({path:process.env.CAPTURE_DIR+'/aim.png',timeout:60000});
   console.log('Aim trainer resets wave rewards and uses both columns');
+  await guest.goto(new URL(guest.url()).origin,{timeout:120000});
+  await guest.evaluate(async()=>{
+    (await import('/game.js')).toMenu();
+    const {openFront}=await import('/front.js');
+    Object.assign(__spud.settings,{mode:'bots',game:'zombies'});
+    openFront('play');
+    await document.fonts.ready;
+    __spud.step(1);
+  });
+  assert.equal(await guest.textContent('.col .waveTarget span'),'Device best · Wave 1');
+  if (process.env.CAPTURE_DIR) await guest.screenshot({path:process.env.CAPTURE_DIR+'/return.png',timeout:60000});
+  console.log('Guest record restored after reload');
+  // Advance a solo run through real wave transitions, clearing enemies
+  // without granting kill XP. The guest record must improve, then hold.
+  for (const waves of [4,2]) {
+    await guest.evaluate(async count=>{
+      const g=await import('/game.js'), z=await import('/modes/zombies.js');
+      g.toMenu();
+      Object.assign(__spud.settings,{mode:'bots',game:'zombies'});
+      __spud.startGame();
+      let clock=Math.max(window.soloClock || 0,performance.now()+500);
+      const advance=n=>{for (let i=0;i<n;i++) g.tick(clock+=50,false);};
+      for(let i=1;i<=count;i++){
+        z.Z.breakUntil=g.now+.01;
+        advance(2);
+        if(z.Z.wave!==i) throw Error('Expected wave '+i);
+        if(i===count) break;
+        for(const enemy of [...z.Z.list]) z.zombieDied(enemy,null);
+        z.Z.toSpawn=0;
+      }
+      __spud.kill(g.player,g.player);
+      advance(46); window.soloClock=clock;
+    },waves);
+    await wait(guest,()=>__spud.state==='over' && getComputedStyle(document.querySelector('#loading')).visibility==='hidden');
+    assert.equal(await guest.textContent('#waveRecord span'),waves===4?'New best · Wave 4':'Device best · Wave 4');
+    assert.equal(await guest.textContent('#waveRecord b'),'Reach wave 5');
+    if (process.env.CAPTURE_DIR) await guest.screenshot({path:process.env.CAPTURE_DIR+'/solo'+waves+'.png',timeout:60000});
+  }
+  console.log('Solo improvement and shorter follow-up passed');
 };

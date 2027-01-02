@@ -9,6 +9,7 @@ import { canTrack, readTrack, saveTrack } from './tracking.js';
 import { islandGoalHint, ladderGoalHint, goalRestriction, trackedTarget, ladderHint, pendingCamo, playGoal, weaponGoal, weaponReport } from './mastery.js';
 import { SLOTS, applyParts, attachFor, withPart } from './attachments.js';
 import { lookSwatch } from './skins.js';
+import { waveBest, waveGoal } from './modes/wave-record.js';
 import { trackOwner, shop, showGuestSave } from './account.js';
 import { setVolume } from './audio.js';
 import { setMusicOn } from './music.js';
@@ -142,6 +143,12 @@ function handleReward(id) {
   }
 }
 
+function waveTarget(mode) {
+  if (mode !== 'zombies') return '';
+  const [label, target] = waveGoal(waveBest(trackOwner()));
+  return `<div class="matchScore waveTarget"><span>${label}</span><b>${target}</b></div>`;
+}
+
 function nextCamo(mode, held) {
   const pin = readTrack(trackOwner(), prog);
   const tracked = trackedTarget(prog, mode, held, pin);
@@ -206,7 +213,7 @@ V.play = {
     const name = row('name', 'Callsign', val(esc(settings.name)), 'The name other players see.');
     const body = S.online
       ? row('find', 'Find a game', '', 'Join a public room, or a friend with their code.', 'big') + row('new', 'Create a room', '', 'Pick the game and map, then invite friends.') + rewardRow() + opp + name
-      : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + rewardRow() + nextCamo(S.g) + rows(S) + opp + name;
+      : row('go', 'Play', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span>${line[0] || 'Solo'}</span><span>${line[1] || ''}</span></span>`, 'id="playBtn"') + rewardRow() + waveTarget(S.g) + nextCamo(S.g) + rows(S) + opp + name;
     return head(S.online ? 'Online' : 'Multiplayer') + `<div class="col"><div class="guestSave" hidden></div>${body}</div>${sub === 'find' ? this.find() : flys()}${S.online ? '' : card(S)}` + foot([...(sub ? [BACK] : []), ['Enter', 'Select', 'Enter'], [ARROWS, 'Change'], ...(S.online ? [] : [['P', 'Play now', 'p']])], playTip(S));
   },
   find: () => `<div class="col fly find"><div id="roomError" role="alert" hidden></div><div id="roomList" aria-live="polite"></div><div class="inp"><label for="joinIn">Room code or invite link</label><input type="text" id="joinIn" maxlength="2048" autocapitalize="none" enterkeyhint="go" autocomplete="off" spellcheck="false" placeholder="spud-"><button type="button" class="btn" data-f="join" id="joinBtn">Join</button></div><p>Private rooms aren't listed: use their code or an invite link. In public rooms each player's game reports its own hits, so a modded one can cheat.</p></div>`,
@@ -242,7 +249,7 @@ export function drawRooms() {
 V.create = {
   html() {
     const S = setup();
-    return head('Create a room', tabs(), 'play') + `<div class="col">${row('make', 'Create room', val(S.c.pub === false ? 'Code only' : 'Public'), S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', '', 'id="makeBtn"')}<div class="roomOptions">${nextCamo(S.g)}${rows(S)}
+    return head('Create a room', tabs(), 'play') + `<div class="col">${row('make', 'Create room', val(S.c.pub === false ? 'Code only' : 'Public'), S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', '', 'id="makeBtn"')}<div class="roomOptions">${waveTarget(S.g)}${nextCamo(S.g)}${rows(S)}
       <div class="row inp"><label class="l" for="roomIn"><span class="n">Room code</span><input type="text" id="roomIn" autocapitalize="none" enterkeyhint="go" autocomplete="off" spellcheck="false" value="${esc(code)}"></label></div>${row('inv', 'Copy invite link', val(copied ? 'Copied' : ''), 'Opening it brings your friend straight to this room.')}</div></div>${flys()}${card(S)}` + foot([BACK, ['Enter', 'Select', 'Enter'], [ARROWS, 'Change']], 'You lead the room you create');
   },
   first: 'make', focus: peek,
@@ -294,7 +301,7 @@ V.lobby = {
   html() {
     const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, e = pick && net.remotes.get(pick);
     return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', lobbyAction(), `<span class="personalReady"${net.ready ? '' : ' hidden'}>Ready</span>`, S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}
-      ${st.canSolo ? row('solo', st.practice ? 'Practice alone' : 'Play solo', '', '', 'soloChoice', '', 'id="lobbySolo"') : ''}${st.addBots ? row('addBots', 'Add 3 bots', '', '', 'soloChoice', '', 'id="lobbyAddBots"') : ''}${rewardRow()}${nextCamo(S.g)}${rows(S, can)}
+      ${st.canSolo ? row('solo', st.practice ? 'Practice alone' : 'Play solo', '', '', 'soloChoice', '', 'id="lobbySolo"') : ''}${st.addBots ? row('addBots', 'Add 3 bots', '', '', 'soloChoice', '', 'id="lobbyAddBots"') : ''}${rewardRow()}${waveTarget(S.g)}${nextCamo(S.g)}${rows(S, can)}
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
       <div class="lh" id="lobbyMsg" role="status"></div><div class="seats${line.length >= 3 ? ' roster' : ''}" role="group" aria-label="Room players">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(teamsOn() ? TEAM_COLORS[p.t] : q.color)}"><b><span title="${esc(q.name)}">${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${seatStatus(q)}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`

@@ -8,6 +8,8 @@ import * as P from '../progress.js';
 import { $, clamp, rand, V3 } from '../util.js';
 import { LIMIT, SPAWNS } from '../world.js';
 import { dropModel, hasModel } from '../soldier.js';
+import { trackOwner } from '../account.js';
+import { finishRecord, waveGoal } from './wave-record.js';
 import { waveRun } from './wave-rewards.js';
 import { boardRow } from './runs.js';
 import {
@@ -86,9 +88,10 @@ function inheritedKills() {
   }
   return recent.length ? recent : undefined;
 }
-let participation = waveRun();
+let participation = waveRun(), recordOwner;
 export function resetZombies() {
   participation = waveRun();
+  recordOwner = trackOwner();
   witnessed.clear();
   credited.clear();
   Z.missing.clear();
@@ -229,6 +232,14 @@ function endZombies() {
   setState('over');
   $('overTitle').textContent = `Overrun on wave ${Z.wave}`;
   const { first, played, bonus, ranked } = participation.result(Z.wave);
+  const record = finishRecord(recordOwner, trackOwner(), Z.wave, ranked);
+  if (record && played) {
+    const row = $('waveRecord');
+    const [label, target] = waveGoal(record.best, record.improved);
+    row.firstElementChild.textContent = ranked ? label : 'Partial run';
+    row.lastElementChild.textContent = ranked ? target : 'Play every wave';
+    row.hidden = false;
+  }
   if (played) gainXP(P.XP.match + bonus, { match: true });
   $('resultLabel').textContent = !played ? 'No waves played' : first > 1 ? 'Joined on wave ' + first : 'Match over';
   $('wavePay').hidden = !played;
