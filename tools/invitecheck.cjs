@@ -72,6 +72,27 @@ module.exports = async function checkInvite(browser, port, wait) {
   await phone.goto(link, { timeout: 120000 });
   await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
   await both(draw);
+  if (process.argv.includes('--touchfight')) {
+    await phone.tap('#lobbyLeave');
+    await wait(host, () => __spud.net.remotes.size === 0);
+    await phone.tap('[data-f=find]');
+    await phone.fill('#joinIn', code);
+    await phone.press('#joinIn', 'Enter');
+    await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
+    await both(draw);
+    await host.click('#lobbyReady');
+    await phone.tap('#lobbyReady');
+    await both(pg => wait(pg, () => {
+      if (__spud.state === 'lobby') __spud.renderLobbyUI();
+      return __spud.state === 'playing';
+    }));
+    await both(draw);
+    await shot('spawn');
+    assert.ok(await phone.isVisible('#touch'), 'Room code entry must preserve phone controls');
+    await require('./touchfight.cjs')({phone,host,wait,shot});
+    assert.deepEqual(errors, []);
+    return;
+  }
   if (lineup) {
     await lineup(phone,draw,2,320,568);
     await phone.setViewportSize({width:844,height:390});

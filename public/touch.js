@@ -43,7 +43,12 @@ export function initTouch(a) {
     document.documentElement.classList.remove('touch');
     api.off();
   };
-  addEventListener('keydown', e => { if (!e.isComposing) off(); }, true);
+  // A phone keyboard can send real Enter and Backspace events while joining a room.
+  addEventListener('keydown', e => {
+    if (e.isComposing || e.key === 'Unidentified' || e.target?.isContentEditable ||
+        e.target?.matches?.('input, textarea, select')) return;
+    off();
+  }, true);
   addEventListener('pointerdown', e => { if (e.pointerType === 'mouse') off(); }, true);
 }
 
@@ -93,7 +98,7 @@ function build() {
   const up = e => {
     const f = fingers.get(e.pointerId); if (!f) return;
     fingers.delete(e.pointerId);
-    releaseFinger(f);
+    releaseFinger(f, e.type !== 'pointerup');
   };
   root.addEventListener('pointerup', up); root.addEventListener('pointercancel', up);
   root.addEventListener('lostpointercapture', up);
@@ -118,14 +123,14 @@ function resetStick() {
   if (!knob) return;
   knob.style.transform = ''; base.classList.remove('live'); base.style.left = base.style.top = '';
 }
-function releaseFinger(f) {
-  if (f.kind === 'btn') { f.el.classList.remove('on'); api.release(f.a); }
+function releaseFinger(f, cancelled = false) {
+  if (f.kind === 'btn') { f.el.classList.remove('on'); api.release(f.a, cancelled); }
   else if (f.kind === 'top' && f.el.dataset.k === 'scores') api.scores(false);
   else if (f.kind === 'stick') resetStick();
 }
 // Browser interruptions can lose the final pointerup for every held finger.
 export function resetTouch() {
-  for (const f of fingers.values()) releaseFinger(f);
+  for (const f of fingers.values()) releaseFinger(f, true);
   fingers.clear();
 }
 // every frame: show the controls only while you're in play, and only the buttons that apply right now

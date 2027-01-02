@@ -240,7 +240,12 @@ export function initInput() {
   initTouch({
     press: a => { initAudio(); if (state === 'playing') pressCode(binds[a]); },
     off: () => { if (plWorks === false) plWorks = null; }, // a keyboard or mouse turned up: let pointer lock try again
-    release: a => { keys[binds[a]] = false; },
+    release: (a, cancelled) => {
+      keys[binds[a]] = false;
+      // Preserve quick taps but discard an interrupted gesture before its first tick.
+      if (cancelled && a === 'shoot') fireLatch = false;
+      if (cancelled && a === 'crouch') crouchTap = false;
+    },
     look: touchLook,
     pause: () => { if (state === 'playing') setState('paused'); },
     inv: () => { if (invOpen) closeInv(false); else openInv(); },
