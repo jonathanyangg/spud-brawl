@@ -66,6 +66,7 @@ module.exports = async ({connect,wait,both})=>{
     qa.advance(2);
   });
   await wait(guest,()=>__spud.state==='over');
+  await wait(guest,()=>getComputedStyle(document.querySelector('#loading')).visibility==='hidden');
   assert.equal(await guest.locator('#wavePay').isHidden(),true);
   assert.equal(await guest.locator('.runRank').evaluate(e=>e.parentElement.colSpan),2);
   assert.equal(await guest.textContent('#resultLabel'),'Match over');
