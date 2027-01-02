@@ -17,6 +17,8 @@ module.exports = async ({host,phone,draw,wait,shot,both}) => {
   const round=await host.evaluate(()=>{window.copied=null;return __spud.net.m;});
   await host.tap('[aria-label="Pause"]');
   await wait(host,()=>__spud.state==='paused');
+  await draw(host); // Refresh touch visibility before capturing the paused frame.
+  assert.ok(await host.isHidden('#touch'));
   if (process.env.CAPTURE_DIR) await host.screenshot({path:process.env.CAPTURE_DIR+'/pause.png',timeout:60000});
   await host.tap('#pInviteBtn');
   await wait(host,()=>!!window.copied);
