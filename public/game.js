@@ -634,15 +634,38 @@ function pickSpawn(e) {
   }
   return best;
 }
+// Random offsets near crates can put part of the standing body inside cover.
+export function placeSpawn(e, [x,z], dx, dz) {
+  e.pos.set(x + dx, 0, z + dz);
+  if (!canStand(e)) e.pos.set(x, 0, z);
+}
+// Keep the original inward heading unless a nearby wall fills the crosshair.
+// Prefer the smallest turn into open space. Never use enemy positions to aim.
+export function spawnView(pos, yaw) {
+  const eye = new V3(pos.x, pos.y + EYE, pos.z), dir = new V3();
+  let best = yaw, clearance = rayWorld(eye, fwdVec(yaw, 0, dir), 5);
+  if (clearance >= 4) return yaw;
+  for (let i = 1; i <= 8; i++) {
+    for (const sign of [1, -1]) {
+      const angle = yaw + sign * i * Math.PI / 8;
+      const distance = rayWorld(eye, fwdVec(angle, 0, dir), 5);
+      if (distance > clearance) { best = angle; clearance = distance; }
+    }
+    if (clearance >= 4) break;
+  }
+  return best;
+}
 export function respawn(e) {
   resetMovement(e);
   const s = pickSpawn(e);
-  e.pos.set(s[0] + rand(-0.5, 0.5), 0, s[1] + rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
+  placeSpawn(e, s, rand(-0.5, 0.5), rand(-0.5, 0.5)); e.vel.set(0, 0, 0);
   e.guns = gunsFor(e); e.weapon = e.isPlayer ? 0 : (Math.random() * e.guns.length) | 0; e.prevWeapon = e.guns.length > 1 ? 1 : 0;
   e.nade = e.isPlayer ? prog.nade : 'frag'; e.stunUntil = e.blindUntil = 0;
   e.hp = 100; e.alive = true; e.reloading = false; e.ammo = e.guns.map(w => w.mag); e.streak = 0; e.armor = 0;
   e.crouch = e.slideK = e.slide = 0; e.sprint = e.crouchOn = false;
-  e.yaw = Math.atan2(e.pos.x, e.pos.z) + rand(-0.4, 0.4); e.pitch = 0; e.protectUntil = now + 1.5; e.lastHurt = -99;
+  const heading = Math.atan2(e.pos.x, e.pos.z) + rand(-0.4, 0.4);
+  e.yaw = e.isPlayer ? spawnView(e.pos, heading) : heading;
+  e.pitch = 0; e.protectUntil = now + 1.5; e.lastHurt = -99;
   if (e.vehicle) exitVehicle(e);
   e.res = { light: 0, shells: 0, heavy: 0, rockets: 0 }; e.heals = { bandage: 0, medkit: 0 }; e.frags = 0; e.useT = null; e.drop = null; e.landedAt = -99; e.hurtBy = null;
   e.knock = null; e.rev = null;
