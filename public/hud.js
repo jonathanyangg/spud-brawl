@@ -239,6 +239,7 @@ export function updateHUD(dt, viewportHeight) {
 // ---------- XP and unlocks ----------
 export const run = { xp: 0, unlocks: [], startLv: 1 }; // this match, for the Match over screen
 const matchKills = WEAPONS.map(() => 0), matchHeads = WEAPONS.map(() => 0);
+export function matchWeaponKills(wi) { return matchKills[wi] || 0; }
 let openingPin, runOwner;
 export function resetRun() {
   matchKills.fill(0); matchHeads.fill(0); clearPings();
@@ -374,6 +375,18 @@ function showMastery() {
       refresh(on, saveTrack(owner, on ? { wi: target.wi, camo: target.camo } : null));
     };
     card.append(button);
+  }
+  // Keep the tracked card and its single action. Show the other guns below
+  // it without changing the player's pin or writing to their save.
+  const others = report.contributions;
+  if (others.length) {
+    const list = document.createElement('ul');
+    list.className = 'weaponContributions';
+    list.setAttribute('aria-label', 'Weapon kills this match');
+    list.innerHTML = others.map(({name, tally, next, camo}) =>
+      `<li><i aria-hidden="true" class="chip" style="background-image:url(${lookSwatch(camo)})"></i>
+        <div><b>${name}</b> ${tally}</div><span>${next}</span></li>`).join('');
+    card.append(list);
   }
   $('overXp').append(card);
 }

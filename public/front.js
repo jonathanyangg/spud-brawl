@@ -14,7 +14,7 @@ import { setMusicOn } from './music.js';
 import { gunView } from './gun3d.js';
 import { ic, sil } from './icons.js';
 import { ST, drawStage, onScreen, setMen, shot, turn } from './stage.js';
-import { loadoutChanged } from './hud.js';
+import { loadoutChanged, matchWeaponKills } from './hud.js';
 import { cleanRoom, net, netSend } from './netsync.js';
 import { $, clamp } from './util.js';
 import { currentMap, mapFor, MAPS } from './world.js';
@@ -166,6 +166,13 @@ function nextCamo(mode, held) {
     const hint = islandGoalHint(tracked.wi, held, player.guns);
     if (held == null || held === tracked.wi) label += ' · ' + hint;
     else caption = hint;
+  } else if (held != null) {
+    const n = matchWeaponKills(held);
+    const other = tracked && tracked.wi !== held;
+    if (other || n) {
+      caption = WEAPONS[held].name + ' · ' + n + (n === 1 ? ' kill' : ' kills') + ' this match';
+      if (other && player.guns.some(g => g.id === tracked.wi)) caption += ' · Switch to ' + WEAPONS[tracked.wi].name;
+    }
   }
   const pending = goals.filter(([, count, total]) => count < total);
   const counts = pending.map(([label, count, total]) =>

@@ -14,6 +14,8 @@ async function main() {
   const clearance = process.argv.includes('--clearance');
   const combat = clearance || process.argv.includes('--combat');
   const mode = clearance && process.argv.includes('--ffa') ? 'ffa' : combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
+  const mixed = process.argv.includes('--mixed');
+  const double = mixed && process.argv.includes('--double');
   const port = 28798;
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
   let browser;
@@ -27,7 +29,7 @@ async function main() {
       return;
     }
     async function connect(peer) {
-      const page = await browser.newPage(combat && peer === 'driver02'
+      const page = await browser.newPage((combat && peer === 'driver02') || (double && peer === 'driver01')
         ? { isMobile: true, hasTouch: true, viewport: { width: 320, height: 568 } }
         : { viewport: { width: 640, height: 360 } });
       page.on('pageerror', e => errors.push(e.name));
@@ -106,6 +108,10 @@ async function main() {
         const body = await response.text() + '\nexport { renderer, detonate, updateParts, packParts };';
         await route.fulfill({ response, body });
       });
+      if (mixed && peer === 'driver01') await page.addInitScript(start => {
+        localStorage.setItem('spudbrawl-progress',JSON.stringify({wk:[9,start]}));
+        localStorage.setItem('spudbrawl-track-guest',JSON.stringify({wi:0,camo:'woodland'}));
+      }, double ? 8 : 0);
       await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
       await page.evaluate(async ({ id, mode, combat, map }) => {
         const { net, settings, player } = __spud;
@@ -182,6 +188,11 @@ async function main() {
       await both(p => p.evaluate(() => qa.send()));
       return during;
     };
+    if (mixed) {
+      await require('./mixedcamo.cjs')({host,guest,both,wait,reconnect,double});
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if (process.argv.includes('--inventory')) {
       await require('./inventorycheck.cjs')(host, guest, reconnect);
       assert.deepEqual(errors, []);

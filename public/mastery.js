@@ -142,11 +142,16 @@ export function masteryReport(p, kills, earned, heads, mode) {
   return weaponReport(p, focus, kills[focus.wi], heads?.[focus.wi]);
 }
 
+function weaponMatchLabel(wi, n, heads) {
+  const weapon = WEAPONS[wi].name;
+  const extra = heads ? ` · ${heads} headshot${heads === 1 ? '' : 's'}` : '';
+  return n ? `${weapon} · ${n} ${n === 1 ? 'kill' : 'kills'} this match${extra}` : weapon;
+}
+
 export function weaponReport(p, focus, n = 0, heads = 0) {
   const { wi, camo, goals } = focus;
   const weapon = WEAPONS[wi].name;
-  const extra = heads ? ` · ${heads} headshot${heads === 1 ? '' : 's'}` : '';
-  const match = n ? `${weapon} · ${n} ${n === 1 ? 'kill' : 'kills'} this match${extra}` : weapon;
+  const match = weaponMatchLabel(wi, n, heads);
   if (!goals.length) {
     const next = followUp(p, false);
     const complete = WEAPONS.every(w => camoUnlocked(p, w.id, 'gold'));
@@ -189,7 +194,10 @@ export function matchProgress(p, mode, kills, heads, earned = [], held, pin) {
     return { count, total, previous: Math.max(0, Math.min(count, before)),
       text: left ? `${left} ${unit}${left === 1 ? '' : 's'} left` : `${label} complete` };
   });
-  return { ...report, summary, rows };
+  // Nebula and mastery can replace the tally with a recommendation for
+  // another weapon. Only omit a gun when its tally is already visible.
+  const featured = summary === weaponMatchLabel(wi, kills[wi], heads[wi]) ? wi : undefined;
+  return { ...report, summary, rows, contributions: otherWeaponProgress(p, kills, heads, featured) };
 }
 
 // The save tracks one news key per weapon. The combat banner announces
@@ -205,4 +213,25 @@ export function rewardLabels(earned) {
     }
   }
   return labels;
+}
+
+// The main card stays on the tracked goal or leading weapon. Include the
+// remaining credited guns, even if their current finish was just unlocked.
+function otherWeaponProgress(p, kills, heads, featured) {
+  return WEAPONS.filter(({id}) => id !== featured && kills[id] > 0)
+    .sort((a,b) => kills[b.id] - kills[a.id])
+    .map(({id: wi, name}) => {
+      const { camo, goals } = weaponGoal(p, wi);
+      const n = kills[wi], h = heads[wi];
+      const tally = n + (n === 1 ? ' kill' : ' kills') +
+        (h ? ' · ' + h + (h === 1 ? ' headshot' : ' headshots') : '');
+      const remaining = goals.filter(([, count, total]) => count < total)
+        .map(([label,count,total]) => {
+          const left = total - count;
+          const unit = label === 'Gold weapons' ? 'Gold weapon' : label.toLowerCase().slice(0,-1);
+          return left + ' ' + unit + (left === 1 ? '' : 's');
+        });
+      return { wi, name, tally, camo, next: remaining.length ?
+        LOOKS[camo].name + ' · ' + remaining.join(' + ') + ' left' : 'Mastered' };
+    });
 }

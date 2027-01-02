@@ -251,8 +251,9 @@ table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{f
 .featured .equipCamo img{flex:1 1 0;min-width:0;height:64px;object-fit:contain;filter:drop-shadow(1px 3px 2px #0008)}
 .featured .equipCamo img:not([src]){visibility:hidden}
 .featured .equipCamo b{flex:none}
-.featured .equipCamo.equipped{opacity:1;background:#192f36;box-shadow:inset 3px 0 #87ceb1}
-.featured .equipCamo.equipped b{color:#a7e7c5}
+.camoReward .equipCamo.equipped{opacity:1;background:#192f36;box-shadow:inset 3px 0 #87ceb1}
+.camoReward .equipCamo.equipped b{color:#a7e7c5}
+html.touch .camoReward:not(.featured) .equipCamo{min-height:44px}
 @media(max-width:480px){.featured .equipCamo{gap:5px;padding-right:7px}.featured .equipCamo img{height:48px}.featured .equipCamo i{flex:none;width:18px;height:26px}}
 .equipCamo i{width:26px;height:26px;background-size:cover}
 .equipCamo b{color:var(--ah);font-weight:600;letter-spacing:.05em;text-transform:uppercase;font-size:max(11px,1.15rem)}
@@ -925,4 +926,15 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
 }
 @media(orientation:portrait) and (max-height:480px){
   #front[data-s=create]{--room-top:66px;--room-art:76px}
+}
+
+/* Keep secondary camo progress in the scrolling report, clear of Play again. */
+#mastery .weaponContributions{grid-column:1/-1;list-style:none;padding:0;margin:0;font-variant-numeric:tabular-nums}
+#mastery .weaponContributions li{display:grid;grid-template-columns:auto 1fr auto;gap:2px 9px;align-items:center;border-top:1px solid #ffffff29;padding:6px 0}
+#mastery .weaponContributions .chip{width:28px;height:28px}
+#mastery .weaponContributions b{display:inline;margin-right:6px}
+#mastery .weaponContributions span{color:var(--ah)}
+@media(max-width:640px){
+  #mastery .weaponContributions li{grid-template-columns:auto 1fr}
+  #mastery .weaponContributions .chip{grid-row:span 2}
 }
