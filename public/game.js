@@ -639,19 +639,33 @@ export function placeSpawn(e, [x,z], dx, dz) {
   e.pos.set(x + dx, 0, z + dz);
   if (!canStand(e)) e.pos.set(x, 0, z);
 }
-// Keep the original inward heading unless a nearby wall fills the crosshair.
+// Keep the inward heading when both the view and the first stride are clear.
 // Prefer the smallest turn into open space. Never use enemy positions to aim.
 export function spawnView(pos, yaw) {
   const eye = new V3(pos.x, pos.y + EYE, pos.z), dir = new V3();
-  let best = yaw, clearance = rayWorld(eye, fwdVec(yaw, 0, dir), 5);
-  if (clearance >= 4) return yaw;
-  for (let i = 1; i <= 8; i++) {
+  // An eye ray can pass over a crate or skim a corner the body cannot clear.
+  // Check only the first few steps, and only at spawn time.
+  const probe = { pos: new V3() };
+  const score = angle => {
+    fwdVec(angle, 0, dir);
+    const sight = rayWorld(eye, dir, 5);
+    // Rank blocked views below open ones. Break ties by walkable distance.
+    if (sight < 4) return sight;
+    for (let i = 1; i <= 9; i++) {
+      probe.pos.copy(pos).addScaledVector(dir, i * 0.2);
+      if (Math.max(Math.abs(probe.pos.x), Math.abs(probe.pos.z)) > LIMIT - R || !canStand(probe))
+        return 4 + i / 10;
+    }
+    return 5;
+  };
+  let best = yaw, clearance = score(yaw);
+  for (let i = 1; i <= 8 && clearance < 5; i++) {
     for (const sign of [1, -1]) {
       const angle = yaw + sign * i * Math.PI / 8;
-      const distance = rayWorld(eye, fwdVec(angle, 0, dir), 5);
-      if (distance > clearance) { best = angle; clearance = distance; }
+      const candidate = score(angle);
+      if (candidate > clearance) { best = angle; clearance = candidate; }
+      if (clearance === 5) break;
     }
-    if (clearance >= 4) break;
   }
   return best;
 }

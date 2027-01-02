@@ -20,16 +20,27 @@ async function main() {
     page.on('pageerror', e => errors.push(e.message));
     await page.addInitScript(() => {
       window.requestAnimationFrame = () => 0;
-      localStorage.spudbrawl = JSON.stringify({ mode: 'bots', map: 'depot', quality: 'low', game: 'ffa' });
+      localStorage.spudbrawl = JSON.stringify({ mode: 'bots', bots: 3, map: 'depot', quality: 'low', game: 'ffa' });
     });
     await page.goto(`http://localhost:${port}/`, { timeout: 120000 });
     await page.evaluate(async () => {
       __spud.startGame();
     });
     const scan = map => page.evaluate(async map => {
-      const g = await import('/game.js'), {EYE} = await import('/config.js');
+      const g = await import('/game.js'), {EYE,MOVE} = await import('/config.js');
       g.setMap(map);
-      let adjusted = 0, samples = 0, blocked = 0, remaining = 0, worst = null;
+      const {updateBot} = await import('/bots.js');
+      const bots = __spud.ents.filter(e => e.ai);
+      if (!bots.length) throw Error('No bots to exercise');
+      for (const bot of bots) {
+        bot.alive = false;
+        bot.respawnAt = g.now;
+        updateBot(bot,1/60);
+        const inward = Math.atan2(bot.pos.x,bot.pos.z);
+        if (!bot.alive || !bot.mesh.visible || !g.canStand(bot) || Math.abs(bot.yaw-inward) > .401 ||
+            bot.ai.target || bot.ai.goal || bot.ai.visible) throw Error('Invalid bot respawn on '+map);
+      }
+      let stuck = 0, adjusted = 0, samples = 0, blocked = 0, remaining = 0, worst = null;
       for (const [x,z] of __spud.SPAWNS) {
         for (const dx of [-.5,0,.5]) for (const dz of [-.5,0,.5]) for (const turn of [-.4,0,.4]) {
           const pos = __spud.player.pos.clone().set(x+dx,0,z+dz);
@@ -44,19 +55,27 @@ async function main() {
           const next = g.spawnView(pos,yaw);
           const distance = a => g.rayWorld(eye,g.fwdVec(a,0),5);
           const before = distance(yaw), after = distance(next);
-          if (after < before || (before >= 4 && yaw !== next)) throw Error('Degraded spawn view');
+          if (after < Math.min(before,4)) throw Error('Degraded spawn view');
+          const walker = {pos:pos.clone(),vel:pos.clone(),onGround:true,crouch:0,slideK:0};
+          const dir = g.fwdVec(next,0);
+          for (let tick = 0; tick < 15; tick++) {
+            walker.vel.copy(dir).multiplyScalar(MOVE.walk);
+            g.moveEntity(walker,1/60);
+          }
+          if (walker.pos.sub(pos).dot(dir) < 1.5) stuck++;
           samples++;
           if (oldDistance < 4) blocked++;
           if (after < 4) remaining++;
           if (!dx && !dz && !turn && (!worst || before < worst.before)) worst = {x,z,yaw,next,before,after};
         }
       }
-      return {map,adjusted,samples,blocked,remaining,worst};
+      return {map,stuck,adjusted,samples,blocked,remaining,worst};
     },map);
     const result = await scan('depot');
     console.log(result);
     assert.ok(result.blocked > 0);
     assert.equal(result.remaining,0);
+    assert.equal(result.stuck,0);
     if (process.env.CAPTURE_DIR) for (const key of ['yaw','next']) {
       await page.evaluate(({x,z,angle}) => {
         const p = __spud.player;
@@ -67,9 +86,10 @@ async function main() {
     }
     const maps = await page.evaluate(async () => Object.keys((await import('/world.js')).MAPS));
     for (const map of maps.filter(m => m !== 'depot')) {
-      const {adjusted,samples,blocked,remaining} = await scan(map);
-      console.log({map,adjusted,samples,blocked,remaining});
+      const {stuck,adjusted,samples,blocked,remaining} = await scan(map);
+      console.log({map,stuck,adjusted,samples,blocked,remaining});
       assert.equal(remaining,0,map);
+      assert.equal(stuck,0,map);
     }
     assert.deepEqual(errors,[]);
   } finally {
