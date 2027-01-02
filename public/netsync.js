@@ -172,6 +172,7 @@ export function startOnline(code) {
     },
     onStatus: s => {
       if (net.status === 'ready' && s !== 'ready') { cancelFinish(); cancelInvDrag(); }
+      if (s !== 'ready') net.goAt = 0;
       net.status = s; updateNetStatus();
       const message = {
         busy: 'Match in progress. Try again when it ends.',
@@ -197,6 +198,7 @@ function removeRemote(r) {
   resetMovement(r);
   stopRemoteReload(r);
   if (game === 'tdm' && r.m === net.m) teams.humans.remember(r.peer);
+  net.goAt = 0;
   releaseDriver(r); dropModel(r.mesh); net.remotes.delete(r.peer);
   const i = ents.indexOf(r); if (i >= 0) ents.splice(i, 1);
   scoresChanged(); if (state !== 'menu') updateScoreTop();
@@ -222,6 +224,7 @@ export function applyRemote(id, s, seat) {
     r = newEntity(name, color, false);
     Object.assign(r, { remote: true, peer: id, target: new V3(), tyaw: 0, sk: cleanUniform(s.sk), cm: cleanCamo(s.cm), lv: cleanLevel(s.lv) });
     r.mesh = soldierMesh(name, color, true, { uniform: r.sk, camo: r.cm, lv: r.lv }); r.mesh.visible = false;
+    net.goAt = 0;
     net.remotes.set(id, r); ents.push(r);
     // The relay may still hold the successor's pre-election presence.
     // Wait for its first wave snapshot, never for arbitrary future events.
@@ -239,6 +242,8 @@ export function applyRemote(id, s, seat) {
   r.tyaw = num(s.yw); r.pitch = clamp(num(s.pt), -1.5, 1.5); r.weapon = clamp(s.w | 0, 0, WEAPONS.length - 1);
   r.iv = Array.isArray(s.iv) && s.iv.length <= 40 ? s.iv : null;
   r.hp = num(s.hp); r.kills = Math.max(0, s.k | 0); r.deaths = Math.max(0, s.d | 0); r.m = s.m | 0;
+  // A cancel and re-ready can both arrive between two UI updates.
+  if (r.ready !== (s.rd === 1)) net.goAt = 0;
   r.lobby = s.lb === 1; r.ready = s.rd === 1; r.over = s.ov === 1; r.dead = s.dd === 1; // lb: waiting in the lobby; a: in play right now; dd: actually down (paused players are neither)
   r.gh = s.gh === 1; // Root Ghost: never a red dot on my minimap
   r.crouch = clamp(num(s.cr), 0, 1); r.slideK = clamp(num(s.sl), 0, 1); r.su = s.su === 1; r.hush = r.su || s.su === 2;
@@ -480,6 +485,7 @@ export function setMatch(m) {
 function setHost(id, wave = null, match = net.m) {
   const wasHost = botHost();
   net.wave = wave; net.m = match;
+  if (net.host !== id) net.goAt = 0;
   net.host = typeof id === 'string' ? id : null;
   if (net.host === net.myPeer && state === 'lobby') net.unlockDue = true; // took the lead in the lobby: unlock when the match is over
   if (wasHost && !botHost()) handOffBots();

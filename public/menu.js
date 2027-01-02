@@ -1,6 +1,7 @@
 // Rooms and getting ready: the list of open rooms, the online lobby and its countdown, invite links, and the buttons on
 // the pause, death and match-over cards. What the menu screens look like is in front.js.
 // The match itself (startGame, beginMatch, endGame, toMenu) is in game.js.
+import { countdown, readyAction, readyMessage } from './readiness.js';
 import { initAudio } from './audio.js';
 import { EVENT, GAMES } from './config.js';
 import { drawRooms, initFront, lobbyChanged, openFront, wantRooms } from './front.js';
@@ -51,13 +52,13 @@ export function joinCode(code) {
 export function freshCode() { return 'spud-' + Math.random().toString(36).slice(2, 6); }
 
 // ---------- the lobby: everyone in the room, standing in a line-up, until everyone is ready ----------
-const START_DELAY = 3000; // ms from everyone ready to the match starting
 // the leader's game starts the match on its own: everyone (the leader too) goes straight in, no Play click needed
 function startFromLobby() {
   const hi = Math.max(net.m, ...[...net.remotes.values()].map(r => r.m));
   beginMatch(hi > net.m ? hi : net.m + 1, false);
 }
 export function enterLobby() {
+  status = null; net.goAt = 0;
   net.lobbyFrom = net.m; setState('lobby'); netSend(true);
   net.unlockDue = true; // the lobby unlocks the room once nobody from the match is still alive (renderLobbyUI)
 }
@@ -81,12 +82,8 @@ export function renderLobbyUI() {
 let status = null;
 // what the lobby is waiting for, in words
 export function lobbyStatus() {
-  const { n, still, waiting, go, left } = status || { n: 1, still: 0, waiting: 1, go: false, left: 0 };
-  return { still, go, left, text: net.status !== 'ready' ? 'Connecting\u2026'
-    : still ? `${still} player${still > 1 ? 's are' : ' is'} still alive in the last match. The next one can start when it ends.`
-    : go ? 'Everyone is ready.'
-    : !net.ready ? (n === 1 ? 'Press Ready to play with bots, or invite friends first.' : 'The match starts once everyone is ready.')
-    : `Waiting for ${waiting} more player${waiting > 1 ? 's' : ''} to get ready.` };
+  const current = status || countdown(net, stillInMatch(), true, performance.now());
+  return { ...current, text: readyMessage(current, net.ready, true) };
 }
 // ---------- ready for the next match: from the lobby, or right where you are once you're out of this one ----------
 // Out of the match: down for good in battle royale (spectating or not), or on the match-over card. Either way the
@@ -95,13 +92,10 @@ export function lobbyStatus() {
 export const outOfMatch = () => mode === 'online' && (state === 'over' || (oneLife() && !player.alive && !player.drop && (state === 'playing' || state === 'paused')));
 export const readyHere = () => state === 'lobby' || outOfMatch();
 function readyTick() {
-  const n = 1 + net.remotes.size, still = stillInMatch(), isHost = net.host === net.myPeer;
-  const waiting = [...net.remotes.values()].filter(r => !r.ready).length + (net.ready ? 0 : 1);
-  const go = net.status === 'ready' && !net.finals && !net.catchup && !still && !waiting && !(isHost && state === 'lobby' && net.unlockDue);
-  if (!go) net.goAt = 0; else if (!net.goAt) net.goAt = performance.now() + START_DELAY;
-  const left = Math.max(0, Math.ceil((net.goAt - performance.now()) / 1000));
-  if (go && isHost && performance.now() >= net.goAt) { net.goAt = 0; startFromLobby(); }
-  return { n, still, waiting, go, left };
+  const current = countdown(net, stillInMatch(), state === 'lobby', performance.now());
+  net.goAt = current.deadline;
+  if (current.start) { net.goAt = 0; startFromLobby(); }
+  return current;
 }
 export function toggleReadyOut() {
   if (!outOfMatch()) return;
@@ -110,13 +104,18 @@ export function toggleReadyOut() {
 let readyAt = 0;
 export function updateReadyOut() {
   readyAt = performance.now() + 250;
-  const { n, still, waiting, go, left } = readyTick();
-  if (!outOfMatch()) return; // the match just started
-  const msg = !net.ready ? (n === 1 ? 'Ready up to play again, or go back to the lobby.' : `Rematch starts when all ${n} players are ready.`)
-    : go ? `Everyone's ready. Starting in ${left}…`
-    : `Ready. Waiting for ${waiting} more player${waiting > 1 ? 's' : ''}${still ? ` (${still} still in the match)` : ''}.`;
+  const current = readyTick();
+  if (!outOfMatch()) return;
+  const msg = readyMessage(current, net.ready, false);
+  const action = readyAction(net.ready);
   for (const id of ['deathReady', 'specReadyMsg', 'overReady']) setText(id, msg);
-  for (const id of ['deathAgain', 'specReady', 'againBtn']) { const b = $(id); b.textContent = net.ready ? 'Not ready' : 'Ready up'; b.classList.toggle('ghost', net.ready); }
+  for (const id of ['deathAgain', 'specReady', 'againBtn']) {
+    const b = $(id);
+    if (b.textContent !== action) b.textContent = action;
+    b.classList.toggle('ghost', net.ready);
+  }
+  const hint = 'or press Enter to ' + action.toLowerCase();
+  if ($('deathKeys').textContent !== hint) $('deathKeys').textContent = hint;
 }
 export function readyOutFrame() { if (outOfMatch() && performance.now() > readyAt) updateReadyOut(); }
 

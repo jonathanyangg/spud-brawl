@@ -1279,7 +1279,7 @@ export function spectate(dt) {
   setText('specName', e.name);
   setText('specHp', e.knock ? 'Down' : e.remote && !e.alive ? 'Paused' : `${Math.ceil(clamp(e.hp || 0, 0, 100))} HP`);
   $('specHp').classList.toggle('down', !!e.knock);
-  const enter = mode !== 'online' ? 'Enter play again' : net.ready ? 'Enter not ready' : 'Enter ready up';
+  const enter = mode !== 'online' ? 'Enter play again' : net.ready ? 'Enter cancel ready' : 'Enter ready up';
   setText('specKeys', mates.length > 1 ? `${keyName(binds.jump)} next teammate \u00b7 ${enter}` : enter);
   $('specNext').hidden = mates.length < 2; $('specAgain').hidden = mode === 'online';
   $('specReady').hidden = $('specLobby').hidden = $('specReadyMsg').hidden = mode !== 'online';

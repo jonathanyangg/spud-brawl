@@ -2,6 +2,7 @@
 // your profile. Each screen in V returns its own markup and says what focusing, picking and changing an entry does;
 // everything selectable has a data-f id. The pause menu opens Guns, Operator and Settings over the match.
 // The rules behind them are elsewhere: rooms and getting ready in menu.js, unlocks in progress.js, the shop in account.js.
+import { readyAction } from './readiness.js';
 import { ACTIONS, DEFAULT_BINDS, EVENT, GAMES, PERKS, TEAM_COLORS, THROWABLES, WEAPONS, eventOn, keyName, validCode } from './config.js';
 import * as P from './progress.js';
 import { canTrack, readTrack, saveTrack } from './tracking.js';
@@ -278,15 +279,15 @@ let line = [], seats = null, lobKey = '', readyKey = '';
 const ready = e => (e === player ? net.ready : e.ready), group = t => (teamsOn() ? ['Blue', 'Red'][t] : squadsOn() ? `Squad ${t + 1}` : '');
 function lobbyCount() {
   const n = line.length;
-  return n > 2 ? `${line.filter(p => ready(p.e)).length} of ${n} ready` : `${n} player${n > 1 ? 's' : ''}`;
+  return `${line.filter(p => ready(p.e)).length} of ${n} ready`;
 }
 const seatStatus = q => ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready';
 V.lobby = {
   html() {
     const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, e = pick && net.remotes.get(pick);
-    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', net.ready ? 'Not ready' : 'Ready', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${rewardRow()}${nextCamo(S.g)}${rows(S, can)}
+    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', readyAction(net.ready), `<span class="personalReady"${net.ready ? '' : ' hidden'}>Ready</span>`, S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}${rewardRow()}${nextCamo(S.g)}${rows(S, can)}
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
-      <div class="lh" id="lobbyMsg"></div><div class="seats${line.length >= 3 ? ' roster' : ''}" role="group" aria-label="Room players">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(teamsOn() ? TEAM_COLORS[p.t] : q.color)}"><b><span title="${esc(q.name)}">${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${seatStatus(q)}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
+      <div class="lh" id="lobbyMsg" role="status"></div><div class="seats${line.length >= 3 ? ' roster' : ''}" role="group" aria-label="Room players">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(teamsOn() ? TEAM_COLORS[p.t] : q.color)}"><b><span title="${esc(q.name)}">${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${seatStatus(q)}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`
       + `<div class="roomNav">${sub ? '<button type="button" data-k="Escape">Back</button>' :
         `<button type="button" data-room="rdy">Overview</button><button type="button" data-room="mode">Rules</button><button type="button" data-room="inv">${copied ? 'Link copied' : 'Invite'}</button>`}</div>`
@@ -294,7 +295,7 @@ V.lobby = {
   },
   first: 'rdy',
   drawn() { seats = null; this.msg(); },
-  msg() { const st = lobbyStatus(), L = $('lobbyMsg'); if (!L) return; L.classList.toggle('go', st.go); const h = `<h2>${st.go ? `Starting in ${st.left}` : `Room ${esc(settings.room)}`}</h2><p>${esc(st.text)}</p>`; if (L.dataset.h !== h) { L.dataset.h = h; L.innerHTML = h; } },
+  msg() { const st = lobbyStatus(), L = $('lobbyMsg'); if (!L) return; L.classList.toggle('go', st.go); const h = `<h2>${st.go ? (st.left ? `Starting in ${st.left}` : 'Starting…') : `Room ${esc(settings.room)}`}</h2><p>${esc(st.text)}</p>`; if (L.dataset.h !== h) { L.dataset.h = h; L.innerHTML = h; } },
   focus: peek,
   turn(id, d) { if (sub) return false; if (!isHost() || lobbyStatus().still) return ['mode', 'map'].includes(id) || id.startsWith('o_'); return turnSetup(id, d); },
   enter(id) {
@@ -320,7 +321,8 @@ export function lobbyChanged(groups) {
     // Keep the active button, open leader menu and ongoing touch scroll intact.
     if (flags !== readyKey) {
       $('lobbyCount').textContent = lobbyCount();
-      const button = qs('#lobbyReady .n'), action = net.ready ? 'Not ready' : 'Ready';
+      qs('#lobbyReady .personalReady').hidden = !net.ready;
+      const button = qs('#lobbyReady .n'), action = readyAction(net.ready);
       if (button.textContent !== action) button.textContent = action;
       qa('.seat em').forEach((label, i) => {
         const q = next[i].e;

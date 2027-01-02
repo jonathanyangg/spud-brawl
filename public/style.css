@@ -421,7 +421,10 @@ html.touch #slots{display:none}#slots span{height:20px}#slots .sil{width:54px}#s
 @media(max-width:480px){
   #overTitle{font-size:20px;letter-spacing:.02em}
   #over .actions{gap:5px}
-  #over .actions .btn{flex:auto;min-height:42px;padding-inline:5px;letter-spacing:0}
+  #over .actions .btn{flex:1 1 0;min-width:0;min-height:44px;padding-inline:2px;letter-spacing:0;white-space:normal;line-height:1.15;text-align:center}
+  #over .actions #againBtn{flex-grow:1.08}
+  #over .actions #lobbyBtn{flex-grow:1.1}
+  #over .actions #menuBtn{flex-grow:.82}
 }
 
 /* Crowded rooms use a team-ordered roster below the operators. */
@@ -687,7 +690,7 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
   #spec{left:auto;right:max(8px,var(--sr));top:50%;bottom:auto;transform:translateY(-50%);width:clamp(146px,28vw,204px)}
   #spec .specWho{display:grid;width:100%;gap:0}
   #specBtns{display:grid;grid-template-columns:1fr 1.4fr}
-  #specBtns .btn{line-height:1.15;padding:3px;min-width:0}
+  #specBtns .btn{line-height:1.15;padding:3px;min-width:0;white-space:normal;text-align:center}
   #specReadyMsg{overflow-wrap:anywhere}
   #app:has(#spec:not([hidden])) #useBar{width:clamp(132px,31vw,210px)}
 }
@@ -938,3 +941,6 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
   #mastery .weaponContributions li{grid-template-columns:auto 1fr}
   #mastery .weaponContributions .chip{grid-row:span 2}
 }
+
+#lobbyReady .personalReady{font-size:max(12px,1.35rem);font-weight:600;color:var(--g);white-space:nowrap}
+#lobbyReady .personalReady::before{content:"✓ ";font-weight:700}

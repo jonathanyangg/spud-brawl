@@ -1,0 +1,27 @@
+// The relay owns room membership. The leader still starts the round.
+export const readyAction = ready => ready ? 'Cancel ready' : 'Ready up';
+
+export function countdown(net, still, lobby, now) {
+  const n = 1 + net.remotes.size;
+  let waiting = net.ready ? 0 : 1;
+  for (const peer of net.remotes.values()) if (!peer.ready) waiting++;
+  const leader = net.host === net.myPeer;
+  const syncing = net.status !== 'ready' || net.catchup > 0 || !net.host;
+  const blocked = syncing || net.finals || still || waiting || (leader && lobby && net.unlockDue);
+  const deadline = blocked ? 0 : net.goAt || now + 3000;
+  return {n, waiting, still, syncing, deadline, go: !!deadline,
+    start: leader && !!deadline && now >= deadline,
+    left: Math.max(0, Math.ceil((deadline - now) / 1000))};
+}
+
+export function readyMessage({n, waiting, still, syncing, go, left}, ready, lobby) {
+  if (syncing) return 'Connecting to room…';
+  if (go) return lobby ? 'Everyone is ready.' : left ? 'Rematch in ' + left + '…' : 'Starting rematch…';
+  const personal = ready ? 'You’re ready. ' : '';
+  if (still) return personal + 'Waiting for this match to end.';
+  if (!waiting) return personal + 'Waiting for the room…';
+  if (n === 1) return lobby ? 'Ready up to play solo or invite friends.' : 'Ready up to play again.';
+  if (ready) return personal + 'Waiting for ' + waiting + (waiting === 1 ? ' player.' : ' players.');
+  return waiting === 1 ? 'Everyone else is ready.' : (n - waiting) + ' of ' + n + ' ready. ' +
+    (lobby ? 'Everyone must ready up.' : 'Ready up for a rematch.');
+}

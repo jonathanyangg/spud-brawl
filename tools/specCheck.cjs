@@ -74,7 +74,13 @@ module.exports = async function checkSpectate(clients, wait) {
   await watch('driver03');
   await tap('specReady');
   assert.ok(await phone.evaluate(() => qa.net.ready));
+  assert.equal(await phone.textContent('#specReady'),'Cancel ready');
   await capture('ready', 568);
+  await capture('ready', 320);
+  for (const width of [320,568]) {
+    await phone.setViewportSize({width,height:width===320?568:320});
+    assert.ok(await phone.locator('#specReady').evaluate(b=>b.scrollWidth<=b.clientWidth+1));
+  }
   await watch('driver01');
   // Hand the room to the eliminated player. The camera must find another
   // living squadmate, and recover both choices when the first rejoins.

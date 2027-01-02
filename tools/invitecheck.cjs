@@ -209,8 +209,15 @@ module.exports = async function checkInvite(browser, port, wait) {
   assert.equal(await phone.locator('#roomList .room').count(), 2);
   assert.equal(await phone.evaluate(() => document.activeElement.id), 'joinIn');
   await shot('entry');
+  // A late guest must interrupt even a solo countdown between render ticks.
+  await draw(host);
+  await host.click('#lobbyReady');
+  assert.ok(await host.evaluate(()=>__spud.net.goAt > 0));
   await phone.tap('#joinBtn');
   await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
+  assert.equal(await host.evaluate(()=>__spud.net.goAt),0);
+  await draw(host);
+  await host.click('#lobbyReady');
   assert.equal(await phone.evaluate(() => window.joins), 3);
   await phone.setViewportSize({ width: 320, height: 568 });
   await both(draw);
@@ -230,7 +237,33 @@ module.exports = async function checkInvite(browser, port, wait) {
   await draw(host);
   await host.click('[data-f=a_no]');
   await host.click('#lobbyReady');
+  await wait(phone,()=>[...__spud.net.remotes.values()][0]?.ready);
+  await draw(phone);
+  assert.equal(await phone.textContent('#lobbyCount'),'1 of 2 ready');
+  assert.equal(await phone.textContent('#lobbyReady .n'),'Ready up');
   await phone.tap('#lobbyReady');
+  await wait(host,()=>[...__spud.net.remotes.values()][0]?.ready);
+  await host.evaluate(()=>__spud.renderLobbyUI());
+  assert.ok(await host.evaluate(()=>__spud.net.goAt>0));
+  assert.equal(await phone.textContent('#lobbyReady .n'),'Cancel ready');
+  assert.ok(await phone.isVisible('#lobbyReady .personalReady'));
+  await phone.tap('#lobbyReady');
+  await wait(host,()=>!__spud.net.goAt);
+  assert.equal(await phone.isVisible('#lobbyReady .personalReady'),false);
+  await shot('cancelled');
+  await host.keyboard.press('Enter');
+  assert.equal(await host.evaluate(()=>__spud.net.ready),false);
+  await host.keyboard.press('Enter');
+  await wait(phone,()=>[...__spud.net.remotes.values()][0]?.ready);
+  await phone.tap('#lobbyReady');
+  await wait(host,()=>[...__spud.net.remotes.values()][0]?.ready);
+  await host.evaluate(()=>__spud.renderLobbyUI());
+  assert.ok(await host.evaluate(()=>__spud.net.goAt>0));
+  await phone.evaluate(()=>dropRelay());
+  await wait(host,()=>!__spud.net.goAt);
+  await wait(phone,()=>window.joins===4 && __spud.net.status==='ready' && __spud.net.remotes.size===1);
+  await wait(host,()=>[...__spud.net.remotes.values()][0]?.ready);
+  await shot('reconnected');
   await both(pg => wait(pg, () => {
     if (__spud.state === 'lobby') __spud.renderLobbyUI();
     return __spud.state === 'playing';
@@ -245,7 +278,7 @@ module.exports = async function checkInvite(browser, port, wait) {
   });
   await wait(phone, () => __spud.player.kills === 1 && __spud.prog.wk[0] === 1);
   await phone.evaluate(() => window.dropRelay());
-  await wait(phone, () => window.joins === 4 && __spud.net.status === 'ready' && __spud.net.remotes.size === 1);
+  await wait(phone, () => window.joins === 5 && __spud.net.status === 'ready' && __spud.net.remotes.size === 1);
   await wait(host, () => __spud.net.remotes.size === 1);
   await host.evaluate(async () => {
     const g = await import('/game.js');
@@ -273,7 +306,22 @@ module.exports = async function checkInvite(browser, port, wait) {
   assert.ok(await phone.$eval('#overDetails', e => e.scrollWidth <= e.clientWidth));
   assert.equal(await phone.locator('#overTbl td:nth-child(4)').first().innerText(), '20');
   await goal(phone, '#mastery', /SMG · 1 kill this match/);
+  await phone.tap('#againBtn');
+  await wait(host,()=>[...__spud.net.remotes.values()][0]?.ready);
+  assert.match(await phone.textContent('#overReady'),/You’re ready/);
+  assert.equal(await phone.textContent('#againBtn'),'Cancel ready');
+  await shot('waiting-rematch');
+  assert.ok(await phone.locator('#over .actions').evaluate(row=>{
+    const buttons=[...row.children];
+    return buttons.every(b=>b.offsetTop===buttons[0].offsetTop && b.scrollWidth<=b.clientWidth+1);
+  }));
   await host.click('#againBtn');
+  await wait(phone,()=>[...__spud.net.remotes.values()][0]?.ready);
+  await phone.evaluate(async ()=>(await import('/menu.js')).updateReadyOut());
+  assert.match(await phone.textContent('#overReady'),/Rematch in/);
+  await phone.tap('#againBtn');
+  await wait(host,()=>!__spud.net.goAt);
+  assert.equal(await phone.textContent('#againBtn'),'Ready up');
   await phone.tap('#againBtn');
   assert.ok((await snapshot()).every(row => row[3]));
   await both(pg => pg.evaluate(async () => { window.readyFrame = (await import('/menu.js')).readyOutFrame; }));

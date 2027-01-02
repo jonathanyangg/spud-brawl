@@ -1,0 +1,57 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { countdown, readyAction, readyMessage } from '../public/readiness.js';
+
+const room = () => ({ status:'ready', ready:true, host:'a', myPeer:'a', remotes:new Map([['b',{ ready:true }]]) });
+
+test('only the leader can start, after three uninterrupted seconds', () => {
+  const net=room();
+  const vote=countdown(net,0,true,100);
+  assert.equal(vote.left,3);
+  net.goAt=vote.deadline;
+  assert.equal(countdown(net,0,true,3099).start,false);
+  assert.equal(countdown(net,0,true,3100).start,true);
+  net.host='b';
+  const guest=countdown(net,0,true,3200);
+  assert.equal(guest.start,false);
+  assert.equal(readyMessage(guest,true,false),'Starting rematch…');
+});
+
+test('incomplete roster, pending finals and disconnected sockets cannot start', () => {
+  for (const blocked of [{catchup:1},{status:'connecting'},{host:null},{finals:3},{unlockDue:true},{ready:false}]) {
+    const net={...room(),goAt:500,...blocked};
+    const state=countdown(net,0,true,600);
+    assert.equal(state.deadline,0);
+    assert.equal(state.start,false);
+    assert.doesNotMatch(readyMessage(state,net.ready,true),/0 players|Starting|Everyone is ready/);
+  }
+  const alive=countdown(room(),1,false,100);
+  assert.equal(alive.go,false);
+  assert.match(readyMessage(alive,true,false),/Waiting for this match to end/);
+});
+
+test('counts include self and cancellation restarts the entire timer', () => {
+  const net=room();
+  net.goAt=2000;
+  net.remotes.get('b').ready=false;
+  const stopped=countdown(net,0,false,1999);
+  assert.equal(stopped.waiting,1);
+  assert.equal(stopped.deadline,0);
+  assert.match(readyMessage(stopped,true,false),/You’re ready.*1 player/);
+  net.goAt=stopped.deadline;
+  net.remotes.get('b').ready=true;
+  assert.equal(countdown(net,0,false,2000).deadline,5000);
+  net.ready=false;
+  assert.equal(readyMessage(countdown(net,0,true,2000),false,true),'Everyone else is ready.');
+  assert.equal(readyAction(true),'Cancel ready');
+  assert.equal(readyAction(false),'Ready up');
+});
+
+test('solo and full rooms give actionable instructions',()=>{
+  const net=room();
+  net.ready=false;
+  net.remotes.clear();
+  assert.match(readyMessage(countdown(net,0,true,0),false,true),/invite friends/);
+  for(let i=0;i<11;i++) net.remotes.set(i,{ready:i<10});
+  assert.match(readyMessage(countdown(net,0,false,0),false,false),/10 of 12 ready/);
+});
