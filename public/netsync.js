@@ -32,7 +32,7 @@ import { parkedState, releaseDriver, remoteVehicle, syncParked, vehicleState } f
 // cfg: the room's settings; host: who runs the bots (the server says: whoever has been in the room longest);
 // bots: the host's bots as I see them (others' screens); tscore: the host's team scores
 export const net = { room: null, status: '', myPeer: Math.random().toString(36).slice(2, 12), seq: 0, ev: [], lastSeq: new Map(), remotes: new Map(), m: 1, sendAt: 0,
-  finals: null, catchup: 0, lootMatch: null, lootReplay: [], cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true,
+  finals: null, catchup: 0, lootMatch: null, lootReplay: [], cfg: null, host: null, bots: new Map(), tscore: null, rosterAt: 0, ready: true, partyHold: false,
   // key: secret, only ever sent to the server; it proves a reconnect is really us (myPeer is public: every presence carries it)
   key: Array.from(crypto.getRandomValues(new Uint8Array(24)), b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_'[b & 63]).join('') };
 // One snapshot per known opponent after our own socket drops. A new
@@ -191,6 +191,7 @@ export function leaveRoom() {
   net.finals = null; net.catchup = 0; net.lootMatch = null; net.lootReplay = []; net.room = null; net.status = ''; net.map = null;
   for (const r of [...net.remotes.values()]) removeRemote(r);
   for (const b of [...net.bots.values()]) removeNetBot(b);
+  net.partyHold = false; net.goAt = 0;
   interrupted.clear(); net.lastSeq.clear(); net.ev = []; net.cfg = null; net.host = null; net.wave = null; net.tscore = null;
   resetZombies();
 }
@@ -200,6 +201,7 @@ function removeRemote(r) {
   if (game === 'tdm' && r.m === net.m) teams.humans.remember(r.peer);
   net.goAt = 0;
   releaseDriver(r); dropModel(r.mesh); net.remotes.delete(r.peer);
+  if (!net.remotes.size && net.ready && readyHere()) net.partyHold = true;
   const i = ents.indexOf(r); if (i >= 0) ents.splice(i, 1);
   scoresChanged(); if (state !== 'menu') updateScoreTop();
 }
@@ -225,6 +227,7 @@ export function applyRemote(id, s, seat) {
     Object.assign(r, { remote: true, peer: id, target: new V3(), tyaw: 0, sk: cleanUniform(s.sk), cm: cleanCamo(s.cm), lv: cleanLevel(s.lv) });
     r.mesh = soldierMesh(name, color, true, { uniform: r.sk, camo: r.cm, lv: r.lv }); r.mesh.visible = false;
     net.goAt = 0;
+    net.partyHold = false;
     net.remotes.set(id, r); ents.push(r);
     // The relay may still hold the successor's pre-election presence.
     // Wait for its first wave snapshot, never for arbitrary future events.

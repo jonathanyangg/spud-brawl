@@ -8,14 +8,19 @@ export function countdown(net, still, lobby, now) {
   const leader = net.host === net.myPeer;
   const syncing = net.status !== 'ready' || net.catchup > 0 || !net.host;
   const blocked = syncing || net.finals || still || waiting || (leader && lobby && net.unlockDue);
-  const deadline = blocked ? 0 : net.goAt || now + 3000;
-  return {n, waiting, still, syncing, deadline, go: !!deadline,
+  // A vote made with other players isn't consent to launch alone.
+  const holding = !!net.partyHold && n === 1 && net.ready;
+  const canSolo = holding && leader && !blocked;
+  const deadline = blocked || holding ? 0 : net.goAt || now + 3000;
+  return {n, waiting, still, syncing, canSolo, deadline, go: !!deadline,
     start: leader && !!deadline && now >= deadline,
     left: Math.max(0, Math.ceil((deadline - now) / 1000))};
 }
 
-export function readyMessage({n, waiting, still, syncing, go, left}, ready, lobby) {
+export function readyMessage({n, waiting, still, syncing, canSolo, go, left}, ready, lobby) {
   if (syncing) return 'Connecting to room…';
+  if (canSolo) return 'Waiting for another player to join.';
+  if (go && n === 1) return lobby ? 'Playing solo.' : left ? 'Solo match in ' + left + '…' : 'Starting solo…';
   if (go) return lobby ? 'Everyone is ready.' : left ? 'Rematch in ' + left + '…' : 'Starting rematch…';
   const personal = ready ? 'You’re ready. ' : '';
   if (still) return personal + 'Waiting for this match to end.';

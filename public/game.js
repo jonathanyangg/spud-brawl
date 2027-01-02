@@ -1311,7 +1311,7 @@ function endSpec(showDeath) {
 // Offline they're Play again and Main menu; online they take you back to the lobby (ready for the next one, or not)
 function deathButtons() {
   const online = mode === 'online', on = oneLife() && !squadmates().length;
-  $('deathBtns').hidden = !on; $('deathKeys').hidden = !on; $('deathReady').hidden = !online || !on;
+  $('deathSolo').hidden = true; $('deathBtns').hidden = !on; $('deathKeys').hidden = !on; $('deathReady').hidden = !online || !on;
   $('deathMenu').textContent = online ? 'Back to lobby' : 'Main menu';
   $('deathKeys').textContent = online ? 'or press Enter to ready up' : 'or press Enter to play again';
   if (online && on) updateReadyOut();
@@ -2051,7 +2051,7 @@ export function setState(s) {
   $('hud').hidden = s === 'menu' || s === 'lobby';
   if (s !== 'playing') { clearPendingInput(); closeDropBar(true); closeInv(false); for (const k in keys) keys[k] = false; $('board').hidden = true; }
   if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; }
-  if (s === 'over') { $('resultLabel').textContent = 'Match over'; $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
+  if (s === 'over') { $('overSolo').hidden = true; $('resultLabel').textContent = 'Match over'; $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {
     $('pauseTitle').textContent = 'Paused'; $('resumeBtn').textContent = 'Resume';
     $('pauseMsg').textContent = mode === 'online' ? 'Online match still in progress.' : touchUI() || plWorks === false ? 'Press Resume when you are ready.' : 'Click Resume to grab the mouse again.';
@@ -2206,7 +2206,7 @@ export function beginMatch(m, mine) {
   net.ev = [];
   resetOrder(); // a respawn keeps slot changes, a new round starts with the saved loadout
   clearBodies();
-  setMatch(m); net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
+  setMatch(m); net.partyHold = false; net.ready = false; net.goAt = 0; // ready was for this match: nobody is ready for the one after it yet
   player.kills = player.deaths = 0; player.nadeReady = 0; resetRun(); resetZombies(); fx.flash = 0; newRun();
   resetTeamScore(); resetBR(); resetCod(); resetEffects();
   if (oneLife() && net.lootMatch === m) receiveLoot(net.lootReplay);

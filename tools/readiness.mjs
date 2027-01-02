@@ -55,3 +55,35 @@ test('solo and full rooms give actionable instructions',()=>{
   for(let i=0;i<11;i++) net.remotes.set(i,{ready:i<10});
   assert.match(readyMessage(countdown(net,0,false,0),false,false),/10 of 12 ready/);
 });
+
+test('an interrupted multiplayer vote never expires into a solo match',()=>{
+  for (const lobby of [true,false]) {
+    const net={...room(),partyHold:true,goAt:1000};
+    net.remotes.clear();
+    const held=countdown(net,0,lobby,90000);
+    assert.equal(held.canSolo,true);
+    assert.equal(held.deadline,0);
+    assert.equal(held.start,false);
+    assert.match(readyMessage(held,true,lobby),/another player/);
+    net.goAt=held.deadline;
+    net.remotes.set('b',{ready:false});
+    assert.equal(countdown(net,0,lobby,90001).canSolo,false);
+    net.remotes.get('b').ready=true;
+    assert.equal(countdown(net,0,lobby,90002).deadline,93002);
+  }
+});
+
+test('solo choice requires the connected leader and a completely settled room',()=>{
+  const base={...room(),partyHold:true,remotes:new Map()};
+  for(const patch of [{host:'b'},{host:null},{catchup:1},{finals:2},{unlockDue:true},{status:'connecting'},{ready:false}]) {
+    const state=countdown({...base,...patch},0,true,5000);
+    assert.equal(state.canSolo,false);
+    assert.equal(state.go,false);
+  }
+  assert.equal(countdown(base,1,false,5000).canSolo,false);
+  for(const lobby of [true,false]) {
+    const solo=countdown({...base,partyHold:false},0,lobby,5000);
+    assert.equal(solo.deadline,8000);
+    assert.match(readyMessage(solo,true,lobby),/solo/i);
+  }
+});

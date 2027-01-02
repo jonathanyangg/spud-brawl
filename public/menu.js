@@ -59,6 +59,7 @@ function startFromLobby() {
 }
 export function enterLobby() {
   status = null; net.goAt = 0;
+  if (!net.ready) net.partyHold = false;
   net.lobbyFrom = net.m; setState('lobby'); netSend(true);
   net.unlockDue = true; // the lobby unlocks the room once nobody from the match is still alive (renderLobbyUI)
 }
@@ -97,9 +98,17 @@ function readyTick() {
   if (current.start) { net.goAt = 0; startFromLobby(); }
   return current;
 }
+export function confirmSolo() {
+  // A peer or a lock may have arrived since this button was drawn.
+  if (!readyHere() || !countdown(net, stillInMatch(), state === 'lobby', performance.now()).canSolo) return;
+  net.partyHold = false;
+  net.goAt = 0;
+  if (state === 'lobby') renderLobbyUI();
+  else updateReadyOut();
+}
 export function toggleReadyOut() {
   if (!outOfMatch()) return;
-  net.ready = !net.ready; netSend(true); updateReadyOut();
+  net.partyHold = false; net.ready = !net.ready; netSend(true); updateReadyOut();
 }
 let readyAt = 0;
 export function updateReadyOut() {
@@ -108,6 +117,7 @@ export function updateReadyOut() {
   if (!outOfMatch()) return;
   const msg = readyMessage(current, net.ready, false);
   const action = readyAction(net.ready);
+  for (const id of ['deathSolo', 'overSolo']) $(id).hidden = !current.canSolo;
   for (const id of ['deathReady', 'specReadyMsg', 'overReady']) setText(id, msg);
   for (const id of ['deathAgain', 'specReady', 'againBtn']) {
     const b = $(id);
@@ -158,6 +168,7 @@ export function initMenu() {
   // browsers only start audio after a user gesture
   addEventListener('pointerdown', initAudio, { once: true });
   addEventListener('keydown', initAudio, { once: true });
+  for (const id of ['deathSolo', 'overSolo']) $(id).addEventListener('click', confirmSolo);
   $('againBtn').addEventListener('click', () => (mode === 'online' ? toggleReadyOut() : playAgain())); // online: ready for the next one, right here
   $('deathAgain').addEventListener('click', () => (mode === 'online' ? toggleReadyOut() : playAgain()));
   $('deathMenu').addEventListener('click', () => (mode === 'online' ? deathToLobby(false) : toMenu()));

@@ -944,3 +944,8 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
 
 #lobbyReady .personalReady{font-size:max(12px,1.35rem);font-weight:600;color:var(--g);white-space:nowrap}
 #lobbyReady .personalReady::before{content:"✓ ";font-weight:700}
+
+/* Keep the solo choice separate from cancelling a multiplayer vote. */
+.soloChoice{min-height:44px;flex:none;border-left:3px solid var(--ah);background:#19344a;color:#e0f2ff}
+#lobbySolo .n{color:#e0f2ff}
+.soloChoice:focus-visible,.soloChoice:hover{box-shadow:var(--edge);background:var(--sel)}

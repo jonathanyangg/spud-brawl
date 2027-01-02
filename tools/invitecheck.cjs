@@ -72,6 +72,11 @@ module.exports = async function checkInvite(browser, port, wait) {
   await phone.goto(link, { timeout: 120000 });
   await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
   await both(draw);
+  if (process.argv.includes('--party')) {
+    await require('./partyhold.cjs')({host,phone,wait,both,draw});
+    assert.deepEqual(errors,[]);
+    return;
+  }
   if (process.argv.includes('--touchfight')) {
     await phone.tap('#lobbyLeave');
     await wait(host, () => __spud.net.remotes.size === 0);
