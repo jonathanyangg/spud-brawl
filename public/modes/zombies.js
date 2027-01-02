@@ -8,6 +8,7 @@ import * as P from '../progress.js';
 import { $, clamp, rand, V3 } from '../util.js';
 import { LIMIT, SPAWNS } from '../world.js';
 import { dropModel, hasModel } from '../soldier.js';
+import { waveRun } from './wave-rewards.js';
 import { boardRow } from './runs.js';
 import {
   _b, angDiff, bleed, bodyC, corpse, damage, ents, game, grip, mode, moveEntity, newEntity, now, pick, player, poseSoldier, refreshVM,
@@ -85,7 +86,9 @@ function inheritedKills() {
   }
   return recent.length ? recent : undefined;
 }
+let participation = waveRun();
 export function resetZombies() {
+  participation = waveRun();
   witnessed.clear();
   credited.clear();
   Z.missing.clear();
@@ -149,6 +152,7 @@ export function updateZombies(dt) {
     else if (now >= Z.breakUntil) {
       Z.breakUntil = 0; Z.wave++;
       Z.toSpawn = Math.round((4 + Z.wave * 3) * (1 + 0.5 * (hs.length - 1)));
+      participation.observe(Z.wave, Z.toSpawn, false);
       onWave(Z.wave);
     }
   }
@@ -196,6 +200,7 @@ export function syncZombies(zs) {
   if (w < Z.wave || Z.over) return;
   if (w > Z.wave) { Z.wave = w; onWave(w); }
   Z.left = clamp(zs.n | 0, 0, 9999);
+  if (state === 'playing' || state === 'paused') participation.observe(w, Z.left, zs.o === 1);
   const seen = new Set();
   for (const a of zs.l.slice(0, 40)) {
     if (!Array.isArray(a)) continue;
@@ -223,8 +228,13 @@ function endZombies() {
   if (state === 'over') return;
   setState('over');
   $('overTitle').textContent = `Overrun on wave ${Z.wave}`;
-  gainXP(P.XP.match + 60 * Z.wave, { match: true });
+  const { first, played, bonus, ranked } = participation.result(Z.wave);
+  if (played) gainXP(P.XP.match + bonus, { match: true });
+  $('resultLabel').textContent = !played ? 'No waves played' : first > 1 ? 'Joined on wave ' + first : 'Match over';
+  $('wavePay').hidden = !played;
+  $('waveMatchPay').textContent = `Match +${P.XP.match} XP`;
+  $('waveBonus').textContent = `${played} ${played === 1 ? 'wave' : 'waves'} +${bonus} XP`;
   buildTable($('overTbl')); // include the wave bonus in the displayed level
   showOverXp();
-  boardRow('zombies', Z.wave, player.kills | 0);
+  boardRow('zombies', Z.wave, player.kills | 0, ranked);
 }

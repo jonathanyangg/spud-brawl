@@ -271,6 +271,8 @@ html.touch .camoReward:not(.featured) .equipCamo{min-height:44px}
 #overDetails{overflow-y:auto;scrollbar-width:thin;scrollbar-color:#5c7385 transparent}
 #overDetails:focus-visible{outline:1px solid var(--ah);outline-offset:2px}
 #overTbl{margin-top:1.2rem}
+.runRank{display:flex;justify-content:space-between;gap:8px;white-space:normal;text-align:left;color:var(--t)}
+.runRank span{color:#e0f2ff;text-align:right;overflow-wrap:anywhere}
 #over .actions{flex:none}
 #mastery{display:grid;grid-template-columns:auto 1fr minmax(17rem,40%);align-items:center;gap:1.2rem;background:linear-gradient(105deg,#20394b,#14222e);border-left:2px solid var(--bl);padding:.9rem 1.3rem;font-size:max(12px,1.35rem)}
 #mastery:has(.trackGoal){grid-template-columns:auto minmax(0,1fr) minmax(15rem,34%) auto}

@@ -2051,7 +2051,7 @@ export function setState(s) {
   $('hud').hidden = s === 'menu' || s === 'lobby';
   if (s !== 'playing') { clearPendingInput(); closeDropBar(true); closeInv(false); for (const k in keys) keys[k] = false; $('board').hidden = true; }
   if (s === 'paused') { $('pInviteBtn').hidden = mode !== 'online'; }
-  if (s === 'over') { $('overSolo').hidden = true; $('resultLabel').textContent = 'Match over'; $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
+  if (s === 'over') { $('wavePay').hidden = true; $('overSolo').hidden = true; $('resultLabel').textContent = 'Match over'; $('overTbl').hidden = false; $('lobbyBtn').hidden = mode !== 'online'; $('overReady').hidden = mode !== 'online'; $('againBtn').textContent = 'Play again'; $('againBtn').classList.remove('ghost'); if (mode === 'online') updateReadyOut(); }
   if (s === 'paused') {
     $('pauseTitle').textContent = 'Paused'; $('resumeBtn').textContent = 'Resume';
     $('pauseMsg').textContent = mode === 'online' ? 'Online match still in progress.' : touchUI() || plWorks === false ? 'Press Resume when you are ready.' : 'Click Resume to grab the mouse again.';
@@ -2171,7 +2171,7 @@ export function startGame(fromLink = false) {
   player.kills = player.deaths = 0; player.nadeReady = 0;
   respawn(player); dressVM(); refreshVM();
   if (game === 'aim') startAim();
-  newRun();
+  if (mode !== 'online') newRun(); // Online runs start at beginMatch, after the lobby.
   scoresChanged(); updateScoreTop();
   $('death').hidden = true; shake = 0; fx.dmg = 0;
   initAudio();

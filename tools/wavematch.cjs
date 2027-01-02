@@ -20,7 +20,7 @@ async function main() {
   const legacy = process.argv.includes('--legacy');
   const mixed = process.argv.includes('--mixed');
   const compact = mixed || process.argv.includes('--compact');
-  const port = legacy ? 28794 : 28793;
+  const port = legacy ? 28794 : process.argv.includes('--rewards') ? 28795 : 28793;
   let server, browser;
   async function startRelay() {
     server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
@@ -34,9 +34,23 @@ async function main() {
     browser = await chromium.launch();
     const errors = [];
     const clients = [];
-    const invite = process.argv.includes('--invite');
+    const rewards = process.argv.includes('--rewards');
+    const invite = rewards || process.argv.includes('--invite');
     async function connect(id) {
       const page = await browser.newPage(invite && id ? {hasTouch:true,viewport:{width:320,height:568}} : {viewport:{width:640,height:360}});
+      // Exercise the real leaderboard UI without an account or external requests.
+      if (rewards) await page.route('**/modes/runs.js',async route=>{
+        const response=await route.fetch();
+        const body=(await response.text()).replace("import { boards, postScore, startRun } from '../account.js';", `
+          window.posts=[]; window.starts=0;
+          const boards={on:true,signedIn:true};
+          const startRun=async()=>++window.starts;
+          const postScore=async(board,score,extra,name,run)=>{
+            window.posts.push([board,score,extra,run]);
+            return {newBest:true,rank:1};
+          };`);
+        await route.fulfill({response,body});
+      });
       // Exercise an actual pre-handoff sender without rewriting the checkout.
       if (legacy && id === 0) {
         // Keep the old module graph together. Current game.js expects new
@@ -107,7 +121,8 @@ async function main() {
     const both = fn => Promise.all(clients.map(fn));
     const wait = (page, fn, arg) => page.waitForFunction(fn, arg, { polling: 100, timeout: 30000 }).catch(e => { throw Error(fn.toString() + " " + e.message); });
     if (invite) {
-      await require('./waveinvite.cjs')({connect,wait,both});
+      if (rewards) await require('./waverewards.cjs')({connect,wait,both});
+      else await require('./waveinvite.cjs')({connect,wait,both});
       assert.deepEqual(errors,[]);
       return;
     }
