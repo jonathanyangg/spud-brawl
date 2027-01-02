@@ -124,9 +124,9 @@ async function main() {
         await rigReady;
         await route.continue().catch(() => {});
       });
-      if (views || process.argv.includes('--blast')) await page.route('**/game.js', async route => {
+      if (views || ['--blast','--stride','--stairs'].some(flag => process.argv.includes(flag))) await page.route('**/game.js', async route => {
         const response = await route.fetch();
-        const body = await response.text() + '\nexport { renderer, detonate, updateParts, packParts };';
+        const body = await response.text() + '\nexport { renderer, detonate, updateParts, packParts, updateView };';
         await route.fulfill({ response, body });
       });
       if (mixed && peer === 'driver01') await page.addInitScript(start => {
@@ -140,7 +140,7 @@ async function main() {
         let clock = performance.now() + 500;
         net.myPeer = id;
         window.qa = { net, game, sync, cod, player, other: () => net.remotes.values().next().value,
-          frame: () => game.tick(clock += 1000/60, false),
+          frame: (draw = false) => game.tick(clock += 1000/60, draw),
           draw: () => game.tick(clock += 50, true),
           send: () => sync.netSend(true), advance: n => { for (let i = 0; i < n; i++) game.tick(clock += 50, false); } };
         document.querySelector('#nameIn').value = combat && id === 'driver01' ? 'WWWWWWWWWWWWWW01' : id;
@@ -177,6 +177,11 @@ async function main() {
     }
     if (process.argv.includes('--turn')) {
       await require('./turn.cjs')(host, guest, wait);
+      assert.deepEqual(errors, []);
+      return;
+    }
+    if (process.argv.includes('--reentry')) {
+      await require('./reentry.cjs')(host, guest, wait);
       assert.deepEqual(errors, []);
       return;
     }

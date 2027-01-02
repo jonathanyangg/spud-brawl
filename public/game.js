@@ -443,7 +443,10 @@ export function poseSoldier(e, dt) {
   // far away or out of view, the pose is worked out less often (the soldier still moves every frame)
   const d = detailFor(m, camera);
   u.poseTier = distanceTier(d, Q.slow * (e.zombie ? .4 : 1), Q.slow * (e.zombie ? 1 : 2), u.poseTier);
-  const every = !dt ? 1 : !inView(m.position) ? 4 : u.poseTier + 1;
+  const visible = inView(m.position);
+  // Refresh on the first visible frame, even between distant pose updates.
+  const every = !dt || (visible && u.offscreen) ? 1 : !visible ? 4 : u.poseTier + 1;
+  u.offscreen = !visible;
   u.poseDt = (u.poseDt || 0) + dt; u.poseN = (u.poseN || 0) + 1;
   // A remote weapon is already a gun ID. Update the grip, muzzle and
   // finish together on the first frame of a swap, even at a distance.
@@ -2352,11 +2355,20 @@ function tickStorm(dt) {
 export function tick(t, draw = true) {
   if (!sizeObserver || viewRatio !== Math.min(devicePixelRatio || 1, Q.px)) resize();
   if (state === 'playing' && t > last && watchFrames((t - last) / 1000)) applyQuality(true);
-  const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); updateView(); // dt is never negative (the test hook's step() runs ahead of the real clock)
+  const dt = clamp((t - last) / 1000, 0, 0.05); last = Math.max(last, t); // dt is never negative (the test hook's step() runs ahead of the real clock)
   // online the world keeps going while you're paused (others are still playing); offline it waits for you
-  if (state === 'playing' || (state === 'menu' && camHold) || (state === 'paused' && mode === 'online')) {
+  const active = state === 'playing' || (state === 'menu' && camHold) || (state === 'paused' && mode === 'online');
+  if (active) {
     now += dt;
     if (state === 'playing') updatePlayer(dt);
+  }
+  // Choose pose cadence and mesh detail with this frame’s turn and zoom.
+  const baseFov = state === 'menu' ? 75 : settings.fov;
+  const targetFov = state !== 'playing' || !player.alive ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
+  if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14 * (zoomed ? curW().adsK || 1 : 1)); camera.updateProjectionMatrix(); }
+
+  updateView();
+  if (active) {
     for (const e of ents) {
       if (!e.isPlayer && !e.remote && !e.zombie) updateBot(e, dt);
       if (e.reloading && now >= e.reloadEnd) finishReload(e);
@@ -2373,11 +2385,6 @@ export function tick(t, draw = true) {
     shake = Math.max(0, shake - dt * 1.5);
   }
   if (mode === 'online') readyOutFrame(); // also on the match-over card, where the world stands still
-  // camera fov for scope
-  const baseFov = state === 'menu' ? 75 : settings.fov;
-  const targetFov = state !== 'playing' || !player.alive ? baseFov : zoomed ? curW().fov * settings.fov / 75 : baseFov + (player.sprint ? 6 : 0) + 6 * player.slideK + (player.drop?.stage === 'fall' ? 4 + 12 * (player.drop.dive || 0) : 0);
-  if (Math.abs(camera.fov - targetFov) > 0.1) { camera.fov += (targetFov - camera.fov) * Math.min(1, dt * 14 * (zoomed ? curW().adsK || 1 : 1)); camera.updateProjectionMatrix(); }
-
   // view model
   const healing = state !== 'menu' && player.alive && !player.drop && !!player.useT;
   const scoped = zoomed && curW().scope && camera.fov < 40;

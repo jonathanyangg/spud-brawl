@@ -14,7 +14,7 @@ module.exports = async (host, viewer, wait) => {
     g.camera.rotation.set(0, 0, 0);
     g.camera.fov = 75;
     g.camera.updateProjectionMatrix();
-    g.tick(0, false); // refresh the culling frustum, then restore the distance reference
+    g.updateView(); // refresh the culling frustum, then restore the distance reference
     g.camera.position.set(0, 1.6, 0);
     g.camera.fov = 75;
     for (const distance of [7, slow * 1.4, slow * 2.2]) {

@@ -45,7 +45,7 @@ module.exports = async (host, viewer, wait) => {
           u.bob = m.s.t = u.vy = 0;
           g.camera.position.set(x+dx*length/2, 2.5, z+5);
           g.camera.lookAt(x+dx*length/2, 2, z);
-          g.tick(0, false);
+          g.updateView();
           g.camera.position.set(x+dx*length/2, 2.5, z+5);
           g.poseSoldier(e, 0);
           let depth = 0, at = 0, air = 0;
@@ -87,7 +87,7 @@ module.exports = async (host, viewer, wait) => {
       u.bob = m.s.t = 0;
       g.camera.position.set(-12, 2.5, -7);
       g.camera.lookAt(-12, 2, -12);
-      g.tick(0, false);
+      g.updateView();
       g.camera.position.set(-12, 2.5, -7);
       g.poseSoldier(e, 0);
       let toeDepth = 0, heelDepth = 0, air = 0, worst = 0, impacts = 0, peak = 0;
