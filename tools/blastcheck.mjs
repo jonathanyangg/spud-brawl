@@ -21,9 +21,12 @@ test('blast uses nearby panels, skips floor and distant boxes, preserves opening
   assert.ok(blastCover(door,0).right > 10);
   assert.ok(!blockedStep(cover.walls,pos.clone().setY(4),.9,0,0));
 });
-test('smoke and sparks stay inside thin walls at multiple update rates and release bounds on reuse', () => {
+test('smoke and sparks stay inside thin walls at multiple update rates and release bounds on reuse', t => {
   const scene = new Scene(), camera = new PerspectiveCamera();
   initEffects(scene);
+  // Seed 10 sends a spark under a panel in the 30 Hz pass.
+  let seed = 10;
+  t.mock.method(Math, 'random', () => ((seed = (Math.imul(seed,1664525)+1013904223) >>> 0) / 4294967296));
   const [cloud,rays,mark] = scene.children;
   const {aPos,aBounds} = cloud.geometry.attributes;
   boxes.splice(0,boxes.length,panel,box(-.19,0,-1,.04,3,2),box(-1,0,.15,2,3,.04),box(-1,0,-.19,2,3,.04));
@@ -32,8 +35,9 @@ test('smoke and sparks stay inside thin walls at multiple update rates and relea
     boom(pos);
     for (let i=0;i<hz;i++) {
       updateEffects(1/hz,i/hz,camera);
-      for (const [mesh,attr] of [[cloud,aPos],[rays,rays.geometry.attributes.aB]]) {
+      for (const [mesh,attr] of [[cloud,aPos],[rays,rays.geometry.attributes.aA],[rays,rays.geometry.attributes.aB]]) {
         for (let j=0;j<mesh.geometry.instanceCount;j++) {
+          if (mesh === rays) assert.ok(attr.getY(j) >= 0);
           assert.ok(Math.abs(attr.getX(j))<=.151 && Math.abs(attr.getZ(j))<=.151);
         }
       }

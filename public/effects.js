@@ -205,14 +205,18 @@ export function updateEffects(dt, now, camera) {
     s.t += dt; if (s.t >= s.life) { s.on = false; continue; }
     if (s.spark) {
       s.v.y -= 14 * dt;
-      if (s.walls && blockedStep(s.walls, s.a, s.v.x*dt, s.v.y*dt, s.v.z*dt)) {
+      // Blast cover omits the ground plane. Stop descending sparks there
+      // without extending raised platforms across open ledges.
+      if (s.walls && (s.a.y + s.v.y*dt < 0 || blockedStep(s.walls, s.a, s.v.x*dt, s.v.y*dt, s.v.z*dt))) {
         s.on = false;
         continue;
       }
-      s.a.addScaledVector(s.v, dt); s.b.copy(s.a); s.a.addScaledVector(s.v, -0.035);
+      s.a.addScaledVector(s.v, dt); s.b.copy(s.a);
+      // Never draw the tail behind the launch point on short frames.
+      s.a.addScaledVector(s.v, -Math.min(s.t, .035));
     }
     A.aA.setXYZ(m, s.a.x, s.a.y, s.a.z); A.aB.setXYZ(m, s.b.x, s.b.y, s.b.z); A.aCol.setXYZW(m, s.r, s.g, s.bl, s.spark ? 1 - s.t / s.life : s.strength * (1 - (s.t / s.life) ** 2 * 0.8)); A.aW.setXY(m, s.w, s.spark ? -1 : s.t / s.life); m++;
-    if (s.spark) s.a.addScaledVector(s.v, 0.035);
+    if (s.spark) s.a.copy(s.b);
   }
   streaks.mesh.visible = m > 0; streaks.g.instanceCount = m; if (m) for (const k in A) A[k].needsUpdate = true;
   for (const p of P) if (p.on) {
