@@ -47,6 +47,8 @@ module.exports = async function checkInvite(browser, port, wait) {
   assert.equal(await host.inputValue('#roomIn'), code);
   await host.click('#makeBtn');
   await wait(host, () => __spud.net.status === 'ready');
+  const lineup = process.argv.includes('--lineup') && require('./lineup.cjs');
+  if (lineup) await lineup(host,draw,1,320,568);
   const link = host.url();
   assert.equal(link, url + '#room=' + code);
   const returning = process.argv.includes('--returncamo');
@@ -65,6 +67,30 @@ module.exports = async function checkInvite(browser, port, wait) {
   await phone.goto(link, { timeout: 120000 });
   await both(pg => wait(pg, () => __spud.net.remotes.size === 1));
   await both(draw);
+  if (lineup) {
+    await lineup(phone,draw,2,320,568);
+    await phone.setViewportSize({width:844,height:390});
+    await draw(phone);
+    await lineup(phone,draw,2,390,844);
+    await host.click('[data-room=mode]');
+    assert.ok(await host.$eval('.col',el=>el.scrollTop>0));
+    await host.click('[data-f=map]');
+    await host.click('.roomNav [data-k=Escape]');
+    await host.click('[data-f=map]');
+    await host.click('[data-f=p_depot]');
+    await phone.tap('[data-room=inv]');
+    await wait(phone,()=>document.querySelector('[data-room=inv]').textContent==='Link copied');
+    assert.equal(await phone.evaluate(()=>window.copied),link);
+    await host.click('[data-room=rdy]');
+    assert.equal(await host.evaluate(()=>__spud.net.ready),false);
+    await host.click('#lobbyReady');
+    await wait(phone,()=>[...__spud.net.remotes.values()][0].ready);
+    await phone.tap('#lobbyReady');
+    await shot('countdown');
+    assert.ok(await phone.locator('#lobbyMsg.go').count());
+    assert.deepEqual(errors,[]);
+    return;
+  }
   if (finish) {
     await require('./finishrelay.cjs')({ host, phone, both, draw, wait });
     assert.deepEqual(errors, []);

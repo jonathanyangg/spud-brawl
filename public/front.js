@@ -266,6 +266,8 @@ V.lobby = {
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
       <div class="lh" id="lobbyMsg"></div><div class="seats${line.length >= 3 ? ' roster' : ''}" role="group" aria-label="Room players">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(teamsOn() ? TEAM_COLORS[p.t] : q.color)}"><b><span title="${esc(q.name)}">${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${seatStatus(q)}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`
+      + `<div class="roomNav">${sub ? '<button type="button" data-k="Escape">Back</button>' :
+        `<button type="button" data-room="rdy">Overview</button><button type="button" data-room="mode">Rules</button><button type="button" data-room="inv">${copied ? 'Link copied' : 'Invite'}</button>`}</div>`
       + foot([['Enter', 'Select', 'Enter'], ...(can ? [[ARROWS, 'Change']] : [])], equal() || (ld ? 'You lead this room. Pick a player to hand over the lead or kick them' : 'The leader picks the game and map'));
   },
   first: 'rdy',
@@ -317,9 +319,22 @@ export function lobbyChanged(groups) {
   readyKey = flags;
 }
 // where everyone stands: one row of up to six, the rest behind them in the gaps
+const lineupGap = 1.12, frontCount = n => n > 6 ? Math.ceil(n / 2) : n;
 let lobShot = null;
+function portraitLineup() {
+  const top = $('lobbyMsg').getBoundingClientRect().bottom;
+  const bottom = (qs('.fly') || qs('.col')).getBoundingClientRect().top;
+  const width = innerWidth, height = Math.max(64, bottom - top);
+  const front = frontCount(line.length);
+  // Fit shoulders in short rooms, then show more of the uniform as space allows.
+  const span = Math.max(1.18, (front * lineupGap + (line.length > front ? .72 : .28)) * height / width);
+  const d = span * innerHeight / height / (2 * Math.tan(25 * Math.PI / 360));
+  const y = Math.max(.98, 2.02 - span / 2);
+  const lift = line.length > front ? Math.min(1.9, Math.max(.12, (span - 2.2) * .7)) : .12;
+  return { fov: 25, pos: [0, y + lift, d], at: [0, y, 0], ox: 0, oy: (top + bottom - innerHeight) / (2 * innerHeight) };
+}
 function lineUp() {
-  const n = line.length, front = n > 6 ? Math.ceil(n / 2) : n, W = innerWidth, H = innerHeight, left = W <= H ? 0 : (qs('.col')?.getBoundingClientRect().right || W * 0.28) + 24, frac = (W - left - 24) / W, gap = 1.12;
+  const n = line.length, front = frontCount(n), W = innerWidth, H = innerHeight, left = W <= H ? 0 : (qs('.col')?.getBoundingClientRect().right || W * 0.28) + 24, frac = (W - left - 24) / W, gap = lineupGap;
   line.forEach((p, i) => { p.back = i >= front; const m = p.back ? n - front : front, j = p.back ? i - front : i; p.x = (j - (m - 1) / 2) * gap + (p.back && m === front ? gap / 2 : 0); p.z = p.back ? -1.7 : -Math.abs(j - (m - 1) / 2) * 0.1; });
   // Leave the top quarter clear for the room code and countdown when
   // a solo or duo fills the stage. Portrait uses its own stacked layout.
@@ -648,6 +663,12 @@ function onKey(e) {
 }
 function onClick(e) {
   if (rebinding) return; const q = s => e.target.closest(s), t = q('[data-t]'), k = q('[data-k]'), d = q('[data-d]'), n = q('[data-turn]'), f = q('[data-f]');
+  const shortcut = q('[data-room]')?.dataset.room;
+  if (shortcut && scr === 'lobby' && !sub) {
+    if (shortcut === 'inv') return invite(settings.room);
+    if (focus(shortcut)) qs('[data-f="' + shortcut + '"]').scrollIntoView({ block: 'start' });
+    return;
+  }
   if (t) { const s = t.dataset.t; if (s[0] === 'c' && s.length === 2) { camoTab = s === 'c1'; sub = null; stage({}); point(null); return draw(); } return go(s); }
   if (k) { if (k.dataset.k) onKey({ key: k.dataset.k, target: document.body, preventDefault() {} }); return; }
   if (n) { const s = +n.dataset.turn; if (scr === 'op') turn(s * 2.6); else view.push(s); return; }
@@ -666,7 +687,10 @@ function shots(snap) {
   if (onLobbyStage()) {
     if (!lobShot) lineUp();
     const angle = line.length <= 2 ? 0.94 : 0.32;
-    setMen(line.map(({ e, x, z }) => (e === player ? { ...own, own: false, color: e.color, x, z, turn: angle - x * 0.12 } : { id: e.peer, uniform: P.LOOKS[e.sk] ? e.sk : 'olive', camo: P.LOOKS[e.cm] ? e.cm : 'factory', gun: WEAPONS[e.weapon] ? e.weapon : 3, suppressed: !!e.su, color: e.color, x, z, turn: angle - x * 0.12 }))); shot(lobShot, snap); return;
+    setMen(line.map(({ e, x, z }) => (e === player ? { ...own, own: false, color: e.color, x, z, turn: angle - x * 0.12 } : { id: e.peer, uniform: P.LOOKS[e.sk] ? e.sk : 'olive', camo: P.LOOKS[e.cm] ? e.cm : 'factory', gun: WEAPONS[e.weapon] ? e.weapon : 3, suppressed: !!e.su, color: e.color, x, z, turn: angle - x * 0.12 })));
+    if (scr === 'lobby' && innerWidth <= innerHeight) shot(portraitLineup(), true);
+    else shot(lobShot, snap);
+    return;
   }
   const portraitPlay = scr === 'play' && innerWidth <= innerHeight;
   setMen([{ ...own, turn: scr === 'op' || portraitPlay ? 0.98 : 0.5 }]); const wide = innerWidth / innerHeight;
@@ -728,5 +752,5 @@ export function initFront() {
   let drag = null; const T = $('turner'); T.addEventListener('pointerdown', e => { drag = [e.clientX, e.timeStamp]; ST.spin = 0; T.setPointerCapture(e.pointerId); });
   T.addEventListener('pointermove', e => { if (!drag) return; const d = (e.clientX - drag[0]) * 0.0095, dt = Math.max(1, e.timeStamp - drag[1]) / 1000; ST.yaw += d; ST.spin = calm ? 0 : clamp(d / dt, -7, 7); drag = [e.clientX, e.timeStamp]; });
   const end = e => { if (drag && e.timeStamp - drag[1] > 90) ST.spin = 0; drag = null; }; T.addEventListener('pointerup', end); T.addEventListener('pointercancel', end);
-  addEventListener('resize', () => { if (!up) return; lineUp(); if (scr !== 'guns' && scr !== 'smith') shots(scr === 'play'); if (scr === 'smith') place(); });
+  addEventListener('resize', () => { if (!up) return; lineUp(); if (scr !== 'guns' && scr !== 'smith') shots(scr === 'play' || scr === 'lobby'); if (scr === 'smith') place(); });
 }

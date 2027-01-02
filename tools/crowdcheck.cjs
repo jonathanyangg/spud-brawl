@@ -43,6 +43,11 @@ module.exports = async function crowd({ host, phone, both, draw, shot, wait, url
     await fill(5);
     await roster(host, 6);
     await layout(host, 6);
+    const lineup = process.argv.includes('--lineup') && require('./lineup.cjs');
+    if (lineup) {
+      await lineup(host,draw,6,320,568);
+      await host.setViewportSize({width:1024,height:640});
+    }
     await fill(11);
     await roster(host, 12);
     await phone.goto(url + '#room=' + code, { timeout: 120000 });
@@ -60,6 +65,10 @@ module.exports = async function crowd({ host, phone, both, draw, shot, wait, url
         const teams = [player, ...net.remotes.values()].map(e => e.team);
         return [game, net.map, net.cfg.ts, net.cfg.lim, teams.filter(t => t === 0).length, teams.filter(t => t === 1).length];
       }), ['tdm', 'depot', 6, 20, 6, 6]);
+    }
+    if (lineup) {
+      await lineup(phone,draw,12,390,844);
+      await lineup(phone,draw,12,320,568);
     }
     await shot('portrait');
     const before = await phone.$eval('.seats', e => e.scrollTop = e.scrollHeight);
@@ -87,6 +96,14 @@ module.exports = async function crowd({ host, phone, both, draw, shot, wait, url
     await both(pg => wait(pg, k => __spud.net.host === k, guest));
     await both(draw);
     assert.equal(await host.locator('.lpop').count(), 0);
+    if (lineup) {
+      await phone.setViewportSize({width:320,height:568});
+      await draw(phone);
+      await phone.tap(seat(leader));
+      await shot('leader');
+      await phone.tap('[data-f=a_no]');
+      assert.equal(await phone.locator('.lpop').count(),0);
+    }
     await phone.tap(seat(leader));
     await draw(phone);
     assert.equal(await phone.locator('.lpop h4').textContent(), 'LongHostName1234');
