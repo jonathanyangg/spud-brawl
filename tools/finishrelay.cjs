@@ -56,6 +56,7 @@ module.exports = async ({ host, phone, both, draw, wait }) => {
   await draw(host);
   await phone.tap('[data-f=equip_c0woodland]');
   await check(0, 'woodland', true);
+  if (process.argv.includes('--stagekit')) return require('./stagekit.cjs')({host,phone,draw,wait,tier});
   if (process.argv.includes('--peerkit')) return require('./peerkit.cjs')({host,phone,both,wait,tier});
   await phone.tap('#tab-guns');
   await phone.tap('[data-f=s_0]');

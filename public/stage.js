@@ -28,7 +28,7 @@ function build(renderer) {
   new THREE.TextureLoader().load('/ui/bg.v1.webp', x => { x.colorSpace = THREE.SRGBColorSpace; bg = x; ST.scene.background = x; ST.scene.backgroundIntensity = 0.86; });
   ST.scene.background = new THREE.Color(0x121a21);
 }
-// who's on it: [{ id, uniform, camo, gun, color, x, z, turn, own }]. own: turned by dragging
+// who's on it: [{ id, uniform, camo, gun, suppressed, color, x, z, turn, own }]. own: turned by dragging
 export function setMen(list) {
   const keep = new Set(list.map(m => m.id));
   for (const [id, m] of ST.men) if (!keep.has(id)) { drop(m); ST.men.delete(id); }
@@ -66,7 +66,7 @@ export function drawStage(renderer, dt) {
   for (const m of ST.men.values()) {
     const { x = 0, z = 0, turn: a = 0, own, gun = 3 } = m.w, slow = still ? 1 : 1 - Math.exp(-dt * 5); m.turn += (a - m.turn) * slow;
     m.g.position.set(x, 0, z); m.mesh.rotation.y = Math.PI + m.turn + (own ? ST.yaw : 0); if (hasModel(m.mesh)) topDetail(m.mesh);
-    idleSoldier(m.mesh, dt, gun);
+    idleSoldier(m.mesh, dt, gun, m.w.suppressed);
   }
   const tm = renderer.toneMapping, ex = renderer.toneMappingExposure; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.2;
   ST.scene.environmentIntensity = Q.maps ? 1 : 0.8; renderer.render(ST.scene, C); renderer.toneMapping = tm; renderer.toneMappingExposure = ex;

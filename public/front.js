@@ -312,7 +312,7 @@ export function lobbyChanged(groups) {
   if (onLobbyStage() && line.some(({ e }) => {
     if (e === player) return false;
     const w = ST.men.get(e.peer)?.w;
-    return !w || w.gun !== e.weapon || w.camo !== e.cm || w.uniform !== e.sk;
+    return !w || w.gun !== e.weapon || w.camo !== e.cm || w.uniform !== e.sk || w.suppressed !== !!e.su;
   })) shots();
   readyKey = flags;
 }
@@ -543,7 +543,10 @@ V.op = {
   html: () => head('Operator') + `<div class="col tight uni">${uniforms().map(id => { const ok = P.uniformUnlocked(prog, id); return `<button type="button" class="row ${ok ? '' : 'off'}" data-f="u_${id}" data-key="${id}" aria-pressed="${prog.uniform === id}"><span class="l">${chip(id)}<span class="n">${P.LOOKS[id].name}${tag('u' + id)}</span>${prog.uniform === id ? dot : ok ? '' : P.EVENT_LOOKS.some(e => e[0] === id) ? lock('Event') : lock(unlockOf(id))}</span></button>`; }).join('')}</div><div class="opi" id="opi"></div>${turnHint()}${sub === 'buy' ? buyBox(pick) : ''}` + foot([BACK, ['Enter', 'Wear', 'Enter'], [ARROWS, 'Turn']], 'Your uniform is what other players see'),
   get first() { return 'u_' + prog.uniform; },
   turn(id, d) { turn(-d * 2.2); return true; },
-  focus(id) { if (id.startsWith('b_')) return; const k = look = id.slice(2), ok = P.uniformUnlocked(prog, k); looked('u' + k); $('opi').innerHTML = `<h2>${P.LOOKS[k].name}</h2>${kv([['Unlock', unlockOf(k)], ['Status', prog.uniform === k ? '<em>Wearing</em>' : ok ? 'Ready to wear' : price(k) ? 'For sale' : 'Locked'], ['Matches', prog.matches], ['Won', prog.wins]])}`; },
+  focus(id) { if (id.startsWith('b_')) return; const k = look = id.slice(2), ok = P.uniformUnlocked(prog, k); looked('u' + k);
+    // Focus previews only. Lobby presence continues to use the worn uniform.
+    if (ST.men.get('me')?.w.uniform !== k) shots();
+    $('opi').innerHTML = `<h2>${P.LOOKS[k].name}</h2>${kv([['Unlock', unlockOf(k)], ['Status', prog.uniform === k ? '<em>Wearing</em>' : ok ? 'Ready to wear' : price(k) ? 'For sale' : 'Locked'], ['Matches', prog.matches], ['Won', prog.wins]])}`; },
   enter(id) { const k = id.slice(2); if (id.startsWith('b_')) return buyEnter(id, u => { prog.uniform = u; }, 'u_'); if (P.uniformUnlocked(prog, k)) { prog.uniform = k; changed(); return draw(id); } if (price(k)) { pick = k; open('buy', 'b_yes'); } },
 };
 
@@ -658,13 +661,22 @@ const slide = e => { const r = qs(`[data-sl="${sliding}"]`)?.getBoundingClientRe
 // your soldier on the main menu and Operator, everyone in the lobby
 const onLobbyStage = () => scr === 'lobby' || (state === 'lobby' && (scr === 'me' || scr === 'set'));
 function shots(snap) {
-  const own = { id: 'me', uniform: scr === 'op' && look ? look : prog.uniform, gun: prog.loadout[0], camo: prog.camo[prog.loadout[0]], color: '#4a5240', own: scr === 'op' };
+  const primary = P.armedWeapon(prog, prog.loadout[0]);
+  const own = { id: 'me', uniform: scr === 'op' && look ? look : prog.uniform, gun: primary.id, suppressed: !!primary.sup, camo: prog.camo[primary.id], color: '#4a5240', own: scr === 'op' };
   if (onLobbyStage()) {
     if (!lobShot) lineUp();
-    setMen(line.map(({ e, x, z }) => (e === player ? { ...own, own: false, color: e.color, x, z, turn: 0.32 - x * 0.12 } : { id: e.peer, uniform: P.LOOKS[e.sk] ? e.sk : 'olive', camo: P.LOOKS[e.cm] ? e.cm : 'factory', gun: WEAPONS[e.weapon] ? e.weapon : 3, color: e.color, x, z, turn: 0.32 - x * 0.12 }))); shot(lobShot, snap); return;
+    const angle = line.length <= 2 ? 0.94 : 0.32;
+    setMen(line.map(({ e, x, z }) => (e === player ? { ...own, own: false, color: e.color, x, z, turn: angle - x * 0.12 } : { id: e.peer, uniform: P.LOOKS[e.sk] ? e.sk : 'olive', camo: P.LOOKS[e.cm] ? e.cm : 'factory', gun: WEAPONS[e.weapon] ? e.weapon : 3, suppressed: !!e.su, color: e.color, x, z, turn: angle - x * 0.12 }))); shot(lobShot, snap); return;
   }
-  setMen([{ ...own, turn: scr === 'op' ? 0.4 : 0.5 }]); const wide = innerWidth / innerHeight;
-  if (scr === 'op') shot({ fov: 29.5, pos: [0, 1.05, 5.2], at: [0, 0.94, 0], ox: 0.02 * wide, oy: -0.04 }, snap);
+  setMen([{ ...own, turn: scr === 'op' ? 0.98 : 0.5 }]); const wide = innerWidth / innerHeight;
+  if (scr === 'op' && getComputedStyle(root).getPropertyValue('--preview-top')) {
+    // Fit head to boots inside the draggable space, leaving room to rotate a rifle.
+    const box = $('turner').getBoundingClientRect();
+    const d = 4.1 * innerHeight / Math.max(100, Math.min(box.height, box.width * 1.12));
+    shot({ fov: 29.5, pos: [0, 1.05, d], at: [0, 0.94, 0],
+      ox: (box.left + box.width / 2 - innerWidth / 2) / innerHeight,
+      oy: (box.top + box.height / 2 - innerHeight / 2) / innerHeight }, snap);
+  } else if (scr === 'op') shot({ fov: 29.5, pos: [0, 1.05, 5.2], at: [0, 0.94, 0], ox: 0.02 * wide, oy: -0.04 }, snap);
   else shot({ fov: 25.5, pos: [0, 1.5, 2.5], at: [0, 1.4, 0], ox: scr === 'play' && !sub ? 0.16 : scr === 'play' || scr === 'create' ? 0.36 : 0.5, oy: 0.02 }, snap);
 }
 export const frontUp = () => up;

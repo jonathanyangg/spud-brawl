@@ -508,7 +508,7 @@ export function detailFor(g, camera) {
 }
 export const topDetail = g => setLod(g.userData.model, 0); // close up in the menus
 // standing about in the menus. gun: what they hold (null: arms at their sides)
-export function idleSoldier(g, dt, gun = 3) { if (g.userData.model) poseModel(g, IDLE, dt, { ...NOCTX, gunId: gun ?? 3, gun: gun !== null }); }
+export function idleSoldier(g, dt, gun = 3, suppressed = false) { if (g.userData.model) poseModel(g, IDLE, dt, { ...NOCTX, gunId: gun ?? 3, suppressed, gun: gun !== null }); }
 export const hasModel = g => !!g?.userData.model;
 // a still copy that can fall: a soldier with no name, holding the pose this one had
 export function fallenCopy(g, make) {

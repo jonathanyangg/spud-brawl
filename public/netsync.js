@@ -62,7 +62,7 @@ export function netSend(force) {
   const t = performance.now(); if (!force && t < net.sendAt) return; net.sendAt = t + 33;
   // The lobby stage shows the saved primary, even if the previous match
   // ended on a different slot or the next match forces a special weapon.
-  const p = player, lobby = state === 'lobby', wi = lobby ? prog.loadout[0] : p.guns[p.weapon].id;
+  const p = player, lobby = state === 'lobby', weapon = lobby ? P.armedWeapon(prog, prog.loadout[0]) : p.guns[p.weapon], wi = weapon.id;
   net.room.presence({ v: 1, n: p.name, c: p.color, m: net.m,
     p: [r2(p.pos.x), r2(p.pos.y), r2(p.pos.z)], yw: r2(p.yaw), pt: r2(p.pitch), w: wi,
     a: state === 'playing' && p.alive ? 1 : 0, dd: p.alive ? 0 : 1, hp: Math.ceil(p.hp), k: p.kills, d: p.deaths, ev: net.ev,
@@ -70,7 +70,7 @@ export function netSend(force) {
     bs: net.finals === net.m && net.botTeams?.length && !botHost() ? Array.from(net.bots.values(), b => b.bid) : undefined,
     bt: botHost() ? botState() : undefined, sto: botHost() && oneLife() ? stormState() : undefined, tsc: botHost() && teamsOn() ? teamScore() : undefined,
     th: botHost() && game === 'tdm' ? teams.humans.history() : undefined,
-    sk: prog.uniform, cm: prog.camo[wi], lv: P.level(prog), su: lobby ? 0 : quiet(p.guns[p.weapon]), lb: lobby ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
+    sk: prog.uniform, cm: prog.camo[wi], lv: P.level(prog), su: quiet(weapon), lb: lobby ? 1 : 0, rd: readyHere() && net.ready ? 1 : 0, ov: state === 'over' ? 1 : 0,
     vh: p.vehicle && p.alive ? [...vehicleState(p.vehicle), p.vehicle.parkRev] : undefined,
     vp: game === 'br' ? parkedState(net.myPeer, botHost()) : undefined,
     rl: p.reloading && p.alive ? r2(p.reloadEnd - p.reloadStart) : undefined,

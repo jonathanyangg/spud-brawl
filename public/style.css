@@ -839,3 +839,22 @@ html.touch #specBtns .btn{min-height:44px;min-width:44px}
 @media(max-width:720px) and (orientation:landscape),(max-width:340px){
   #pls~.eq:has(.dot:nth-child(4)) .dot{display:none}
 }
+
+/* Keep the Operator visible while scrolling uniforms on small screens. */
+@media (orientation:portrait),(max-width:940px),(max-height:480px){
+  #front[data-s=op]{--preview-top:12rem;--preview-end:5.6rem;--preview-left:calc(var(--x) + 222px)}
+  #front[data-s=op] #turner{inset:var(--preview-top) 0 var(--preview-end) var(--preview-left)}
+  [data-s=op] .uni{width:222px;top:calc(var(--preview-top) + 6px);max-height:calc(100% - var(--preview-top) - var(--preview-end) - 8px)}
+  [data-s=op] .uni .row{flex:none;min-height:44px}
+  [data-s=op] .opi{display:none}
+  [data-s=op] .turn{left:calc(var(--preview-left) + 8px);right:8px;top:calc((100% + var(--preview-top) - var(--preview-end)) / 2);bottom:auto;transform:translateY(-50%);justify-content:space-between}
+  [data-s=op] .turn span{display:none}
+  [data-s=op] .turn button{width:44px;height:44px}
+}
+@media(max-height:480px){
+  #front[data-s=op]{--preview-top:62px;--preview-end:30px}
+}
+@media(orientation:portrait){
+  #front[data-s=op]{--preview-left:0px;--preview-end:calc(30% + 5.6rem)}
+  [data-s=op] .uni{top:calc(100% - var(--preview-end));width:calc(100% - 2 * var(--x));max-height:30%}
+}
