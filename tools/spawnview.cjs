@@ -26,6 +26,11 @@ async function main() {
     await page.evaluate(async () => {
       __spud.startGame();
     });
+    if (process.argv.includes("--routes")) {
+      await require("./spawnroutes.cjs")(page);
+      assert.deepEqual(errors,[]);
+      return;
+    }
     if (process.argv.includes("--fair")) {
       await require("./spawnfair.cjs")(page);
       assert.deepEqual(errors,[]);

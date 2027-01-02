@@ -680,24 +680,31 @@ export function placeSpawn(e, [x,z], dx, dz) {
 export function spawnView(pos, yaw) {
   const eye = new V3(pos.x, pos.y + EYE, pos.z), dir = new V3();
   // An eye ray can pass over a crate or skim a corner the body cannot clear.
-  // Check only the first few steps, and only at spawn time.
+  // Check 0.6 seconds at walking speed. Match moveEntity's X then Z
+  // resolution so a diagonal that clips a corner isn't treated as open.
+  const steps = 36, stride = MOVE.walk / 60, turns = 16;
   const probe = { pos: new V3() };
   const score = angle => {
     fwdVec(angle, 0, dir);
     const sight = rayWorld(eye, dir, 5);
     // Rank blocked views below open ones. Break ties by walkable distance.
     if (sight < 4) return sight;
-    for (let i = 1; i <= 9; i++) {
-      probe.pos.copy(pos).addScaledVector(dir, i * 0.2);
-      if (Math.max(Math.abs(probe.pos.x), Math.abs(probe.pos.z)) > LIMIT - R || !canStand(probe))
-        return 4 + i / 10;
+    probe.pos.copy(pos);
+    const dx = dir.x * stride, dz = dir.z * stride;
+    for (let i = 1; i <= steps; i++) {
+      probe.pos.x += dx;
+      if (Math.abs(probe.pos.x) > LIMIT - R || !canStand(probe)) return 4 + i / (steps + 1);
+      probe.pos.z += dz;
+      if (Math.abs(probe.pos.z) > LIMIT - R || !canStand(probe)) return 4 + i / (steps + 1);
     }
     return 5;
   };
   let best = yaw, clearance = score(yaw);
-  for (let i = 1; i <= 8 && clearance < 5; i++) {
+  // Only search the gaps between headings when no standard angle fits.
+  for (let i = 1; i <= turns * 2 && clearance < 5; i++) {
+    const offset = i <= turns ? i : i - turns - 0.5;
     for (const sign of [1, -1]) {
-      const angle = yaw + sign * i * Math.PI / 8;
+      const angle = yaw + sign * offset * Math.PI / turns;
       const candidate = score(angle);
       if (candidate > clearance) { best = angle; clearance = candidate; }
       if (clearance === 5) break;
