@@ -208,7 +208,7 @@ V.play = {
   turn(id, d) { if (id === 'net') { settings.mode = settings.mode === 'online' ? 'bots' : 'online'; fix(); saveSettings(); } else if (!turnSetup(id, d)) return false; draw(id); return true; },
   enter(id) {
     if (id.startsWith('equip_') || id.startsWith('dismiss_')) return handleReward(id);
-    if (id === 'go') return startGame(); if (id === 'find') return open('find', 'join'); if (id === 'new') { code = freshCode(); return go('create'); }
+    if (id === 'go') return startGame(); if (id === 'find') return open('find', 'join'); if (id === 'new') { code = freshCode(); copied = false; return go('create'); }
     if (id === 'name') { go('me'); $('nameIn').focus(); $('nameIn').select(); return; } if (id === 'card') return enterSetup('map');
     if (id === 'join') return joinCode(readRoom($('joinIn'), true)); if (id.startsWith('r_')) { const r = roomList.list?.find(room => room.code === id.slice(2)); if (r && !r.busy && r.players < r.max) joinCode(r.code); return; }
     if (!enterSetup(id)) this.turn(id, 1);
@@ -234,8 +234,8 @@ export function drawRooms() {
 V.create = {
   html() {
     const S = setup();
-    return head('Create a room', tabs(), 'play') + `<div class="col">${row('make', 'Create room', '', S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', '', 'id="makeBtn"')}${nextCamo(S.g)}${rows(S)}
-      <div class="row inp"><label class="l" for="roomIn"><span class="n">Room code</span><input type="text" id="roomIn" autocapitalize="none" enterkeyhint="go" autocomplete="off" spellcheck="false" value="${esc(code)}"></label></div>${row('inv', 'Copy invite link', copied ? val('Copied') : '', 'Opening it brings your friend straight to this room.')}</div>${flys()}${card(S)}` + foot([BACK, ['Enter', 'Select', 'Enter'], [ARROWS, 'Change']], 'You lead the room you create');
+    return head('Create a room', tabs(), 'play') + `<div class="col">${row('make', 'Create room', val(S.c.pub === false ? 'Code only' : 'Public'), S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', '', 'id="makeBtn"')}<div class="roomOptions">${nextCamo(S.g)}${rows(S)}
+      <div class="row inp"><label class="l" for="roomIn"><span class="n">Room code</span><input type="text" id="roomIn" autocapitalize="none" enterkeyhint="go" autocomplete="off" spellcheck="false" value="${esc(code)}"></label></div>${row('inv', 'Copy invite link', val(copied ? 'Copied' : ''), 'Opening it brings your friend straight to this room.')}</div></div>${flys()}${card(S)}` + foot([BACK, ['Enter', 'Select', 'Enter'], [ARROWS, 'Change']], 'You lead the room you create');
   },
   first: 'make', focus: peek,
   turn(id, d) { if (sub || !turnSetup(id, d)) return false; draw(id); return true; },
@@ -248,7 +248,22 @@ V.create = {
     if (id === 'card') return enterSetup('map'); enterSetup(id);
   },
 };
-async function invite(c) { if (!await copyInvite(c)) return; copied = true; if (scr === 'create' || scr === 'lobby') draw(foc); setTimeout(() => { copied = false; if (up && (scr === 'create' || scr === 'lobby') && !sub) draw(foc); }, 1800); }
+// Keep the room input, selection and scroll position intact as feedback expires.
+let copyTimer;
+function showCopy(done) {
+  copied = done;
+  if (scr !== 'create' && scr !== 'lobby') return;
+  const value = qs('[data-f=inv] .v'), shortcut = qs('[data-room=inv]');
+  if (value) value.textContent = scr === 'create' ? (done ? 'Copied' : '') : (done ? 'Link copied' : settings.room);
+  if (shortcut) shortcut.textContent = done ? 'Link copied' : 'Invite';
+}
+async function invite(c) {
+  if (!await copyInvite(c)) return;
+  if (c !== (scr === 'create' ? code.trim().toLowerCase() : settings.room)) return;
+  clearTimeout(copyTimer);
+  showCopy(true);
+  copyTimer = setTimeout(() => showCopy(false), 1800);
+}
 
 // ---------- the lobby: everyone in the room lined up, until everyone is ready ----------
 const isHost = () => net.host === net.myPeer, idOf = e => (e === player ? 'me' : e.peer);
@@ -620,10 +635,10 @@ function hint(e) {
   let h = qs('.hint', col); if (!h) { if (!x) return; col.insertAdjacentHTML('beforeend', '<p class="hint"></p>'); h = qs('.hint', col); } h.innerHTML = x ? x.innerHTML : '';
 }
 function draw(id) {
-  if (!up) return; const cols = qa('.col').map(c => c.scrollTop), s0 = root.dataset.s, joining = $('joinIn')?.value;
+  if (!up) return; const cols = qa('.col,.roomOptions').map(c => c.scrollTop), s0 = root.dataset.s, joining = $('joinIn')?.value;
   const rosterTop = scr === 'lobby' && qs('.seats')?.scrollTop;
   root.dataset.s = scr; root.classList.toggle('sub', !!sub); root.classList.toggle('thr', scr === 'guns' && sub === 'thr'); $('profile').hidden = scr !== 'me'; $('nameIn').disabled = state !== 'menu';
-  ui.innerHTML = V[scr].html(); spots = {}; if (s0 === scr) qa('.col').forEach((c, i) => { c.scrollTop = cols[i] || 0; }); if (joining && $('joinIn')) $('joinIn').value = joining;
+  ui.innerHTML = V[scr].html(); spots = {}; if (s0 === scr) qa('.col,.roomOptions').forEach((c, i) => { c.scrollTop = cols[i] || 0; }); if (joining && $('joinIn')) $('joinIn').value = joining;
   const want = id || V[scr].first; foc = null; V[scr].drawn?.(); if (foc !== want && !focus(want)) focus(V[scr].first); shots(); if (scr === 'smith') place();
   if (rosterTop) qs('.seats').scrollTop = rosterTop;
 }
@@ -737,7 +752,7 @@ export function initFront() {
   setVolume(settings.vol); setMusicOn(settings.music); fix();
   ui.addEventListener('input', e => {
     if (e.target.id === 'joinIn') $('roomError').hidden = true;
-    if (e.target.id === 'roomIn') code = e.target.value;
+    if (e.target.id === 'roomIn') { code = e.target.value; if (copied) showCopy(false); }
     if (['roomIn', 'joinIn'].includes(e.target.id)) e.target.setCustomValidity('');
   });
   $('nameIn').value = settings.name; $('nameIn').addEventListener('input', () => { settings.name = $('nameIn').value.trim() || 'Soldier'; saveSettings(); const n = qs('#me i'); if (n) n.textContent = settings.name; });
