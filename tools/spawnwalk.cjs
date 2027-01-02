@@ -66,16 +66,30 @@ module.exports = async function spawnWalk(host, guest, wait, map) {
   });
   assert.deepEqual(start.slice(0,4),[true,100,true,true]);
   await shot('respawn');
+  // Walk out while the shooter backs up in the open lane. Synchronize on
+  // actual peer snapshots so a delayed relay cannot masquerade as movement.
   await guest.keyboard.down('w');
-  const distance = await guest.evaluate(([x,z,yaw]) => {
-    for (let i=0; i<16; i++) qa.frame();
-    const p = qa.player;
-    qa.send();
-    return -(p.pos.x-x)*Math.sin(yaw) - (p.pos.z-z)*Math.cos(yaw);
-  }, start.slice(4));
+  await host.keyboard.down('s');
+  const pair = [guest,host];
+  let positions;
+  for (let group=0; group<6; group++) {
+    positions = await Promise.all(pair.map(page => page.evaluate(() => {
+      for (let i=0; i<6; i++) qa.frame();
+      qa.send();
+      return [qa.player.pos.x,qa.player.pos.z];
+    })));
+    await Promise.all(pair.map((page,i) => wait(page, ([x,z]) =>
+      qa.other().alive && Math.hypot(qa.other().target.x-x,qa.other().target.z-z)<.02,positions[1-i])));
+  }
   await guest.keyboard.up('w');
-  assert.ok(distance > 1, 'Walked forward after respawn: ' + distance);
+  await host.keyboard.up('s');
+  const [x,z,yaw] = start.slice(4);
+  const distance = -(positions[0][0]-x)*Math.sin(yaw) - (positions[0][1]-z)*Math.cos(yaw);
+  assert.ok(distance > 3.3, 'Walked forward after respawn: ' + distance);
+  assert.ok(Math.hypot(positions[1][0]-lane[0][0],positions[1][1]-lane[0][1]) > 2);
   await wait(host, () => qa.other().deaths === 1 && qa.other().alive);
+  await guest.evaluate(() => qa.draw());
+  await shot('exit');
   // Probe the damage boundary at 60 Hz, then model a stationary target
   // taking one 13 HP body hit every 100 ms. No protection extension.
   const timing = await guest.evaluate(() => {
