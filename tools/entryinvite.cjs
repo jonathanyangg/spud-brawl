@@ -10,6 +10,7 @@ async function main() {
   const port = 28787, url = 'http://localhost:' + port + '/', code = 'spud-entry';
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: String(port) } });
   const errors = [], releases = [];
+  const recover = process.argv.includes('--recover');
   let browser;
   try {
     await Promise.race([once(server.stdout, 'data'), once(server, 'exit').then(() => { throw Error('Local relay unavailable'); })]);
@@ -22,7 +23,11 @@ async function main() {
       page.setDefaultTimeout(120000);
       page.on('pageerror', e => errors.push(e.name));
       const gate = new Promise(resolve => releases.push(resolve));
-      await page.route('**/models/soldier.v1.glb', async route => {
+      let previews = 0;
+      await page.route('**/models/{operator,soldier}.v1.glb', async route => {
+        const preview = route.request().url().endsWith('operator.v1.glb');
+        if (recover && (!preview || ++previews===1)) return route.abort();
+        if (!recover && preview) return route.continue();
         await gate;
         await route.continue().catch(() => {}); // teardown can cancel a held request
       });
@@ -42,6 +47,39 @@ async function main() {
     await wait(host, () => __spud.state === 'lobby' && __spud.net.status === 'ready');
     assert.equal(host.url(), url + '#room=' + code);
     await guest.goto(host.url(), { waitUntil: 'domcontentloaded' });
+    if (recover) {
+      await both(pg => wait(pg, async () => {
+        const { ST } = await import('/stage.js');
+        return __spud.state === 'lobby' && ST.men.size===2 &&
+          [...ST.men.values()].every(m=>m.mesh.userData.fallbackGun);
+      }));
+      await host.click('#lobbyReady');
+      await wait(guest, () => __spud.net.remotes.values().next().value.ready);
+      await both(pg=>pg.evaluate(async ()=>{
+        const {ST} = await import('/stage.js');
+        window.before = {ST, meshes:[...ST.men.values()].map(m=>m.mesh), button:document.querySelector('#lobbyReady')};
+        dispatchEvent(new Event('online'));
+      }));
+      await shot(host,'lobby-before');
+      for (const release of releases) release();
+      await both(pg=>wait(pg,()=>before.meshes.every(m=>m.userData.model?.gunId>=0)));
+      await both(async pg=>{
+        assert.ok(await pg.evaluate(()=>before.button===document.querySelector('#lobbyReady') &&
+          [...before.ST.men.values()].every((m,i)=>m.mesh===before.meshes[i] && !m.mesh.userData.fallbackGun)));
+      });
+      assert.ok(await host.evaluate(()=>__spud.net.ready));
+      await shot(host,'lobby-restored');
+      await guest.tap('#lobbyReady');
+      await both(pg=>wait(pg,async ()=>{
+        const {vm} = await import('/viewmodel.js');
+        let arms=false;
+        vm.root.parent.traverseVisible(m=>{if(m.isSkinnedMesh) arms=true;});
+        return __spud.state==='playing' && arms && __spud.net.remotes.size===1;
+      }));
+      assert.deepEqual(errors,[]);
+      console.log('Both lobbies recovered in place, stayed ready and spawned with skinned arms');
+      return;
+    }
     await both(pg => wait(pg, async () => {
       const { ST } = await import('/stage.js');
       return __spud.state === 'lobby' && __spud.net.remotes.size === 1 && ST.men.size === 2 &&

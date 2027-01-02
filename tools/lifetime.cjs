@@ -16,7 +16,13 @@ async function main() {
     page.setDefaultTimeout(120000);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.route('**/models/*.glb', async route => { await gate; await route.continue().catch(()=>{}); });
+    const recover = process.argv.includes('--recover');
+    let previews = 0;
+    await page.route('**/models/*.glb', async route => {
+      if (recover && (!route.request().url().endsWith('operator.v1.glb') || ++previews === 1)) return route.abort();
+      await gate;
+      await route.continue().catch(()=>{});
+    });
     await page.addInitScript(() => {
       localStorage.spudbrawl = JSON.stringify({quality:'low',mode:'bots',game:'tdm',ts:3,map:'depot'});
       window.requestAnimationFrame = () => 0;
@@ -37,6 +43,11 @@ async function main() {
       return g.scene.children.filter(o=>o.userData.vestM && !g.ents.some(e=>e.mesh===o)).length;
     });
     release();
+    if (recover) {
+      await page.evaluate(() => dispatchEvent(new Event('online')));
+      await page.waitForFunction(() => __spud.MODELS.files.get('/models/operator.v1.glb')?.state === 'ready', null, {polling:100});
+      assert.equal(previews,2);
+    }
     await page.waitForFunction(() => !__spud.MODELS.pending, null, {polling:100});
     const result = await page.evaluate(async rounds => {
       const {g,retired} = qa;

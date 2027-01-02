@@ -1,4 +1,4 @@
-// node tools/firstplay.cjs [--high] [--swaps] [--cold|--late|--late-preview|--no-preview|--no-detail|--offline]
+// node tools/firstplay.cjs [--high] [--swaps] [--cold|--late|--late-preview|--no-preview|--no-detail|--offline|--recover]
 // Real frames and the actual loading screen. Only the model responses are controlled.
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -7,7 +7,7 @@ const { chromium } = require('playwright');
 
 async function main() {
   const tier = process.argv.includes('--high') ? 'high' : 'low';
-  const mode = process.argv.find(a => ['--cold','--no-preview','--no-detail','--offline','--late','--late-preview'].includes(a)) || '--delay';
+  const mode = process.argv.find(a => ['--cold','--no-preview','--no-detail','--offline','--recover','--late','--late-preview'].includes(a)) || '--delay';
   const port = process.env.QA_PORT || '28784';
   const server = spawn(process.execPath, ['server.js'], { env: { PORT: port } });
   let browser, release;
@@ -20,8 +20,14 @@ async function main() {
     const errors = [], requests = [];
     page.on('pageerror',e => errors.push(e.message));
     page.on('request',r => { if (r.url().endsWith('.glb')) requests.push(new URL(r.url()).pathname); });
+    const recovery = mode === '--recover';
+    let previews = 0;
     if (mode !== '--cold') await page.route('**/models/*.glb', async route => {
       const preview = route.request().url().endsWith('operator.v1.glb');
+      if (recovery) {
+        if (!preview || ++previews === 1) return route.abort();
+        await gate;
+      }
       if (mode === '--offline' || mode === (preview ? '--no-preview' : '--no-detail')) return route.abort();
       if (mode === '--late' || (preview ? mode === '--late-preview' : mode === '--delay')) await gate;
       await route.continue().catch(() => {});
@@ -51,7 +57,7 @@ async function main() {
           if (g.player.reloading) q.reloaded = true;
         };
       });
-      if (!['--offline','--late','--cold'].includes(mode)) {
+      if (!['--offline','--recover','--late','--cold'].includes(mode)) {
         await page.waitForFunction(() => qa.ST.men.get('me')?.mesh.userData.model);
         await shot('operator');
       }
@@ -66,7 +72,7 @@ async function main() {
     await page.goto('http://localhost:' + port + '/',{waitUntil:'domcontentloaded'});
     await run();
     assert.ok(await page.evaluate(() => !!qa.arms && !qa.missing));
-    if (mode === '--late' || mode === '--offline') assert.equal(await page.evaluate(() => qa.arms.name),'backupArms');
+    if (recovery || mode === '--late' || mode === '--offline') assert.equal(await page.evaluate(() => qa.arms.name),'backupArms');
     if (mode === '--delay' || mode === '--no-detail') assert.ok(await page.evaluate(() => qa.preview));
     await page.evaluate(() => {
       const {g} = qa;
@@ -76,7 +82,14 @@ async function main() {
     });
     await page.waitForFunction(() => qa.reloaded);
     release();
-    if (!['--offline','--no-detail'].includes(mode)) {
+    if (recovery) {
+      await page.evaluate(() => {
+        for (let i=0;i<5;i++) window.dispatchEvent(new Event('online'));
+      });
+      await page.waitForFunction(() => !!qa.arms?.isSkinnedMesh, null, {timeout:30000});
+      assert.ok(await page.evaluate(() => qa.preview && !qa.g.vm.root.parent.getObjectByName('backupArms')));
+      await shot('restored');
+    } else if (!['--offline','--no-detail'].includes(mode)) {
       await page.waitForFunction(() => !!qa.arms?.material?.normalMap);
       assert.ok(await page.evaluate(() => !qa.g.vm.root.parent.getObjectByName('backupArms')));
     }
@@ -89,7 +102,9 @@ async function main() {
     await page.waitForFunction(() => !qa.g.player.reloading && qa.g.vm.id === 1);
     assert.ok(await page.evaluate(() => !qa.missing && !qa.replaced));
     if (mode === '--delay' || mode === '--late') await shot('detail');
-    assert.equal(requests.filter(p => p.endsWith('operator.v1.glb')).length,1);
+    const count = requests.filter(p => p.endsWith('operator.v1.glb')).length;
+    if (mode === '--offline') assert.ok(count >= 1 && count <= 3);
+    else assert.equal(count,recovery ? 2 : 1);
     assert.equal(requests.filter(p => p.endsWith('soldier.v1.glb')).length,1);
     if (mode === '--cold') {
       await page.reload({waitUntil:'domcontentloaded'});

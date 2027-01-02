@@ -16,6 +16,8 @@ async function main() {
   const mode = clearance && process.argv.includes('--ffa') ? 'ffa' : combat || process.argv.includes('--dom') ? 'dom' : 'tdm';
   const mixed = process.argv.includes('--mixed');
   const views = mixed && process.argv.includes('--views');
+  const recoverRig = views && process.argv.includes('--recover-rig');
+  let previews = 0, details = 0;
   let releaseRig;
   const rigReady = new Promise(resolve => { releaseRig = resolve; });
   const double = mixed && process.argv.includes('--double');
@@ -106,7 +108,15 @@ async function main() {
           }`;
         await route.fulfill({ response, body });
       });
+      if (recoverRig && peer === 'driver02') await page.addInitScript(() => {
+        Object.defineProperty(navigator,'onLine',{configurable:true,value:false});
+      });
       if (views && peer === 'driver02') await page.route('**/models/{soldier,operator}.v1.glb', async route => {
+        if (recoverRig) {
+          const preview = route.request().url().endsWith('operator.v1.glb');
+          if (!preview) { details++; return route.abort(); }
+          if (++previews === 1) return route.abort();
+        }
         if (process.argv.includes('--no-rig')) return route.abort();
         await rigReady;
         await route.continue().catch(() => {});
@@ -198,6 +208,7 @@ async function main() {
     };
     if (mixed) {
       await require('./mixedcamo.cjs')({host,guest,both,wait,reconnect,double,views,releaseRig});
+      if (recoverRig) assert.deepEqual([previews,details],[2,1]);
       assert.deepEqual(errors,[]);
       return;
     }

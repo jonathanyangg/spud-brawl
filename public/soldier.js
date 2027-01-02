@@ -33,10 +33,10 @@ function readRest(gltf) {
   const bones = {}; let arm = null;
   root.traverse(o => { if (o.name === 'Armature') arm = o; if (o.isBone) bones[boneName(o.name)] = { p: o.getWorldPosition(V()), q: o.getWorldQuaternion(new THREE.Quaternion()), parent: o.parent.isBone ? boneName(o.parent.name) : null, lq: o.quaternion.clone() }; });
   // Keep the scene, without retaining the parser and its source buffers.
-  R = { scene: root, bones, armQ: arm.getWorldQuaternion(new THREE.Quaternion()).invert(), hipY: bones.Hips.p.y };
-  R.len = (a, b) => bones[a].p.distanceTo(bones[b].p);
-  R.thigh = R.len('LeftUpLeg', 'LeftLeg'); R.shin = R.len('LeftLeg', 'LeftFoot'); R.upper = R.len('LeftArm', 'LeftForeArm'); R.fore = R.len('LeftForeArm', 'LeftHand');
-  R.ankle = bones.LeftFoot.p.y;
+  const rig = { scene: root, bones, armQ: arm.getWorldQuaternion(new THREE.Quaternion()).invert(), hipY: bones.Hips.p.y };
+  rig.len = (a, b) => bones[a].p.distanceTo(bones[b].p);
+  rig.thigh = rig.len('LeftUpLeg', 'LeftLeg'); rig.shin = rig.len('LeftLeg', 'LeftFoot'); rig.upper = rig.len('LeftArm', 'LeftForeArm'); rig.fore = rig.len('LeftForeArm', 'LeftHand');
+  rig.ankle = bones.LeftFoot.p.y;
   // Parent offsets and inverse rest frames belong to the loaded skeleton.
   // Both first-person grips and full-body poses use these same constants.
   for (const b of Object.values(bones)) if (b.parent) b.offset = b.p.clone().sub(bones[b.parent].p);
@@ -52,7 +52,7 @@ function readRest(gltf) {
   }
   // finger curls: each finger bone's rest rotation turned toward the palm (rest: T-pose, palms down)
   // how: { curl, trigger, thumb } or, for a fitted grip (grips.js), every joint's own angle in a list
-  R.curl = (side, how) => {
+  rig.curl = (side, how) => {
     const out = [], s = side === 'Right' ? -1 : 1;
     for (const f of ['Index', 'Middle', 'Ring', 'Pinky', 'Thumb']) for (const n of [1, 2, 3]) {
       const name = `${side}Hand${f}${n}`, b = bones[name]; if (!b) continue;
@@ -63,8 +63,9 @@ function readRest(gltf) {
     }
     return out;
   };
-  if (fp) { const host = root.getObjectByName('Armature'), lods = pull(/^LOD\d$/); host.add(fp); R.arms = SkeletonUtils.clone(root); fp.removeFromParent(); host.add(...lods); }
-  R.fingers = { grip: { Right: R.curl('Right', { curl: 1.15, trigger: 0.55, thumb: 1 }), Left: R.curl('Left', { curl: 0.95, thumb: 0.5 }) }, claw: { Right: R.curl('Right', { curl: 0.62, trigger: 0.4, thumb: 0.1 }), Left: R.curl('Left', { curl: 0.55, trigger: 0.75, thumb: 0.1 }) }, open: { Right: R.curl('Right', { curl: 0.3, thumb: 0.2 }), Left: R.curl('Left', { curl: 0.3, thumb: 0.2 }) } };
+  if (fp) { const host = root.getObjectByName('Armature'), lods = pull(/^LOD\d$/); host.add(fp); rig.arms = SkeletonUtils.clone(root); fp.removeFromParent(); host.add(...lods); }
+  rig.fingers = { grip: { Right: rig.curl('Right', { curl: 1.15, trigger: 0.55, thumb: 1 }), Left: rig.curl('Left', { curl: 0.95, thumb: 0.5 }) }, claw: { Right: rig.curl('Right', { curl: 0.62, trigger: 0.4, thumb: 0.1 }), Left: rig.curl('Left', { curl: 0.55, trigger: 0.75, thumb: 0.1 }) }, open: { Right: rig.curl('Right', { curl: 0.3, thumb: 0.2 }), Left: rig.curl('Left', { curl: 0.3, thumb: 0.2 }) } };
+  R = rig; // Only publish a fully initialized skeleton.
 }
 
 // ---------- materials ----------
@@ -147,9 +148,10 @@ export function preloadSoldier() {
     for (const b of waiting) attach(b);
     waiting.clear();
   };
-  const preview = loadRigVariant('/models/operator.v1.glb', installed, false).then(g => {
+  const loadPreview = () => loadRigVariant('/models/operator.v1.glb', installed, false).then(g => {
     if (!R) install(g);
   });
+  const preview = loadPreview();
   const full = loadRigVariant(SOLDIER_URL, installed, true).then(g => {
     if (!R) return install(g);
     if (g.materials) {
@@ -161,10 +163,37 @@ export function preloadSoldier() {
       if (o.isSkinnedMesh) detail.set(o.material.name, o.material);
     });
   });
-  Promise.allSettled([preview, full]).then(() => {
+  Promise.allSettled([preview, full]).then(async () => {
+    // The preview includes both the body and the first-person arms. Keep
+    // active actors registered through recovery. dropModel removes retirees.
+    if (!R) await recoverOperator(loadPreview);
+  }).finally(() => {
     pending = false;
     waiting.clear();
   });
+}
+
+// Retry only the small operator after both initial downloads fail. A
+// reconnect can wake a delay early, never start a parallel download.
+export async function recoverOperator(load, browser = window) {
+  for (const delay of [4000, 30000]) {
+    await new Promise(resolve => {
+      const wake = () => {
+        if (browser.navigator.onLine === false) return;
+        browser.removeEventListener('online', wake);
+        browser.clearTimeout(timer);
+        resolve();
+      };
+      const timer = browser.setTimeout(wake, delay);
+      browser.addEventListener('online', wake);
+    });
+    try {
+      await load();
+      return;
+    } catch {
+      // requestModel records failures. Keep the playable fallback on exhaustion.
+    }
+  }
 }
 
 // Upgrade only active materials. No list retaining dead soldiers while

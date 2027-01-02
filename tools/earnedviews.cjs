@@ -1,4 +1,4 @@
-// node tools/teammatch.cjs --mixed --views [--double] [--no-rig]
+// node tools/teammatch.cjs --mixed --views [--double] [--no-rig|--recover-rig]
 const assert = require('node:assert/strict');
 module.exports = async ({host,guest,both,wait,reconnect,double,releaseRig,shot}) => {
   await host.setViewportSize({width:800,height:450});
@@ -40,9 +40,21 @@ module.exports = async ({host,guest,both,wait,reconnect,double,releaseRig,shot})
   };
   await check(0,'reward',false);
   await check(1,'swap',false);
+  const recover = process.argv.includes('--recover-rig');
+  if (recover) await guest.evaluate(()=>{
+    const u=qa.other().mesh.userData;
+    qa.previous = {gun:u.fallbackGun.gun, muzzle:u.muzzle, mesh:qa.other().mesh};
+    delete navigator.onLine;
+    for (let i=0;i<5;i++) dispatchEvent(new Event('online'));
+  });
   releaseRig();
   const loaded = !process.argv.includes('--no-rig');
   if (loaded) await wait(guest,()=>qa.other()?.mesh.userData.model);
+  if (recover) assert.deepEqual(await guest.evaluate(()=>{
+    const r=qa.other(), u=r.mesh.userData;
+    return [r.mesh===qa.previous.mesh, !qa.previous.gun.parent, u.muzzle===qa.previous.muzzle,
+      u.muzzle.parent===u.model.gun, u.model.gunId, u.model.camo.material.map===u.gunM.map];
+  }),[true,true,true,true,1,true]);
   await check(1,'settled',loaded);
   await reconnect(host,guest);
   await check(0,'returned',loaded);
