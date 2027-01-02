@@ -208,7 +208,7 @@ export function updateHUD(dt, viewportHeight) {
   updateSquadHud();
   fx.flash = Math.max(0, fx.flash - dt); $('flashFx').style.opacity = clamp(fx.flash, 0, 1);
   $('stunFx').style.opacity = now < p.stunUntil ? clamp((p.stunUntil - now) / 1.5, 0, 0.8) : 0;
-  if (game === 'zombies' || game === 'aim' || oneLife()) updateScoreTop();
+  if (game === 'zombies' || game === 'aim' || oneLife() || (!leaderCache && !teamsOn())) updateScoreTop();
   $('armorBreak').hidden = !p.alive || !!p.knock || p.armor > 0 || now >= fx.armorUntil;
   $('reloadTxt').hidden = !p.alive || !p.reloading;
   if (p.reloading) {

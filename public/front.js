@@ -281,12 +281,13 @@ function lobbyCount() {
   const n = line.length;
   return `${line.filter(p => ready(p.e)).length} of ${n} ready`;
 }
+const lobbyAction = () => !net.ready && lobbyStatus().practice ? 'Practice alone' : readyAction(net.ready);
 const seatStatus = q => ready(q) ? 'Ready' : q !== player && !q.lobby ? 'In a match' : 'Not ready';
 V.lobby = {
   html() {
     const S = setup(), ld = isHost(), st = lobbyStatus(), can = ld && !st.still, e = pick && net.remotes.get(pick);
-    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', readyAction(net.ready), `<span class="personalReady"${net.ready ? '' : ' hidden'}>Ready</span>`, S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}
-      ${st.canSolo ? row('solo', 'Play solo', '', '', 'soloChoice', '', 'id="lobbySolo"') : ''}${rewardRow()}${nextCamo(S.g)}${rows(S, can)}
+    return head('Online lobby', tabs(), 'play') + `<div class="col">${row('rdy', lobbyAction(), `<span class="personalReady"${net.ready ? '' : ' hidden'}>Ready</span>`, S.g === EVENT.game ? GAMES[S.g] : `${GAMES[S.g]} on ${MAPS[S.map]}`, 'big', `<span class="st"><span id="lobbyCount">${lobbyCount()}</span><span>${S.c.pub ? 'Public room' : 'Private room'}</span></span>`, 'id="lobbyReady"')}
+      ${st.canSolo ? row('solo', st.practice ? 'Practice alone' : 'Play solo', '', '', 'soloChoice', '', 'id="lobbySolo"') : ''}${st.addBots ? row('addBots', 'Add 3 bots', '', '', 'soloChoice', '', 'id="lobbyAddBots"') : ''}${rewardRow()}${nextCamo(S.g)}${rows(S, can)}
       ${row('inv', 'Invite friends', val(copied ? 'Link copied' : esc(settings.room)), 'Copies a link that opens the game in this room.', '', '', 'id="lobbyInvite"')}${row('leave', 'Leave room', '', 'Back to the main menu.', '', '', 'id="lobbyLeave"')}</div>${flys()}
       <div class="lh" id="lobbyMsg" role="status"></div><div class="seats${line.length >= 3 ? ' roster' : ''}" role="group" aria-label="Room players">${line.map((p, i) => { const q = p.e; return `<button type="button" class="seat ${p.back ? 'back' : ''}" data-f="seat_${esc(idOf(q))}" data-i="${i}" style="--tc:${esc(teamsOn() ? TEAM_COLORS[p.t] : q.color)}"><b><span title="${esc(q.name)}">${esc(q.name)}</span><i>${q === player ? P.level(prog) : q.lv || 1}</i></b><span class="s2"><em class="${ready(q) ? 'rdy' : ''}">${seatStatus(q)}</em><u>${(q === player ? net.myPeer : q.peer) === net.host ? 'Leader' : group(p.t)}</u></span></button>`; }).join('')}
       ${sub === 'pl' && e ? `<div class="pop lpop" data-for="${esc(pick)}"><h4>${esc(e.name)}</h4>${row('a_lead', 'Make leader', '', 'They choose the map and settings instead of you.')}${row('a_kick', 'Kick from the room', '', "They can't come back to this room.")}${row('a_no', 'Close')}</div>` : ''}</div>`
@@ -301,6 +302,11 @@ V.lobby = {
   turn(id, d) { if (sub) return false; if (!isHost() || lobbyStatus().still) return ['mode', 'map'].includes(id) || id.startsWith('o_'); return turnSetup(id, d); },
   enter(id) {
     if (id.startsWith('equip_') || id.startsWith('dismiss_')) return handleReward(id);
+    if (id === 'addBots') {
+      // Recheck membership at activation. Wait for the relay to reflect the change.
+      if (lobbyStatus().addBots) setup().put('bots', 3);
+      return focus('rdy');
+    }
     if (id === 'solo') { confirmSolo(); return focus('rdy'); }
     if (id === 'rdy') { net.partyHold = false; net.ready = !net.ready; netSend(true); renderLobbyUI(); return focus('rdy'); } if (id === 'leave') return toMenu(); if (id === 'inv') return invite(settings.room);
     if (id.startsWith('seat_')) { const p = id.slice(5); if (p === 'me' || !isHost()) return; pick = p; return open('pl', 'a_lead'); }
@@ -312,7 +318,7 @@ V.lobby = {
 export function lobbyChanged(groups) {
   if (!up || state !== 'lobby') return;
   const next = groups.flatMap(g => g.list.map(e => ({ e, t: g.t })));
-  const k = JSON.stringify([net.host === net.myPeer, net.host, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().canSolo, lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.lv, t])]);
+  const k = JSON.stringify([net.host === net.myPeer, net.host, settings.room, game, net.map, net.pub, cfg(), lobbyStatus().practice, lobbyStatus().addBots, lobbyStatus().canSolo, lobbyStatus().still > 0, next.map(({ e, t }) => [e.peer, e.name, e.color, e.lobby, e.lv, t])]);
   const flags = next.map(({ e }) => ready(e) ? '1' : '0').join('');
   if (k !== lobKey) {
     lobKey = k; line = next; lineUp();
@@ -324,7 +330,7 @@ export function lobbyChanged(groups) {
     if (flags !== readyKey) {
       $('lobbyCount').textContent = lobbyCount();
       qs('#lobbyReady .personalReady').hidden = !net.ready;
-      const button = qs('#lobbyReady .n'), action = readyAction(net.ready);
+      const button = qs('#lobbyReady .n'), action = lobbyAction();
       if (button.textContent !== action) button.textContent = action;
       qa('.seat em').forEach((label, i) => {
         const q = next[i].e;

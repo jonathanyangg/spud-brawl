@@ -30,3 +30,13 @@ export function readyMessage({n, waiting, still, syncing, canSolo, go, left}, re
   return waiting === 1 ? 'Everyone else is ready.' : (n - waiting) + ' of ' + n + ' ready. ' +
     (lobby ? 'Everyone must ready up.' : 'Ready up for a rematch.');
 }
+
+// Only these modes use the room's bot count directly for opponents.
+// Team seats, squads, waves and special events have different rules.
+const directBots = new Set(['ffa', 'gungame', 'moon', 'snipe']);
+export function soloBots(net, game) {
+  if (!directBots.has(game) || net.pub !== false || net.status !== 'ready' ||
+      !net.host || net.host !== net.myPeer || net.remotes.size || net.catchup ||
+      net.finals || net.unlockDue) return null;
+  return net.cfg?.bots ?? null;
+}

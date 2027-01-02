@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { countdown, readyAction, readyMessage } from '../public/readiness.js';
+import { countdown, readyAction, readyMessage, soloBots } from '../public/readiness.js';
 
 const room = () => ({ status:'ready', ready:true, host:'a', myPeer:'a', remotes:new Map([['b',{ ready:true }]]) });
 
@@ -85,5 +85,18 @@ test('solo choice requires the connected leader and a completely settled room',(
     const solo=countdown({...base,partyHold:false},0,lobby,5000);
     assert.equal(solo.deadline,8000);
     assert.match(readyMessage(solo,true,lobby),/solo/i);
+  }
+});
+
+test('private practice is limited to settled solo rooms with direct opponent counts',()=>{
+  const net={...room(),remotes:new Map(),cfg:{bots:0},pub:false};
+  for(const game of ['ffa','gungame','moon','snipe']) {
+    assert.equal(soloBots(net,game),0);
+    assert.equal(soloBots({...net,cfg:{bots:3}},game),3);
+  }
+  for(const game of ['br','dom','tdm','zombies','fest','aim']) assert.equal(soloBots(net,game),null);
+  for(const change of [{pub:true},{pub:undefined},{cfg:null},{host:'b'},{remotes:room().remotes},
+      {status:'connecting'},{catchup:1},{finals:2},{unlockDue:true}]) {
+    assert.equal(soloBots({...net,...change},'ffa'),null);
   }
 });

@@ -1,7 +1,7 @@
 // Rooms and getting ready: the list of open rooms, the online lobby and its countdown, invite links, and the buttons on
 // the pause, death and match-over cards. What the menu screens look like is in front.js.
 // The match itself (startGame, beginMatch, endGame, toMenu) is in game.js.
-import { countdown, readyAction, readyMessage } from './readiness.js';
+import { countdown, readyAction, readyMessage, soloBots } from './readiness.js';
 import { initAudio } from './audio.js';
 import { EVENT, GAMES } from './config.js';
 import { drawRooms, initFront, lobbyChanged, openFront, wantRooms } from './front.js';
@@ -10,7 +10,7 @@ import { cleanRoom, net, netSend, sendLock } from './netsync.js';
 import { $, clamp } from './util.js';
 import { MAPS } from './world.js';
 import {
-  alliesOn, beginMatch, deathToLobby, maxTeams, mode, oneLife, playAgain, player, plWorks, requestLock,
+  alliesOn, beginMatch, deathToLobby, game, maxTeams, mode, oneLife, playAgain, player, plWorks, requestLock,
   saveSettings, setState, settings, SQUAD_NAMES, startGame, state, toMenu
 } from './game.js';
 
@@ -84,7 +84,13 @@ let status = null;
 // what the lobby is waiting for, in words
 export function lobbyStatus() {
   const current = status || countdown(net, stillInMatch(), true, performance.now());
-  return { ...current, text: readyMessage(current, net.ready, true) };
+  const bots = soloBots(net, game);
+  let text = readyMessage(current, net.ready, true);
+  if (bots !== null && !current.canSolo) {
+    if (!bots) text = current.go ? 'Practice with no opponents.' : 'No opponents. Add bots or invite friends.';
+    else text = (current.go ? 'Starting against ' : 'Ready up against ') + bots + (bots === 1 ? ' bot.' : ' bots.');
+  }
+  return { ...current, text, practice: bots === 0, addBots: bots === 0 && !net.ready };
 }
 // ---------- ready for the next match: from the lobby, or right where you are once you're out of this one ----------
 // Out of the match: down for good in battle royale (spectating or not), or on the match-over card. Either way the
@@ -115,7 +121,11 @@ export function updateReadyOut() {
   readyAt = performance.now() + 250;
   const current = readyTick();
   if (!outOfMatch()) return;
-  const msg = readyMessage(current, net.ready, false);
+  const practice = soloBots(net, game) === 0;
+  setText('overSolo', practice ? 'Practice alone' : 'Play solo');
+  const msg = practice && !current.canSolo
+    ? current.go ? 'Practice in ' + current.left + '…' : 'No opponents. Add bots in the lobby.'
+    : readyMessage(current, net.ready, false);
   const action = readyAction(net.ready);
   for (const id of ['deathSolo', 'overSolo']) $(id).hidden = !current.canSolo;
   for (const id of ['deathReady', 'specReadyMsg', 'overReady']) setText(id, msg);

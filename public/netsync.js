@@ -1,3 +1,4 @@
+import { soloBots } from './readiness.js';
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
 import { faceRemoteShot } from './shot-facing.js';
 import { resetMovement } from './strides.js';
@@ -522,10 +523,13 @@ export function updateNetStatus() {
   if (mode !== 'online') { el.hidden = true; return; }
   el.hidden = false;
   const n = net.remotes.size, rm = `Room ${settings.room} · ${MAPS[net.map || currentMap]} · ${GAMES[game]} · `;
-  el.classList.toggle('connected', net.status === 'ready' && n > 0);
+  const bots = soloBots(net, game);
+  el.classList.toggle('connected', net.status === 'ready' && (n > 0 || bots !== null));
   el.textContent = net.status === 'full' ? `${rm}room is full, quit and try another code`
     : net.status === 'busy' ? `${rm}match in progress`
     : net.status !== 'ready' ? `${rm}connecting…`
     : n ? `${rm}${n + 1} players`
+    : bots === 0 ? `${rm}practice alone`
+    : bots ? `${rm}${bots} ${bots === 1 ? 'bot' : 'bots'}`
     : `${rm}waiting for friends (Esc → Copy invite link)`;
 }

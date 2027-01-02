@@ -32,7 +32,7 @@ export function makeBot(team, diff, name = freeBotName(), bid = ++botSeq) {
   b.mesh = soldierMesh(b.name, b.color, true, randomLook());
   b.ai = { d: DIFF[diff] || DIFF.normal, target: null, visible: false, reactAt: 0, nextScan: 0, strafeDir: 1, strafeSwitch: 0, goal: null, goalExpire: 0,
     lastSeen: new V3(), lastSeenAt: -99, stuckAt: 0, lastPos: new V3(), stuck: 0, aimH: 1.3, nextJump: 0, burst: 4, burstPause: 0 };
-  ents.push(b); respawn(b);
+  ents.push(b); scoresChanged(); respawn(b);
   return b;
 }
 function freeBotName() {

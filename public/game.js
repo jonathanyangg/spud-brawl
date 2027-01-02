@@ -2216,7 +2216,7 @@ export function beginMatch(m, mine) {
   scoresChanged(); updateScoreTop(); $('death').hidden = true;
   net.rosterAt = 0; // the host seats this match's bots right away (they board the blimp with everyone)
   if (oneLife() && net.host === net.myPeer) { net.unlockDue = false; sendLock(true); } // the leader locks the room for the match
-  setState('playing'); netSend(true);
+  setState('playing'); updateNetStatus(); netSend(true);
   if (plWorks === false) return;
   if (mine) { requestLock(); return; }
   softLock();

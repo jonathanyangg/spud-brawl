@@ -22,7 +22,9 @@ module.exports = async function checkInvite(browser, port, wait) {
     }, touch);
     return page;
   }
-  const host = await client(false), phone = await client(true);
+  const solo = process.argv.includes('--solo-room');
+  const host = await client(solo), phone = await client(true);
+  const press = selector => solo ? host.tap(selector) : host.click(selector);
   const both = fn => Promise.all([host, phone].map(fn));
   const draw = pg => pg.evaluate(async () => {
     await document.fonts.ready;
@@ -45,13 +47,18 @@ module.exports = async function checkInvite(browser, port, wait) {
     return;
   }
   await host.goto(url + '?debug=1', { timeout: 120000 });
-  await host.click('[data-f=new]');
+  await press('[data-f=new]');
   await host.fill('#roomIn', code);
-  await host.click('[data-f=inv]');
+  await press('[data-f=inv]');
   assert.equal(await host.evaluate(() => window.copied), url + '#room=' + code);
   assert.equal(await host.inputValue('#roomIn'), code);
-  await host.click('#makeBtn');
+  await press('#makeBtn');
   await wait(host, () => __spud.net.status === 'ready');
+  if (solo) {
+    await require('./soloroom.cjs')({host,phone,draw,wait});
+    assert.deepEqual(errors,[]);
+    return;
+  }
   const lineup = process.argv.includes('--lineup') && require('./lineup.cjs');
   if (lineup) await lineup(host,draw,1,320,568);
   const link = host.url();
