@@ -3,7 +3,7 @@
 // The match itself (startGame, beginMatch, endGame, toMenu) is in game.js.
 import { countdown, inviteRound, readyAction, readyMessage, soloBots } from './readiness.js';
 import { initAudio } from './audio.js';
-import { EVENT, GAMES } from './config.js';
+import { EVENT, GAMES, TEAM_NAMES } from './config.js';
 import { drawRooms, initFront, lobbyChanged, openFront, wantRooms } from './front.js';
 import { setText } from './hud.js';
 import { cleanRoom, net, netSend, sendLock } from './netsync.js';
@@ -93,9 +93,12 @@ export function lobbyStatus() {
   const round = inviteRound(net, game, scoreLimit());
   if (round && !current.go) {
     if (round.finished) text = net.ready ? 'Ready for the next match.' : 'Match over. Ready up for the next one.';
-    else text = (net.ready ? 'Joining…' : 'In progress.') + ' Top score ' + round.lead + ' of ' + scoreLimit() + '.';
+    else if (round.totals) {
+      const [blue, red] = round.totals;
+      text = `Blue ${blue} · Red ${red} · First to ${scoreLimit()}`;
+    } else text = (net.ready ? 'Joining…' : 'In progress.') + ' Top score ' + round.lead + ' of ' + scoreLimit() + '.';
   }
-  return { ...current, text, live: !!round && !round.finished, practice: bots === 0, addBots: bots === 0 && !net.ready };
+  return { ...current, text, side: round?.totals && !round.finished ? TEAM_NAMES[player.team] : null, live: !!round && !round.finished, practice: bots === 0, addBots: bots === 0 && !net.ready };
 }
 // ---------- ready for the next match: from the lobby, or right where you are once you're out of this one ----------
 // Out of the match: down for good in battle royale (spectating or not), or on the match-over card. Either way the

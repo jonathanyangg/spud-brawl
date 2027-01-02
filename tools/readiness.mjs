@@ -125,3 +125,31 @@ test('late vote skips the deciding presence and remains valid for a new round',(
   assert.equal(enter({m:3,k:0}),true);
   assert.ok(canEnterRound(net,'tdm',{m:3,k:20},20));
 });
+
+test('team invitations use the current simulator and ignore individual kills',()=>{
+  const net={...room(),host:'b',m:2,lobbyFrom:1};
+  net.remotes.set('b',{m:2,kills:30,inviteTotals:[19,6],over:false});
+  net.remotes.set('c',{m:2,kills:0,inviteTotals:[149,25],over:false});
+  net.wave={match:2,id:'c'};
+  assert.deepEqual(inviteRound(net,'tdm',20),{totals:[19,6],finished:false});
+  assert.deepEqual(inviteRound(net,'dom',150),{totals:[149,25],finished:false});
+  net.remotes.get('c').inviteTotals=null;
+  assert.equal(inviteRound(net,'dom',150),null);
+  net.wave=null;
+  net.remotes.get('b').inviteTotals=[17,20];
+  assert.ok(inviteRound(net,'tdm',20).finished);
+});
+
+test('team finish blocks entry before results arrive, but not the next round',()=>{
+  for (const game of ['tdm','dom']) {
+    const net={m:3};
+    const limit=game==='dom'?150:20;
+    const scores=n=>game==='dom'?{dom:[0,0,0,-1,-1,-1,7,n],tsc:[0,0]}:{tsc:[7,n]};
+    const enter=(m,n,ov=0)=>canEnterRound(net,game,{m,k:35,ov,...scores(n)},limit);
+    assert.equal(enter(3,limit-1),true);
+    assert.equal(enter(3,limit),false);
+    assert.equal(enter(3,limit-1,1),false);
+    assert.equal(enter(2,0),false);
+    assert.equal(enter(4,0),true);
+  }
+});

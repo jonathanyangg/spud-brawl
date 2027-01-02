@@ -278,7 +278,9 @@ const isHost = () => net.host === net.myPeer, idOf = e => (e === player ? 'me' :
 let line = [], seats = null, lobKey = '', readyKey = '';
 const ready = e => (e === player ? net.ready : e.ready), group = t => (teamsOn() ? ['Blue', 'Red'][t] : squadsOn() ? `Squad ${t + 1}` : '');
 function lobbyCount() {
-  if (lobbyStatus().live) return line.length + ' players';
+  const st = lobbyStatus();
+  if (st.side) return 'Your team · ' + st.side;
+  if (st.live) return line.length + ' players';
   const n = line.length;
   return `${line.filter(p => ready(p.e)).length} of ${n} ready`;
 }

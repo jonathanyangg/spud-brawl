@@ -1,4 +1,4 @@
-import { canEnterRound, soloBots } from './readiness.js';
+import { canEnterRound, soloBots, teamTotals } from './readiness.js';
 // Online play: the presence this game streams through the relay, other players' presences and events, and who hosts the room.
 import { faceRemoteShot } from './shot-facing.js';
 import { resetMovement } from './strides.js';
@@ -251,6 +251,8 @@ export function applyRemote(id, s, seat) {
   r.hp = num(s.hp); r.kills = Math.max(0, s.k | 0); r.deaths = Math.max(0, s.d | 0); r.m = s.m | 0;
   // A cancel and re-ready can both arrive between two UI updates.
   if (r.ready !== (s.rd === 1)) net.goAt = 0;
+  // A guest browsing the lobby has not taken a bot seat yet.
+  if (teamsOn() && botHost() && r.m === net.m && r.lobby && s.lb !== 1) net.rosterAt = 0;
   r.lobby = s.lb === 1; r.ready = s.rd === 1; r.over = s.ov === 1; r.dead = s.dd === 1; // lb: waiting in the lobby; a: in play right now; dd: actually down (paused players are neither)
   r.gh = s.gh === 1; // Root Ghost: never a red dot on my minimap
   r.crouch = clamp(num(s.cr), 0, 1); r.slideK = clamp(num(s.sl), 0, 1); r.su = s.su === 1; r.hush = r.su || s.su === 2;
@@ -269,7 +271,9 @@ export function applyRemote(id, s, seat) {
   r.waveRecovery = s.zr === 1;
   if (game === 'zombies') r.waveSeen = performance.now();
   if (game === 'dom') r.domSeen = performance.now();
-  if (id === simulationPeer() && !botHost() && r.m === net.m) {
+  const authoritative = id === simulationPeer() && !botHost() && r.m === net.m;
+  if (state === 'lobby' && teamsOn()) r.inviteTotals = authoritative ? teamTotals(game, s) : null;
+  if (authoritative) {
     syncBots(s.bt); if (oneLife()) syncStorm(s.sto); if (game === 'dom') syncDom(s.dom);
     net.tscore = Array.isArray(s.tsc) ? [Math.max(0, s.tsc[0] | 0), Math.max(0, s.tsc[1] | 0)] : null;
     if (game === 'tdm' && s.th) teams.humans.sync(s.th, net.tscore);

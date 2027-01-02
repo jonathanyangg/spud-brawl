@@ -254,7 +254,7 @@ function botCrawl(b, dt) {
 // everyone else draws them from that and sends their hits on them to the host, like hits on players.
 export const myBot = id => (typeof id === 'string' ? ents.find(e => e.ai && 'b' + e.bid === id) : null);
 export const byId = id => (!id ? null : id === net.myPeer ? player : net.remotes.get(id) || net.bots.get(id) || myBot(id) || null);
-export const humansInMatch = () => [player, ...[...net.remotes.values()].filter(r => r.m === net.m)];
+export const humansInMatch = () => [player, ...[...net.remotes.values()].filter(r => r.m === net.m && !(teamsOn() && r.lobby))];
 // [id, name, team (-1 none), x, y, z, yaw, pitch, weapon, alive, kills, deaths, fired since last time, crouch, hp, drop stage,
 //  reload length (0: not reloading), knock bar (0: standing), heal in hand (0 none, else 1 + its HEAL_KEYS index), how far
 //  along, who they're reviving ('' nobody), how far along, how quiet the gun in hand is, optional BR kit]

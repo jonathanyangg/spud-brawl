@@ -52,15 +52,35 @@ export function roundLead(net, round) {
   return high;
 }
 
+// Domination points travel with the flags. Individual kills never decide a team match.
+export function teamTotals(game, snapshot) {
+  const pair = game === 'dom' ? snapshot.dom : snapshot.tsc;
+  const i = game === 'dom' ? 6 : 0;
+  if (!Array.isArray(pair) || !Number.isSafeInteger(pair[i]) || !Number.isSafeInteger(pair[i+1]) ||
+      pair[i] < 0 || pair[i+1] < 0) return null;
+  return [pair[i], pair[i+1]];
+}
+
 export function inviteRound(net, game, limit) {
-  if (!directBots.has(game) || net.status !== 'ready' || net.catchup || net.finals) return null;
-  const host = net.remotes.get(net.host);
+  const team = game === 'tdm' || game === 'dom';
+  if ((!team && !directBots.has(game)) || net.status !== 'ready' || net.catchup || net.finals) return null;
+  const delegated = game === 'dom' && net.wave?.match === net.m;
+  const host = net.remotes.get(delegated ? net.wave.id : net.host);
   if (!host || host.lobby || host.m <= net.lobbyFrom || host.m < net.m) return null;
+  if (team) {
+    const totals = host.inviteTotals;
+    if (!totals) return null;
+    return { totals, finished: host.over || Math.max(...totals) >= limit };
+  }
   const lead = roundLead(net, host.m);
   return { lead, finished: host.over || lead >= limit };
 }
 
 export function canEnterRound(net, game, s, limit) {
+  if (game === 'tdm' || game === 'dom') {
+    const totals = teamTotals(game, s);
+    return (s.m | 0) >= net.m && s.ov !== 1 && (!totals || Math.max(...totals) < limit);
+  }
   if (!directBots.has(game)) return true;
   if (s.ov === 1 || (s.k | 0) >= limit) return false;
   // The winning presence can precede the results screen by one frame.

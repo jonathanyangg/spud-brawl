@@ -149,6 +149,11 @@ async function main() {
       return page;
     }
     await connect('driver01');
+    if (process.argv.includes('--team-invite')) {
+      await require('./teaminvite.cjs')({host:clients[0],connect,wait,mode});
+      assert.deepEqual(errors, []);
+      return;
+    }
     await connect('driver02');
     const both = fn => Promise.all(clients.map(fn)), [host, guest] = clients;
     await both(pg => wait(pg, id => qa.net.remotes.size === 1 && qa.net.map === id, map));
@@ -542,7 +547,10 @@ async function main() {
       await wait(host, () => qa.cod.DOM.score[0] === 148);
       const late = await connect('driver03');
       await wait(late, () => qa.net.remotes.size === 2);
-      await late.evaluate(() => { qa.net.ready = true; qa.send(); });
+      await late.evaluate(() => __spud.renderLobbyUI());
+      assert.equal(await late.textContent('#lobbyReady .n'), 'Join match');
+      assert.match(await late.textContent('#lobbyMsg'), /Blue 148 · Red 5/);
+      await late.click('#lobbyReady');
       await guest.evaluate(() => qa.send());
       await wait(late, () => __spud.state === 'playing');
       assert.deepEqual(await scores(late), [148, 5]);
